@@ -49,6 +49,9 @@ class SearchlightApp : Application() {
         private set
     lateinit var calendar: CalendarSearch
         private set
+    /** The battery's own record (the Battery page's graph and figures), kept from install. */
+    lateinit var battery: io.github.iamth3doctor.searchlight.battery.BatteryHistory
+        private set
     /** The Calendar widget's events (the home grid's built-in widget). */
     lateinit var calendarEvents: io.github.iamth3doctor.searchlight.calendar.CalendarEvents
         private set
@@ -84,6 +87,8 @@ class SearchlightApp : Application() {
         shortcuts.start()
         startSources()
         weather.start()
+        battery = io.github.iamth3doctor.searchlight.battery.BatteryHistory(this)
+        battery.start()
     }
 
     /**

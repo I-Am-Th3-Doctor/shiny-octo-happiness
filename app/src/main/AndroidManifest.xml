@@ -46,6 +46,14 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- The Battery page's Battery Saver switch. Never asked for: only you can grant it, once, from a
+         computer (adb shell pm grant io.github.iamth3doctor.searchlight
+         android.permission.WRITE_SECURE_SETTINGS). Until then the switch opens the phone's Battery
+         Saver screen. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- Android 11+ package visibility: let us see every launchable app. -->
     <queries>
         <intent>
@@ -114,6 +122,14 @@
             android:name=".weatherapp.WeatherActivity"
             android:exported="false"
             android:label="@string/widget_weather"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.Searchlight.Weather" />
+
+        <!-- The Battery page (from the Battery & Signals tile). -->
+        <activity
+            android:name=".battery.BatteryActivity"
+            android:exported="false"
+            android:label="@string/battery_page_title"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.Searchlight.Weather" />
 

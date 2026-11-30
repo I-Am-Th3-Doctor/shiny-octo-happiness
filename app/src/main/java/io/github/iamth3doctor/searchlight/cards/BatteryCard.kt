@@ -53,10 +53,9 @@ class BatteryCard(activity: Activity) : HomeCard(CardType.BATTERY, activity) {
     override fun bind(root: View) {
         percent = root.findViewById(R.id.batteryPercent)
         line = root.findViewById(R.id.batteryLine)
+        // The Battery page (the tile itself stays as it is).
         root.findViewById<View>(R.id.card).setOnClickListener {
-            try {
-                activity.startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
-            } catch (e: Exception) { /* no battery screen on this build */ }
+            io.github.iamth3doctor.searchlight.battery.BatteryActivity.open(activity)
         }
     }
 
