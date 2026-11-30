@@ -80,6 +80,9 @@ class HomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         app.apps.reload()
+        // Re-check music access every time the home screen comes back (e.g. from Settings).
+        app.media.refreshAccess()
+        app.media.requestRebindIfGranted()
         if (app.weather.isStale()) lifecycleScope.launch { app.weather.refresh() }
     }
 

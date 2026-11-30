@@ -68,7 +68,7 @@
              Broadsheet ignores every notification; only the media session is used. -->
         <service
             android:name=".service.MediaListenerService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/media_service_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

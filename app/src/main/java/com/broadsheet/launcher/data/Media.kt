@@ -8,12 +8,19 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.app.NotificationManager
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import com.broadsheet.launcher.service.MediaListenerService
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 data class NowPlaying(
     val title: String?,
@@ -28,19 +35,60 @@ data class NowPlaying(
  * notification and exists only so this works.
  */
 class MediaRepository(private val context: Context) {
-    private val listener = ComponentName(context, MediaListenerService::class.java)
+    /** Must be exactly the service declared in the manifest (".service.MediaListenerService"). */
+    val listener = ComponentName(context.packageName, MediaListenerService::class.java.name)
     private val msm = context.getSystemService(MediaSessionManager::class.java)
+    private val nm = context.getSystemService(NotificationManager::class.java)
     private var current: MediaController? = null
 
-    fun hasAccess(): Boolean {
-        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
-        return enabled.split(":").any { ComponentName.unflattenFromString(it) == listener }
+    private val _access = MutableStateFlow(checkAccess())
+    /**
+     * Whether notification-listener access is granted right now. Never cached for long:
+     * re-checked on every resume of the home screen and whenever Android connects or
+     * disconnects the listener (see [refreshAccess]).
+     */
+    val access: StateFlow<Boolean> = _access
+
+    /** Re-reads the system's answer and publishes it. Returns the current state. */
+    fun refreshAccess(): Boolean {
+        val granted = checkAccess()
+        _access.value = granted
+        return granted
     }
 
-    fun nowPlaying(): Flow<NowPlaying?> = callbackFlow {
-        if (!hasAccess()) {
-            trySend(null); awaitClose { }; return@callbackFlow
-        }
+    /** Fresh check, nothing cached. */
+    fun hasAccess(): Boolean = refreshAccess()
+
+    private fun checkAccess(): Boolean {
+        // Public API, exact component match.
+        val viaApi = try { nm?.isNotificationListenerAccessGranted(listener) == true } catch (_: Exception) { false }
+        if (viaApi) return true
+        // Fallback: the same list Settings writes to.
+        return try {
+            val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
+            enabled.split(':').any { ComponentName.unflattenFromString(it.trim()) == listener }
+        } catch (_: Exception) { false }
+    }
+
+    /**
+     * Some phones don't bind a newly allowed listener until asked. Harmless when it is
+     * already bound.
+     */
+    fun requestRebindIfGranted() {
+        if (_access.value) try { NotificationListenerService.requestRebind(listener) } catch (_: Exception) {}
+    }
+
+    /**
+     * What's playing. Follows [access]: with no access it emits null (the "allow" state);
+     * once access is granted it attaches to the media sessions and emits a [NowPlaying]
+     * (title null = nothing playing). Revoking access drops back to null.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun nowPlaying(): Flow<NowPlaying?> = access.flatMapLatest { granted ->
+        if (granted) sessions() else flowOf(null)
+    }.distinctUntilChanged()
+
+    private fun sessions(): Flow<NowPlaying?> = callbackFlow {
         val handler = Handler(Looper.getMainLooper())
         val cb = object : MediaController.Callback() {
             override fun onPlaybackStateChanged(state: PlaybackState?) { trySend(snapshot()) }
@@ -58,13 +106,15 @@ class MediaRepository(private val context: Context) {
             msm.addOnActiveSessionsChangedListener(sessionsListener, listener, handler)
             attach(msm.getActiveSessions(listener))
         } catch (_: SecurityException) {
-            trySend(null)
+            // Access just changed under us; re-check so the tile shows the right state.
+            if (!refreshAccess()) trySend(null) else trySend(NowPlaying(null, null, false, null))
         }
         awaitClose {
             current?.unregisterCallback(cb)
+            current = null
             runCatching { msm.removeOnActiveSessionsChangedListener(sessionsListener) }
         }
-    }.distinctUntilChanged()
+    }
 
     private fun snapshot(): NowPlaying? {
         val c = current ?: return NowPlaying(null, null, false, null)

@@ -141,8 +141,11 @@ fun MusicTile(onLongClick: () -> Unit, onNeedAccess: () -> Unit) {
     val p = LocalPalette.current
     val media = ctx.app.media
     val np by remember { media.nowPlaying() }.collectAsState(initial = null)
-    val hasAccess = media.hasAccess()
-    TileFrame(onClick = { if (!hasAccess) onNeedAccess() else media.openPlayer() }, onLongClick = onLongClick, padding = 10.dp) {
+    val hasAccess by media.access.collectAsState()
+    TileFrame(onClick = {
+        // Branch on the state right now, not on what was drawn: granted never opens Settings.
+        if (media.refreshAccess()) media.openPlayer() else onNeedAccess()
+    }, onLongClick = onLongClick, padding = 10.dp) {
         if (!hasAccess) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                 SmallLabel("MUSIC")
