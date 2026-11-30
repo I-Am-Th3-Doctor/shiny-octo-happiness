@@ -111,6 +111,8 @@ class BatteryHeroView(context: Context) : View(context) {
         paint.shader = null
         paint.color = 0x22000000
         canvas.drawRoundRect(shell.left + 2 * d, shell.top + 5 * d, shell.right + 2 * d, shell.bottom + 6 * d, r, r, paint)
+        // Gradients take the paint's alpha too: draw them opaque, their colours carry the transparency.
+        paint.color = 0xFF000000.toInt()
         // The glass, faintly tinted.
         paint.shader = LinearGradient(0f, shell.top, 0f, shell.bottom, 0x40FFFFFF, 0x14FFFFFF, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(shell, r, r, paint)
@@ -162,6 +164,7 @@ class BatteryHeroView(context: Context) : View(context) {
             canvas.restore()
         }
         // The glass's highlight along the top, and its outline.
+        paint.color = 0xFF000000.toInt()
         paint.shader = LinearGradient(0f, shell.top, 0f, shell.top + bodyH * 0.45f, 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         canvas.drawRoundRect(shell.left + wall, shell.top + wall * 0.6f, shell.right - wall, shell.top + bodyH * 0.45f, ir, ir, paint)
         paint.shader = null

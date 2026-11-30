@@ -363,7 +363,7 @@ class BatteryActivity : Activity() {
         fun trioCell(labelRes: Int, tag: String): TextView {
             val cell = panel("battery_trio_cell").apply { minimumHeight = px(R.dimen.size_row_tall) }
             cell.addView(label(labelRes))
-            val v = text(Type.TILE_TITLE, bold = true).apply { this.tag = tag; maxLines = 2 }
+            val v = text(Type.TILE_TITLE, bold = true).apply { this.tag = tag; maxLines = 3 }
             cell.addView(v, lp(px(R.dimen.space_xs)))
             trio.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                 if (trio.childCount > 0) marginStart = s
@@ -537,7 +537,8 @@ class BatteryActivity : Activity() {
         hero.update()
         trioLevel.text = "${r.level}%"
         trioLevel.setTextColor(if (r.level < 20) BatteryMath.levelColor(r.level) else fg)
-        trioState.text = stateText(r, withCharger = true)
+        // The state on its own line, then the charger and the watts: "Charging" / "wired · 65W".
+        trioState.text = stateText(r, withCharger = true).replaceFirst(" · ", "\n")
         trioTime.text = timeText(r, now)
         heroLine.text = listOfNotNull(stateText(r, withCharger = false), timeText(r, now).takeIf { it != getString(R.string.battery_time_none) })
             .joinToString(" · ")

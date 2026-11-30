@@ -181,7 +181,11 @@ class BatteryPageDeviceTest {
         val a = open()
         main { a.refresh() }
         assertEquals("62%", onMain { a.trioLevel.text.toString() })
-        assertEquals("Charging · wired · 65W", onMain { a.trioState.text.toString() })
+        assertEquals("Charging\nwired · 65W", onMain { a.trioState.text.toString() })
+        // Nothing in the trio is cut off: every line it needs is shown.
+        for (v in listOf(a.trioLevel, a.trioState, a.trioTime)) {
+            assertTrue("all of \"${onMain { v.text }}\" shows", onMain { v.layout != null && v.layout.getLineEnd(v.lineCount - 1) == v.text.length })
+        }
         assertTrue(onMain { a.trioTime.text.toString() }.startsWith("Full by "))
         assertEquals(62, onMain { a.hero.level })
         assertTrue("the hero's charging", onMain { a.hero.charging })

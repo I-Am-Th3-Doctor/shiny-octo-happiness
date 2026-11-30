@@ -106,7 +106,7 @@
     <string name="battery_page_title">Battery</string>
     <string name="battery_back">Back to home</string>
     <string name="battery_trio_charge">Charge</string>
-    <string name="battery_trio_state">Charging</string>
+    <string name="battery_trio_state">Status</string>
     <string name="battery_trio_time">Time left</string>
     <string name="battery_state_charging">Charging</string>
     <string name="battery_state_charging_wired">Charging · wired</string>
