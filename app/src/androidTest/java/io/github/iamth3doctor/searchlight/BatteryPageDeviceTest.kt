@@ -187,10 +187,18 @@ class BatteryPageDeviceTest {
         assertTrue("the hero's charging", onMain { a.hero.charging })
         val line = onMain { a.heroLine.text.toString() }
         assertTrue("line: $line", line.startsWith("Charging · 65W · Full by "))
-        // The charge pours in, and keeps moving.
-        val f0 = onMain { a.hero.frames }
-        Thread.sleep(800)
-        assertTrue("the hero is alive", onMain { a.hero.frames } > f0 + 5)
+        // The charge pours in, and keeps moving (with the system's animations on, as on a phone;
+        // the emulator runs with them off, and the hero then holds still).
+        val was = shell("settings get global animator_duration_scale").trim()
+        shell("settings put global animator_duration_scale 1")
+        try {
+            waitFor("animations on") { android.animation.ValueAnimator.areAnimatorsEnabled() }
+            main { a.refresh() }
+            val f0 = onMain { a.hero.frames }
+            waitFor("the hero is alive") { onMain { a.hero.frames } > f0 + 5 }
+        } finally {
+            shell("settings put global animator_duration_scale ${if (was == "null" || was.isEmpty()) "0" else was}")
+        }
         // The cards: temperature in °F, health from real numbers, the current, the cycle count.
         assertEquals("98°F", onMain { a.cards.getValue("temp").value.text.toString() })
         assertEquals("Health: 92% of 5,000 mAh", "92%", onMain { a.cards.getValue("health").value.text.toString() })
@@ -275,7 +283,7 @@ class BatteryPageDeviceTest {
         main { a.saverSwitch.performClick() }
         waitFor("Battery Saver on") { pm.isPowerSaveMode }
         waitFor("the switch shows it") { onMain { a.saverSwitch.isChecked } }
-        assertEquals(app.getString(R.string.battery_action_saver_off), onMain { a.saverAction.text.toString() })
+        waitFor("the action says so") { onMain { a.saverAction.text.toString() } == app.getString(R.string.battery_action_saver_off) }
         main { a.saverAction.performClick() }
         waitFor("Battery Saver off") { !pm.isPowerSaveMode }
         waitFor("the switch shows it") { onMain { !a.saverSwitch.isChecked } }

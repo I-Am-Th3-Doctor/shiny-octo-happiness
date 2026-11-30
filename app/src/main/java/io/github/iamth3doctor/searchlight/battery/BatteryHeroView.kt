@@ -84,7 +84,8 @@ class BatteryHeroView(context: Context) : View(context) {
         }
     }
 
-    private fun update() {
+    /** Start or stop the motion: animations or Battery Saver may have changed since it opened. */
+    fun update() {
         val go = isAttachedToWindow && windowVisibility == VISIBLE && !still()
         if (go && !running) { running = true; postOnAnimation(frame) }
         if (!go) running = false

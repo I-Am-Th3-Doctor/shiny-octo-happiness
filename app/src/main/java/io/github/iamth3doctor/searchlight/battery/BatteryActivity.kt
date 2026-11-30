@@ -534,6 +534,7 @@ class BatteryActivity : Activity() {
         val now = clock()
         hero.level = r.level
         hero.charging = r.charging
+        hero.update()
         trioLevel.text = "${r.level}%"
         trioLevel.setTextColor(if (r.level < 20) BatteryMath.levelColor(r.level) else fg)
         trioState.text = stateText(r, withCharger = true)
@@ -725,7 +726,9 @@ class BatteryActivity : Activity() {
         if (canSwitchSaver()) {
             try {
                 Settings.Global.putInt(contentResolver, BatteryReading.LOW_POWER, if (on) 1 else 0)
-                main.postDelayed({ refresh() }, 300)
+                // Show the new state at once; the system's broadcast brings the reading in line.
+                saverSwitch.isChecked = on
+                saverAction.text = getString(if (on) R.string.battery_action_saver_off else R.string.battery_action_saver)
                 return
             } catch (e: Exception) { /* fall through to the settings screen */ }
         }
