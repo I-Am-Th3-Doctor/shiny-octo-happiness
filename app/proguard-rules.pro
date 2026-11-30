@@ -1,0 +1,4 @@
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class com.broadsheet.launcher.**$$serializer { *; }
+-keepclassmembers class com.broadsheet.launcher.** { *** Companion; }
+-keepclasseswithmembers class com.broadsheet.launcher.** { kotlinx.serialization.KSerializer serializer(...); }

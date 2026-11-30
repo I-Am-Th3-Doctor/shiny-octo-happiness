@@ -1,1 +1,95 @@
-# shiny-octo-happiness
+# Broadsheet (working title)
+
+A personal Android launcher where the home screen is a printed poster, not a dashboard.
+Bone-white paper, black ink, one red accent. No account, no ads, no tracking.
+
+| Day | Night | Unfolded |
+|---|---|---|
+| ![Day](docs/phone_day.png) | ![Night](docs/phone_night.png) | ![Unfolded](docs/unfolded_day.png) |
+
+*(Rendered by the Robolectric screenshot test. Battery, storage and signal read "—" / 0 there because the test machine has no hardware.)*
+
+## Install
+
+- Build with `./gradlew assembleRelease` and install `app/build/outputs/apk/release/app-release.apk`
+  (it's signed with the debug key so it installs without a keystore).
+- Open it and allow location (weather, sunrise/sunset) and calendar (Next Up) when asked.
+- **Settings › Home screen › Make Broadsheet your home screen.**
+
+Needs Android 10 (API 29) or newer.
+
+## What's on the page
+
+Every tile can be placed, moved, resized, merged across cells or removed. Long-press any tile for its menu.
+
+| Tile | Notes |
+|---|---|
+| Clock | Large condensed time, serif date underneath, weekday running down the side in the accent. Tap opens alarms. |
+| Month calendar | Week starts Monday, Saturday or Sunday. Today is underlined in the accent. Tap opens Google Calendar. |
+| Next Up (on the calendar tile) | When an event is under way or starts within 60 minutes, it takes over the calendar tile: title, start time, "IN 25 MIN" / "NOW". Tap opens Google Calendar at that event. × hides the takeover for that occurrence only. Primary Google calendar, read-only; all-day and declined events are skipped. |
+| Weather | Open-Meteo, best-match model, no key. Temperature, condition in words, place, "UPDATED 9:41 PM", and a refresh button. Refreshes on its own when older than 30 min and the home screen is shown. |
+| Music | Play/pause, previous, next and track title for whatever is playing. |
+| Battery | Percentage, fill bar, CHARGING / NOT CHARGING. The bar turns accent at 15% or less when not charging. |
+| Signal | Wi‑Fi and mobile bars, carrier, airplane mode. |
+| Storage & RAM | Free storage and RAM. |
+| Quote | 50 short, plain built-in lines. Changes each day on its own; tap for the next one. |
+| Picture | A bundled engraved landscape (generated for this app), or your own photo turned into a line engraving (long-press › *Use my photo*). |
+| Google search bar | Optional; add it from *Edit layout › Add tile*. |
+| App | Any app. Rename it, change its icon (icon pack, your own picture, or the app's own), hide it from the drawer. |
+
+Nothing counts what you haven't done: no badges, no unread counts, no dots. App icons are drawn in ink (the app's own monochrome glyph where it has one, otherwise de-coloured), so the accent stays the only colour.
+
+### Layout
+
+- **Edit layout** (long-press a tile): drag a tile to move it, drag its black corner to resize. Growing a tile over empty cells merges them into one bigger tile. A dashed outline shows where it will land (red if it doesn't fit). The edit bar adds tiles and pages, removes empty pages, and **Lock** stops anything moving by accident. Unlock again from any tile's long-press menu or Settings.
+- **Pages**: page numbers sit at the foot of the page; tap one to turn to it. Swiping left/right also turns pages, unless you've given those swipes an action.
+- **Grid size** (default 4 × 9) is in Settings; tiles that no longer fit move to the next free spot or a new page.
+
+### App drawer
+
+Swipe up. Alphabetical, one line per app, no icons. Type to filter; Enter opens the first match (marked with the accent rule). Long-press a name to add it to the home screen, rename, change its icon, hide, see app info or uninstall. Pull down at the top of the list, press Back or press Home to close.
+
+### Gestures (Settings › Gestures)
+
+Swipe up / down / left / right, double tap, triple tap and long press, all on empty paper. Each can open the top-six panel, open search (drawer with the keyboard up), lock the screen, open the drawer, open the calendar, open a chosen app, or do nothing. Defaults: swipe up = app drawer, double tap = lock screen, the rest = none. The same action on two gestures works on both.
+
+- **Top-six panel**: the six apps you've opened most *from Broadsheet* (counted locally, never read from Android's usage stats), shown in alphabetical order so it looks the same every time. It centres on the spot you touched and is clamped clear of the screen edges, status bar and navigation bar. Tap outside or press Back to close.
+- **Lock screen** uses an Accessibility Service and is off until you turn it on in Settings *and* in Android's Accessibility settings. The service subscribes to no events and cannot read window content (`res/xml/lock_service.xml`); its only call is `performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)`.
+
+### Night page
+
+Between sunset and sunrise at the weather location (from Open-Meteo's daily sunrise/sunset), the page fades over 1.6 s to ink on black: black page, paper-white type, accent unchanged. The picture tile switches to an inverted, Floyd–Steinberg-dithered print, the way an e-reader prints in dark mode. Settings › Night page can also set it to always day or always night.
+
+### Folding phones (Razr Fold)
+
+The home activity handles size/density changes itself and listens to Jetpack WindowManager's fold posture. The grid, gesture thresholds (swipe distance scales with the short side of the current display, never below 56 dp) and the system-gesture zones (swipes starting in Android's own gesture areas are ignored) are all re-measured whenever the display or posture changes. The drawer and gestures are the same code on both screens; a test checks that swipe-up opens the drawer at folded and unfolded sizes.
+
+### Settings
+
+Accent colour (red by default, a few presets or any hex), 12/24-hour clock, °F/°C, grid size, icon size, corner rounding, status bar on/off, week start, weather location (phone or a searched city), icon pack, hidden apps, gestures, and **Backup**: *Back up settings to a file* writes one JSON file (layout, settings, gestures, renamed/hidden apps, launch counts, and your engraved picture). *Restore from a file* on the new phone brings it all back; app tiles reconnect once those apps are installed.
+
+## Privacy
+
+- Network: only `api.open-meteo.com` (weather) and `geocoding-api.open-meteo.com` (city search). Nothing else is sent anywhere.
+- Calendar: read-only, through Android's calendar provider (the Google account already synced on the phone). Nothing is created or changed.
+- Music: Android only lets an app see media sessions if it has notification-listener access. Broadsheet's listener ignores every notification.
+- Location: coarse only.
+
+## Building and testing
+
+```
+./gradlew assembleDebug            # or assembleRelease
+./gradlew testDebugUnitTest        # logic + gesture tests (Robolectric)
+./gradlew testDebugUnitTest --tests '*ScreenshotTest*' -Precord   # renders app/build/outputs/roborazzi/*.png
+```
+
+Kotlin, Jetpack Compose (foundation only, no Material, so no stray colours), kotlinx.serialization, Jetpack WindowManager. All state lives in one JSON file in app-private storage (`data/Store.kt`), which is also the backup format.
+
+Fonts: Oswald (condensed numbers) and Source Serif 4 (dates, quotes), both SIL Open Font License; see `licenses/`.
+
+## Not done yet / worth knowing
+
+- Tested with unit tests and Robolectric renders only; it has not yet been run on a physical phone or a Razr Fold.
+- "Merge" means spanning one tile across several cells. Two different tiles can't be combined into one.
+- The picture tile is static art, as asked. Weather is the plain best-match forecast.
+- Icon-pack support reads the common `appfilter.xml` format (Nova/ADW/GO packs). Calendar-style dynamic icons aren't supported.

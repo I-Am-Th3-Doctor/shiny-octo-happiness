@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Broadsheet</string>
+    <string name="settings">Broadsheet settings</string>
+    <string name="lock_service_label">Broadsheet: double-tap to lock</string>
+    <string name="lock_service_description">Lets Broadsheet lock the screen when you double-tap empty space on the home screen. This service does not read the screen, what you type, or which apps you use. It only asks Android to lock the screen.</string>
+    <string name="media_service_label">Broadsheet music controls</string>
+</resources>

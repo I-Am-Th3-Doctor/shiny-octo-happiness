@@ -1,0 +1,100 @@
+package com.broadsheet.launcher.ui.tiles
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.broadsheet.launcher.data.Settings
+import com.broadsheet.launcher.ui.LocalPalette
+import kotlinx.coroutines.delay
+
+/** Settings every tile may need, provided once by the home screen. */
+val LocalSettings = staticCompositionLocalOf { Settings() }
+
+/** The current time, ticking on each minute (or [periodMs]) boundary. */
+@Composable
+fun rememberNow(periodMs: Long = 60_000L): State<Long> = produceState(System.currentTimeMillis(), periodMs) {
+    while (true) {
+        value = System.currentTimeMillis()
+        delay(periodMs - (value % periodMs) + 20)
+    }
+}
+
+/**
+ * The frame every tile is printed in: a clean ink rule, the user's corner rounding,
+ * tap for the tile's own action, long-press for the tile menu.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TileFrame(
+    modifier: Modifier = Modifier,
+    padding: Dp = 10.dp,
+    border: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(LocalSettings.current.cornerDp.dp)
+    Box(
+        modifier
+            .fillMaxSize()
+            .clip(shape)
+            .then(if (border) Modifier.border(1.5.dp, p.ink, shape) else Modifier)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { onClick?.invoke() },
+                onLongClick = onLongClick,
+            )
+            .padding(padding),
+        content = content,
+    )
+}
+
+/**
+ * Multi-line text (quotes, event titles) sized to fill its box. Words may wrap; numbers
+ * never go through this — they use FitText.
+ */
+@Composable
+fun FitParagraph(text: String, style: TextStyle, modifier: Modifier = Modifier, maxSp: Float = 64f, minSp: Float = 9f, maxLines: Int = 4, align: Alignment = Alignment.CenterStart) {
+    val measurer = rememberTextMeasurer(4)
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier, contentAlignment = align) {
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        val size = remember(text, style, w, h) {
+            var lo = minSp; var hi = maxSp
+            fun fits(s: Float): Boolean {
+                val r = measurer.measure(text, style.copy(fontSize = s.sp), maxLines = maxLines,
+                    constraints = Constraints(maxWidth = w), density = density)
+                return !r.hasVisualOverflow && r.size.height <= h
+            }
+            repeat(12) { val m = (lo + hi) / 2; if (fits(m)) lo = m else hi = m }
+            lo
+        }
+        BasicText(text, style = style.copy(fontSize = size.sp, lineHeight = (size * 1.18f).sp), maxLines = maxLines)
+    }
+}

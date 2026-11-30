@@ -1,0 +1,394 @@
+package com.broadsheet.launcher.ui.tiles
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.broadsheet.launcher.app
+import com.broadsheet.launcher.data.Engrave
+import com.broadsheet.launcher.data.Quotes
+import com.broadsheet.launcher.data.WeatherRepository
+import com.broadsheet.launcher.ui.FitText
+import com.broadsheet.launcher.ui.Fonts
+import com.broadsheet.launcher.ui.LocalPalette
+import com.broadsheet.launcher.ui.NBSP
+import com.broadsheet.launcher.ui.tap
+import com.broadsheet.launcher.ui.tightStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+private fun SmallLabel(text: String, color: Color? = null, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    BasicText(
+        text, modifier,
+        style = tightStyle(Fonts.condensed, FontWeight.SemiBold, color ?: p.inkSoft, letterSpacing = 0.1.em).copy(fontSize = 11.sp),
+        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+// ---------------------------------------------------------------- Weather
+
+@Composable
+fun WeatherTile(onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val s = LocalSettings.current
+    val repo = ctx.app.weather
+    val state by ctx.app.store.state.collectAsState()
+    val busy by repo.busy.collectAsState()
+    val error by repo.error.collectAsState()
+    val scope = rememberCoroutineScope()
+    val w = state.weather
+    val refresh: () -> Unit = { scope.launch { repo.refresh() } }
+    TileFrame(onClick = refresh, onLongClick = onLongClick, padding = 10.dp) {
+        Column(Modifier.fillMaxSize()) {
+            val temp = w?.let {
+                val v = if (s.fahrenheit) it.tempC * 9 / 5 + 32 else it.tempC
+                "${v.roundToInt()}°${if (s.fahrenheit) "F" else "C"}"
+            } ?: "—°"
+            FitText(temp, tightStyle(Fonts.condensed, FontWeight.Bold, p.ink), Modifier.fillMaxWidth().weight(1.4f))
+            FitText(
+                w?.let { WeatherRepository.words(it.code) } ?: if (!repo.hasLocationPermission() && s.manualLocation == null) "Set a location" else "No data yet",
+                tightStyle(Fonts.serif, FontWeight.Normal, p.ink, FontStyle.Italic),
+                Modifier.fillMaxWidth().weight(0.5f), maxSize = 26.sp,
+            )
+            FitText((w?.place ?: s.manualLocation?.name ?: "").uppercase().ifBlank { " " },
+                tightStyle(Fonts.condensed, FontWeight.Medium, p.ink, letterSpacing = 0.06.em),
+                Modifier.fillMaxWidth().weight(0.35f), maxSize = 18.sp)
+            Spacer(Modifier.height(4.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.ink))
+            Row(Modifier.fillMaxWidth().weight(0.35f), verticalAlignment = Alignment.CenterVertically) {
+                val updated = when {
+                    busy -> "UPDATING…"
+                    error != null && w == null -> error!!.uppercase()
+                    w != null -> "UPDATED$NBSP" + timeString(w.fetchedAt, s.use24h) + (if (error != null) "$NBSP·${NBSP}${error!!.uppercase()}" else "")
+                    else -> ""
+                }
+                FitText(updated, tightStyle(Fonts.condensed, FontWeight.Medium, p.inkSoft, letterSpacing = 0.05.em), Modifier.weight(1f).fillMaxHeight(), maxSize = 13.sp)
+                // The small refresh button: re-fetches on tap.
+                Box(Modifier.size(28.dp).tap(onClick = refresh), contentAlignment = Alignment.CenterEnd) {
+                    RefreshGlyph(Modifier.size(16.dp), p.ink)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RefreshGlyph(modifier: Modifier, color: Color) {
+    Canvas(modifier) {
+        val sw = size.minDimension * 0.14f
+        val inset = sw
+        drawArc(color, 40f, 290f, false, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(sw))
+        val tip = Offset(size.width - inset, size.height * 0.30f)
+        val path = Path().apply {
+            moveTo(tip.x + sw * 1.4f, tip.y - sw * 1.6f)
+            lineTo(tip.x + sw * 0.8f, tip.y + sw * 1.6f)
+            lineTo(tip.x - sw * 1.8f, tip.y + sw * 0.2f)
+            close()
+        }
+        drawPath(path, color)
+    }
+}
+
+// ---------------------------------------------------------------- Music
+
+@Composable
+fun MusicTile(onLongClick: () -> Unit, onNeedAccess: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val media = ctx.app.media
+    val np by remember { media.nowPlaying() }.collectAsState(initial = null)
+    val hasAccess = media.hasAccess()
+    TileFrame(onClick = { if (!hasAccess) onNeedAccess() else media.openPlayer() }, onLongClick = onLongClick, padding = 10.dp) {
+        if (!hasAccess) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                SmallLabel("MUSIC")
+                Spacer(Modifier.height(4.dp))
+                FitParagraph("Tap to allow music controls", tightStyle(Fonts.serif, FontWeight.Normal, p.ink, FontStyle.Italic), Modifier.fillMaxWidth().weight(1f), maxSp = 20f, maxLines = 2)
+            }
+            return@TileFrame
+        }
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                SmallLabel(if (np?.playing == true) "NOW PLAYING" else "MUSIC", if (np?.playing == true) p.accent else null)
+                Spacer(Modifier.height(2.dp))
+                FitParagraph(np?.title ?: "Nothing playing", tightStyle(Fonts.serif, FontWeight.SemiBold, p.ink), Modifier.fillMaxWidth().weight(1f), maxSp = 22f, maxLines = 2)
+                np?.artist?.let { SmallLabel(it.uppercase()) }
+            }
+            Spacer(Modifier.width(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MediaButton(Modifier, { media.previous() }) { drawPrev(it) }
+                MediaButton(Modifier, { media.playPause() }) { if (np?.playing == true) drawPause(it) else drawPlay(it) }
+                MediaButton(Modifier, { media.next() }) { drawNext(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaButton(modifier: Modifier, onClick: () -> Unit, glyph: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
+    val p = LocalPalette.current
+    Box(modifier.size(38.dp).tap(onClick = onClick), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(18.dp)) { glyph(p.ink) }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPlay(c: Color) {
+    drawPath(Path().apply { moveTo(size.width * 0.15f, 0f); lineTo(size.width, size.height / 2); lineTo(size.width * 0.15f, size.height); close() }, c)
+}
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPause(c: Color) {
+    drawRect(c, Offset(size.width * 0.12f, 0f), Size(size.width * 0.28f, size.height))
+    drawRect(c, Offset(size.width * 0.6f, 0f), Size(size.width * 0.28f, size.height))
+}
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNext(c: Color) {
+    drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width * 0.75f, size.height / 2); lineTo(0f, size.height); close() }, c)
+    drawRect(c, Offset(size.width * 0.78f, 0f), Size(size.width * 0.18f, size.height))
+}
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPrev(c: Color) {
+    drawPath(Path().apply { moveTo(size.width, 0f); lineTo(size.width * 0.25f, size.height / 2); lineTo(size.width, size.height); close() }, c)
+    drawRect(c, Offset(size.width * 0.04f, 0f), Size(size.width * 0.18f, size.height))
+}
+
+// ---------------------------------------------------------------- Battery
+
+@Composable
+fun BatteryTile(onClick: () -> Unit, onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val b by remember { ctx.app.device.battery() }.collectAsState(initial = null)
+    TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 10.dp) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            FitText("${b?.percent ?: "—"}%", tightStyle(Fonts.condensed, FontWeight.Bold, p.ink), Modifier.weight(1f).fillMaxHeight())
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1.1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                // Fill bar: an ink outline filled to the charge level.
+                Box(Modifier.fillMaxWidth().height(14.dp).border(1.5.dp, p.ink).padding(2.5.dp)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(((b?.percent ?: 0) / 100f).coerceIn(0f, 1f)).background(if ((b?.percent ?: 100) <= 15 && b?.charging != true) p.accent else p.ink))
+                }
+                Spacer(Modifier.height(6.dp))
+                SmallLabel(if (b?.charging == true) "CHARGING" else "NOT CHARGING", if (b?.charging == true) p.accent else null)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Signal
+
+@Composable
+fun SignalTile(onClick: () -> Unit, onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val sig by remember { ctx.app.device.signal() }.collectAsState(initial = null)
+    TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 10.dp) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+            val s = sig
+            SignalLine("WI-FI", if (s?.wifiConnected == true) s.wifiBars else -1, if (s?.wifiConnected == true) "ON" else "OFF", Modifier.weight(1f))
+            val mobileLabel = when {
+                s == null -> "—"
+                s.airplane -> "AIRPLANE"
+                s.mobileBars < 0 -> "NO SERVICE"
+                s.mobileConnected -> "DATA"
+                else -> "SIGNAL"
+            }
+            SignalLine((s?.carrier ?: "MOBILE").uppercase(), if (s != null && !s.airplane) s.mobileBars else -1, mobileLabel, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SignalLine(name: String, bars: Int, state: String, modifier: Modifier) {
+    val p = LocalPalette.current
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(22.dp, 16.dp)) {
+            val bw = size.width / 5f
+            for (i in 0 until 4) {
+                val h = size.height * (i + 1) / 4f
+                val x = i * bw * 1.3f
+                if (i < bars) drawRect(p.ink, Offset(x, size.height - h), Size(bw, h))
+                else drawRect(p.ink, Offset(x, size.height - h), Size(bw, h), style = Stroke(1.dp.toPx()))
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        FitText(name, tightStyle(Fonts.condensed, FontWeight.SemiBold, p.ink, letterSpacing = 0.05.em), Modifier.weight(1f).fillMaxHeight(), maxSize = 20.sp)
+        Spacer(Modifier.width(6.dp))
+        SmallLabel(state)
+    }
+}
+
+// ---------------------------------------------------------------- Storage & RAM
+
+fun bytes(b: Long): String {
+    val gb = b / 1_000_000_000.0
+    return if (gb >= 10) "${gb.roundToInt()}${NBSP}GB" else String.format(Locale.getDefault(), "%.1f${NBSP}GB", gb)
+}
+
+@Composable
+fun StorageTile(onClick: () -> Unit, onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val m by remember { ctx.app.device.memory() }.collectAsState(initial = null)
+    TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 10.dp) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
+            MemLine("STORAGE", m?.let { bytes(it.storageFree) } ?: "—", m?.let { it.storageFree.toFloat() / it.storageTotal } ?: 0f, Modifier.weight(1f))
+            MemLine("RAM", m?.let { bytes(it.ramFree) } ?: "—", m?.let { it.ramFree.toFloat() / it.ramTotal } ?: 0f, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun MemLine(name: String, free: String, freeFrac: Float, modifier: Modifier) {
+    val p = LocalPalette.current
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SmallLabel(name, modifier = Modifier.width(58.dp))
+        FitText("$free${NBSP}FREE", tightStyle(Fonts.condensed, FontWeight.Bold, p.ink), Modifier.weight(1f).fillMaxHeight().padding(vertical = 2.dp), maxSize = 26.sp)
+        Spacer(Modifier.width(6.dp))
+        // Thin "used" bar.
+        Box(Modifier.width(28.dp).height(6.dp).border(1.dp, p.ink)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth((1f - freeFrac).coerceIn(0f, 1f)).background(p.ink))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Quote
+
+@Composable
+fun QuoteTile(onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val state by ctx.app.store.state.collectAsState()
+    val now by rememberNow()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    // A tapped-forward quote resets to the day's own quote the next day.
+    val offset = if (state.quoteOffsetDay == today.toEpochDay()) state.quoteOffset else 0
+    val quote = Quotes.forToday(offset, today)
+    TileFrame(onClick = {
+        ctx.app.store.update { it.copy(quoteOffset = offset + 1, quoteOffsetDay = today.toEpochDay()) }
+    }, onLongClick = onLongClick, padding = 12.dp) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(p.accent))
+            Spacer(Modifier.width(12.dp))
+            FitParagraph(quote, tightStyle(Fonts.serif, FontWeight.Normal, p.ink, FontStyle.Italic), Modifier.weight(1f).fillMaxHeight(), maxSp = 34f, maxLines = 3)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Picture
+
+@Composable
+fun PictureTile(onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val state by ctx.app.store.state.collectAsState()
+    val version = state.customPicture to Engrave.pictureFile(ctx).lastModified()
+    val images by produceState<Pair<android.graphics.Bitmap, android.graphics.Bitmap>?>(null, version) {
+        value = withContext(Dispatchers.Default) {
+            val day = Engrave.loadDay(ctx, state.customPicture)
+            day to Engrave.nightDither(day)
+        }
+    }
+    TileFrame(onLongClick = onLongClick, padding = 0.dp) {
+        val pair = images ?: return@TileFrame
+        val dayBmp = remember(pair) { pair.first.asImageBitmap() }
+        val nightBmp = remember(pair) { pair.second.asImageBitmap() }
+        val filter = p.imageFilter()
+        if (p.night < 1f) Image(dayBmp, null, Modifier.fillMaxSize().alpha(1f - p.night), contentScale = ContentScale.Crop, colorFilter = filter, filterQuality = FilterQuality.High)
+        // Night print: already inverted + dithered, so map it onto night ink/paper directly.
+        if (p.night > 0f) Image(nightBmp, null, Modifier.fillMaxSize().alpha(p.night), contentScale = ContentScale.Crop, filterQuality = FilterQuality.High,
+            colorFilter = com.broadsheet.launcher.ui.twoToneFilter(p.paper, p.ink))
+    }
+}
+
+// ---------------------------------------------------------------- Search bar
+
+@Composable
+fun SearchTile(onClick: () -> Unit, onLongClick: () -> Unit) {
+    val p = LocalPalette.current
+    TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 10.dp) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(20.dp)) {
+                val r = size.minDimension * 0.33f
+                val sw = 2.2.dp.toPx()
+                drawCircle(p.ink, r, Offset(r + sw, r + sw), style = Stroke(sw))
+                drawLine(p.ink, Offset(r * 1.7f + sw, r * 1.7f + sw), Offset(size.width, size.height), sw)
+            }
+            Spacer(Modifier.width(12.dp))
+            FitText("Search Google", tightStyle(Fonts.serif, FontWeight.Normal, p.inkSoft, FontStyle.Italic), Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp), maxSize = 22.sp)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- App
+
+@Composable
+fun AppTile(appKey: String, wCells: Int, hCells: Int, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val s = LocalSettings.current
+    val state by ctx.app.store.state.collectAsState()
+    val apps by ctx.app.apps.apps.collectAsState()
+    val label = remember(state.apps[appKey], apps, appKey) { ctx.app.apps.labelOf(appKey) }
+    val density = LocalDensity.current
+    val iconPx = with(density) { s.iconSizeDp.dp.roundToPx() }
+    val icon by produceState<android.graphics.Bitmap?>(null, appKey, iconPx, state.apps[appKey]?.icon, s.iconPack, apps) {
+        value = withContext(Dispatchers.IO) { ctx.app.apps.icon(appKey, iconPx) }
+    }
+    val bigLabel = wCells >= 2 && hCells == 1
+    TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 6.dp, border = wCells > 1 || hCells > 1) {
+        if (bigLabel) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                icon?.let { Image(it.asImageBitmap(), label, Modifier.size(s.iconSizeDp.dp), colorFilter = p.iconFilter()) }
+                Spacer(Modifier.width(10.dp))
+                FitText(label.uppercase(), tightStyle(Fonts.condensed, FontWeight.Bold, p.ink, letterSpacing = 0.04.em), Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp), maxSize = 34.sp)
+            }
+        } else {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                icon?.let { Image(it.asImageBitmap(), label, Modifier.size(s.iconSizeDp.dp).weight(1f, fill = false), colorFilter = p.iconFilter()) }
+                Spacer(Modifier.height(4.dp))
+                BasicText(label, style = tightStyle(Fonts.condensed, FontWeight.Medium, p.ink).copy(fontSize = 12.sp),
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
