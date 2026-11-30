@@ -40,6 +40,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.broadsheet.launcher.app
@@ -140,7 +144,7 @@ fun MusicTile(onLongClick: () -> Unit, onNeedAccess: () -> Unit) {
     val ctx = LocalContext.current
     val p = LocalPalette.current
     val media = ctx.app.media
-    val np by remember { media.nowPlaying() }.collectAsState(initial = null)
+    val np by media.nowPlaying.collectAsState()
     val hasAccess by media.access.collectAsState()
     TileFrame(onClick = {
         // Branch on the state right now, not on what was drawn: granted never opens Settings.
@@ -154,28 +158,56 @@ fun MusicTile(onLongClick: () -> Unit, onNeedAccess: () -> Unit) {
             }
             return@TileFrame
         }
+        val playing = np?.playing == true
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                SmallLabel(if (np?.playing == true) "NOW PLAYING" else "MUSIC", if (np?.playing == true) p.accent else null)
+                // Same small label, shrinking a touch rather than being cut on a narrow tile.
+                FitText(if (playing) "NOW PLAYING" else "MUSIC",
+                    tightStyle(Fonts.condensed, FontWeight.SemiBold, if (playing) p.accent else p.inkSoft, letterSpacing = 0.1.em),
+                    Modifier.fillMaxWidth().height(13.dp), maxSize = 11.sp)
                 Spacer(Modifier.height(2.dp))
-                FitParagraph(np?.title ?: "Nothing playing", tightStyle(Fonts.serif, FontWeight.SemiBold, p.ink), Modifier.fillMaxWidth().weight(1f), maxSp = 22f, maxLines = 2)
-                np?.artist?.let { SmallLabel(it.uppercase()) }
+                // One line each, scrolling when too long, so a title is never cut off mid-word.
+                MarqueeLine(np?.title ?: "Nothing playing", tightStyle(Fonts.serif, FontWeight.SemiBold, p.ink).copy(fontSize = 17.sp))
+                np?.artist?.let {
+                    Spacer(Modifier.height(2.dp))
+                    MarqueeLine(it.uppercase(), tightStyle(Fonts.condensed, FontWeight.SemiBold, p.inkSoft, letterSpacing = 0.1.em).copy(fontSize = 11.sp))
+                }
             }
-            Spacer(Modifier.width(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MediaButton(Modifier, { media.previous() }) { drawPrev(it) }
-                MediaButton(Modifier, { media.playPause() }) { if (np?.playing == true) drawPause(it) else drawPlay(it) }
-                MediaButton(Modifier, { media.next() }) { drawNext(it) }
+            Spacer(Modifier.width(4.dp))
+            Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                MediaButton("Previous", { media.previous() }) { drawPrev(it) }
+                MediaButton(if (playing) "Pause" else "Play", { media.playPause() }) { if (playing) drawPause(it) else drawPlay(it) }
+                MediaButton("Next", { media.next() }) { drawNext(it) }
             }
         }
     }
 }
 
+/** Test hook: Compose tests can't go idle while a marquee scrolls forever. */
+object MusicTileFlags { @Volatile var marquee = true }
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun MediaButton(modifier: Modifier, onClick: () -> Unit, glyph: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
+private fun MarqueeLine(text: String, style: androidx.compose.ui.text.TextStyle) {
+    BasicText(
+        text, style = style, maxLines = 1, softWrap = false,
+        modifier = Modifier.fillMaxWidth().let {
+            if (MusicTileFlags.marquee) it.basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 1_500, initialDelayMillis = 1_500) else it
+        },
+    )
+}
+
+@Composable
+private fun MediaButton(label: String, onClick: () -> Unit, glyph: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
     val p = LocalPalette.current
-    Box(modifier.size(38.dp).tap(onClick = onClick), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(18.dp)) { glyph(p.ink) }
+    Box(
+        // Narrow but full tile height: leaves room for the title and keeps a tall touch target.
+        Modifier.width(32.dp).fillMaxHeight()
+            .semantics { contentDescription = label; role = androidx.compose.ui.semantics.Role.Button }
+            .tap(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(16.dp)) { glyph(p.ink) }
     }
 }
 

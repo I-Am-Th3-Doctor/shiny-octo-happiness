@@ -63,6 +63,28 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone_topsix.png")
     }
 
+    @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    fun phoneMusicPlaying() {
+        val app = ApplicationProvider.getApplicationContext<BroadsheetApp>()
+        com.broadsheet.launcher.ui.tiles.MusicTileFlags.marquee = false
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+            .setNotificationListenerAccessGranted(app.media.listener, true)
+        app.media.refreshAccess()
+        seed(false)
+        val session = android.media.session.MediaSession(app, "shot").apply { isActive = true }
+        val c = session.controller
+        org.robolectric.Shadows.shadowOf(c).setMetadata(android.media.MediaMetadata.Builder()
+            .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, "The STUG Bulletin, Week 12")
+            .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, "The Podcast").build())
+        org.robolectric.Shadows.shadowOf(c).setPlaybackState(android.media.session.PlaybackState.Builder()
+            .setState(android.media.session.PlaybackState.STATE_PLAYING, 0, 1f).build())
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.media.session.MediaSessionManager::class.java)).addController(c)
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone_music.png")
+        session.release()
+        com.broadsheet.launcher.ui.tiles.MusicTileFlags.marquee = true
+    }
+
     @Test @Config(qualifiers = "w720dp-h820dp-xhdpi")
     fun unfoldedDay() { seed(false); rule.onRoot().captureRoboImage("build/outputs/roborazzi/unfolded_day.png") }
 }
