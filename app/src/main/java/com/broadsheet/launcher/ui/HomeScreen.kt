@@ -319,8 +319,8 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
                 onClose = { drawerOpen = false },
                 onOpenSettings = { drawerOpen = false; activity.openSettings() },
                 onAddToHome = { key ->
-                    val added = addTile(store, pagerState.currentPage, settings.columns, settings.rows, TileType.APP, key)
-                    notice = Notice(if (added) "Added to the home screen" else "No room on this page")
+                    val page = addAppTileAnywhere(store, pagerState.currentPage, settings.columns, settings.rows, key)
+                    notice = Notice("Added to page ${page + 1}")
                 },
             )
         }
@@ -379,6 +379,29 @@ fun addTile(store: com.broadsheet.launcher.data.Store, pageIndex: Int, cols: Int
         s
     }
     return ok
+}
+
+/**
+ * Adds an app tile on [preferredPage] if there's room, else the first page with room, else a
+ * new page. Returns the page it landed on.
+ */
+fun addAppTileAnywhere(store: com.broadsheet.launcher.data.Store, preferredPage: Int, cols: Int, rows: Int, appKey: String): Int {
+    var landed = 0
+    store.update { s ->
+        val pages = s.pages.toMutableList()
+        val order = listOf(preferredPage.coerceIn(0, pages.lastIndex)) + pages.indices.filter { it != preferredPage }
+        val w = TileType.APP.defaultW.coerceAtMost(cols)
+        for (i in order) {
+            val spot = Grid.findSpot(w, 1, pages[i], cols, rows) ?: continue
+            pages[i] = pages[i].copy(tiles = pages[i].tiles + Tile(Grid.newId(), TileType.APP, spot.first, spot.second, w, 1, appKey))
+            landed = i
+            return@update s.copy(pages = pages)
+        }
+        pages += Page(listOf(Tile(Grid.newId(), TileType.APP, 0, 0, w, 1, appKey)))
+        landed = pages.lastIndex
+        s.copy(pages = pages)
+    }
+    return landed
 }
 
 @Composable
@@ -529,7 +552,7 @@ private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> U
         TileType.SEARCH -> SearchTile({ openWebSearch(ctx) }, onLongClick)
         TileType.APP -> {
             val key = tile.appKey
-            AppTile(key ?: "", tile.w, tile.h, onClick = {
+            AppTile(tile, onClick = {
                 if (key == null || !apps.launch(key)) onNotice("That app isn't installed")
             }, onLongClick = onLongClick)
         }

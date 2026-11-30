@@ -225,16 +225,16 @@ fun TopSixPanel(anchor: Offset, screen: IntSize, safePadding: PaddingValues, onD
                 .tap { }  // taps inside the panel don't dismiss it
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText("MOST USED", style = labelText(12, p.accent))
+            BasicText("TOP SIX", style = labelText(12, p.accent))
             Spacer(Modifier.heightIn(min = 4.dp))
             if (apps.isEmpty()) BasicText("Nothing yet", style = inkText(18, color = p.inkSoft), modifier = Modifier.padding(vertical = 10.dp))
             apps.forEach { e ->
                 BasicText(
-                    ctx.app.apps.labelOf(e.key),
+                    ctx.app.apps.labelOf(e.appKey, e.role),
                     style = inkText(20),
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth().tap {
-                        ctx.app.apps.launch(e.key); onDismiss()
+                        ctx.app.apps.launch(e.appKey); onDismiss()
                     }.padding(vertical = 9.dp),
                 )
             }

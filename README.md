@@ -3,9 +3,9 @@
 A personal Android launcher where the home screen is a printed poster, not a dashboard.
 Bone-white paper, black ink, one red accent. No account, no ads, no tracking.
 
-| Day | Night | Unfolded |
-|---|---|---|
-| ![Day](docs/phone_day.png) | ![Night](docs/phone_night.png) | ![Unfolded](docs/unfolded_day.png) |
+| Day | Top-six panel (triple tap) | Night | Unfolded |
+|---|---|---|---|
+| ![Day](docs/phone_day.png) | ![Top six](docs/phone_topsix.png) | ![Night](docs/phone_night.png) | ![Unfolded](docs/unfolded_day.png) |
 
 *(Rendered by the Robolectric screenshot test. Battery, storage and signal read "—" / 0 there because the test machine has no hardware.)*
 
@@ -35,7 +35,8 @@ Every tile can be placed, moved, resized, merged across cells or removed. Long-p
 | Quote | 50 short, plain built-in lines. Changes each day on its own; tap for the next one. |
 | Picture | A bundled engraved landscape (generated for this app), or your own photo turned into a line engraving (long-press › *Use my photo*). |
 | Google search bar | Optional; add it from *Edit layout › Add tile*. |
-| App | Any app. Rename it, change its icon (icon pack, your own picture, or the app's own), hide it from the drawer. |
+| App | Any app. Rename it, change its icon (icon pack, your own picture, or the app's own), hide it from the drawer. Icon above the label, in a bordered paper tile. |
+| Everyday apps | On first run, Phone, Messages, Browser / Settings, Photos, Camera sit at the foot of page one, 3 across and 2 down. Broadsheet uses the phone's own default apps for these (default dialer, default SMS app, default browser, and so on) and draws its own line icons for them, with the Browser globe and the Camera in the accent. A chosen icon or icon pack replaces the drawn icon. Tiles can be moved, resized, renamed or removed like any other. |
 
 Nothing counts what you haven't done: no badges, no unread counts, no dots. App icons are drawn in ink (the app's own monochrome glyph where it has one, otherwise de-coloured), so the accent stays the only colour.
 
@@ -43,7 +44,8 @@ Nothing counts what you haven't done: no badges, no unread counts, no dots. App 
 
 - **Edit layout** (long-press a tile): drag a tile to move it, drag its black corner to resize. Growing a tile over empty cells merges them into one bigger tile. A dashed outline shows where it will land (red if it doesn't fit). The edit bar adds tiles and pages, removes empty pages, and **Lock** stops anything moving by accident. Unlock again from any tile's long-press menu or Settings.
 - **Pages**: page numbers sit at the foot of the page; tap one to turn to it. Swiping left/right also turns pages, unless you've given those swipes an action.
-- **Grid size** (default 4 × 9) is in Settings; tiles that no longer fit move to the next free spot or a new page.
+- **Grid size** (default 6 × 11) is in Settings; tiles that no longer fit move to the next free spot or a new page. Six columns look the same as four (half-width tiles are 3 columns, full-width 6) and let app tiles sit three across.
+- **Adding an app** from the drawer (long-press › *Add to home screen*) uses the current page if there's room, otherwise the next page with room, otherwise a new page, and says which page it went to.
 
 ### App drawer
 
@@ -51,9 +53,11 @@ Swipe up. Alphabetical, one line per app, no icons. Type to filter; Enter opens 
 
 ### Gestures (Settings › Gestures)
 
-Swipe up / down / left / right, double tap, triple tap and long press, all on empty paper. Each can open the top-six panel, open search (drawer with the keyboard up), lock the screen, open the drawer, open the calendar, open a chosen app, or do nothing. Defaults: swipe up = app drawer, double tap = lock screen, the rest = none. The same action on two gestures works on both.
+Swipe up / down / left / right, double tap, triple tap and long press, all on empty paper. Each can open the top-six panel, open search (drawer with the keyboard up), lock the screen, open the drawer, open the calendar, open a chosen app, or do nothing. Defaults: swipe up = app drawer, double tap = lock screen, triple tap = top-six panel, the rest = none. The same action on two gestures works on both.
 
-- **Top-six panel**: the six apps you've opened most *from Broadsheet* (counted locally, never read from Android's usage stats), shown in alphabetical order so it looks the same every time. It centres on the spot you touched and is clamped clear of the screen edges, status bar and navigation bar. Tap outside or press Back to close.
+- **Top-six panel** (triple tap by default): Phone, Messages, Browser, Settings, Photos, Camera, always the same six in the same order. It centres on the spot you touched and is clamped clear of the screen edges, status bar and navigation bar. Tap one to open it; tap outside or press Back to close. (If none of the six could be found on a phone, it falls back to the apps opened most from Broadsheet, counted locally.)
+- With double *and* triple tap both assigned, a double tap waits a moment (Android's double-tap timeout, about 0.3 s) to make sure no third tap is coming before it locks.
+- "Empty space" means paper with no tile on it: the page margins and the gaps between tiles. The default page is full of tiles, so those margins and gaps are where taps land.
 - **Lock screen** uses an Accessibility Service and is off until you turn it on in Settings *and* in Android's Accessibility settings. The service subscribes to no events and cannot read window content (`res/xml/lock_service.xml`); its only call is `performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)`.
 
 ### Night page

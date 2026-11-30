@@ -43,12 +43,13 @@ class Store(context: Context) {
     fun updateSettings(block: (Settings) -> Settings) = _state.update { it.copy(settings = block(it.settings)) }
 
     fun replaceAll(newState: LauncherState) {
-        _state.value = newState
-        save(newState)
+        val upgraded = Migrations.upgrade(newState)
+        _state.value = upgraded
+        save(upgraded)
     }
 
     private fun load(): LauncherState = try {
-        if (file.exists()) BroadsheetJson.decodeFromString(LauncherState.serializer(), file.readText())
+        if (file.exists()) Migrations.upgrade(BroadsheetJson.decodeFromString(LauncherState.serializer(), file.readText()))
         else LauncherState()
     } catch (e: Exception) {
         LauncherState()

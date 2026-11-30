@@ -365,33 +365,56 @@ fun SearchTile(onClick: () -> Unit, onLongClick: () -> Unit) {
 // ---------------------------------------------------------------- App
 
 @Composable
-fun AppTile(appKey: String, wCells: Int, hCells: Int, onClick: () -> Unit, onLongClick: () -> Unit) {
+fun AppTile(tile: com.broadsheet.launcher.data.Tile, onClick: () -> Unit, onLongClick: () -> Unit) {
     val ctx = LocalContext.current
     val p = LocalPalette.current
     val s = LocalSettings.current
+    val appKey = tile.appKey ?: ""
+    val role = tile.role
     val state by ctx.app.store.state.collectAsState()
     val apps by ctx.app.apps.apps.collectAsState()
-    val label = remember(state.apps[appKey], apps, appKey) { ctx.app.apps.labelOf(appKey) }
+    val meta = state.apps[appKey]
+    val label = remember(meta, apps, appKey, role) { ctx.app.apps.labelOf(appKey, role) }
     val density = LocalDensity.current
     val iconPx = with(density) { s.iconSizeDp.dp.roundToPx() }
-    val icon by produceState<android.graphics.Bitmap?>(null, appKey, iconPx, state.apps[appKey]?.icon, s.iconPack, apps) {
-        value = withContext(Dispatchers.IO) { ctx.app.apps.icon(appKey, iconPx) }
+    // The six default tiles use Broadsheet's drawn icons unless the user picked an icon or an icon pack covers the app.
+    val glyph = remember(role, meta?.icon, s.iconPack, apps) {
+        if (role != null && !ctx.app.apps.hasCustomOrPackIcon(appKey)) roleGlyph(role) else null
     }
-    val bigLabel = wCells >= 2 && hCells == 1
-    TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 6.dp, border = wCells > 1 || hCells > 1) {
-        if (bigLabel) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                icon?.let { Image(it.asImageBitmap(), label, Modifier.size(s.iconSizeDp.dp), colorFilter = p.iconFilter()) }
-                Spacer(Modifier.width(10.dp))
-                FitText(label.uppercase(), tightStyle(Fonts.condensed, FontWeight.Bold, p.ink, letterSpacing = 0.04.em), Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp), maxSize = 34.sp)
-            }
-        } else {
+    val icon by produceState<android.graphics.Bitmap?>(null, appKey, iconPx, meta?.icon, s.iconPack, apps, glyph) {
+        value = if (glyph != null) null else withContext(Dispatchers.IO) { ctx.app.apps.icon(appKey, iconPx) }
+    }
+    // Browser and Camera print in the accent; everything else in ink.
+    val iconColor = if (role?.accentIcon == true) p.accent else p.ink
+    TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 6.dp) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val iconSize = minOf(s.iconSizeDp.dp, maxHeight * 0.56f, maxWidth * 0.6f)
+            val labelH = minOf(18.dp, maxHeight * 0.3f)
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                icon?.let { Image(it.asImageBitmap(), label, Modifier.size(s.iconSizeDp.dp).weight(1f, fill = false), colorFilter = p.iconFilter()) }
+                if (glyph != null) {
+                    Image(androidx.compose.ui.res.painterResource(glyph), label, Modifier.size(iconSize),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(iconColor))
+                } else {
+                    icon?.let { Image(it.asImageBitmap(), label, Modifier.size(iconSize), colorFilter = com.broadsheet.launcher.ui.twoToneFilter(iconColor, p.paper)) }
+                }
                 Spacer(Modifier.height(4.dp))
-                BasicText(label, style = tightStyle(Fonts.condensed, FontWeight.Medium, p.ink).copy(fontSize = 12.sp),
-                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                FitText(
+                    androidx.compose.ui.text.AnnotatedString(label),
+                    tightStyle(Fonts.condensed, FontWeight.Medium, p.ink, letterSpacing = 0.02.em),
+                    Modifier.fillMaxWidth().height(labelH),
+                    maxSize = 16.sp, align = Alignment.Center,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
         }
     }
+}
+
+private fun roleGlyph(role: com.broadsheet.launcher.data.AppRole): Int = when (role) {
+    com.broadsheet.launcher.data.AppRole.PHONE -> com.broadsheet.launcher.R.drawable.ic_role_phone
+    com.broadsheet.launcher.data.AppRole.MESSAGES -> com.broadsheet.launcher.R.drawable.ic_role_messages
+    com.broadsheet.launcher.data.AppRole.BROWSER -> com.broadsheet.launcher.R.drawable.ic_role_browser
+    com.broadsheet.launcher.data.AppRole.SETTINGS -> com.broadsheet.launcher.R.drawable.ic_role_settings
+    com.broadsheet.launcher.data.AppRole.PHOTOS -> com.broadsheet.launcher.R.drawable.ic_role_photos
+    com.broadsheet.launcher.data.AppRole.CAMERA -> com.broadsheet.launcher.R.drawable.ic_role_camera
 }

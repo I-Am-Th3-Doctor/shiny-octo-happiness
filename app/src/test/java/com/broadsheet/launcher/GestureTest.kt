@@ -56,7 +56,7 @@ class GestureTest {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
     fun doubleTapOnATileIsNotAGesture() {
-        rule.onRoot().performTouchInput { doubleClick(Offset(width * 0.5f, height * 0.5f)) }
+        rule.onRoot().performTouchInput { doubleClick(Offset(width * 0.25f, height * 0.5f)) } // inside the battery tile
         rule.mainClock.advanceTimeBy(500)
         rule.waitForIdle()
         rule.onNodeWithText("Double-tap to lock is off", substring = true).assertDoesNotExist()

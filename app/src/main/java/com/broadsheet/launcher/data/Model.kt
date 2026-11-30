@@ -5,18 +5,37 @@ import kotlinx.serialization.Serializable
 /** Every kind of tile that can live on the home grid. */
 @Serializable
 enum class TileType(val title: String, val defaultW: Int, val defaultH: Int) {
-    CLOCK("Clock", 4, 2),
-    CALENDAR("Month calendar", 2, 2),
-    WEATHER("Weather", 2, 2),
-    MUSIC("Music", 2, 1),
-    BATTERY("Battery", 2, 1),
-    SIGNAL("Signal", 2, 1),
-    STORAGE("Storage & RAM", 2, 1),
-    QUOTE("Quote", 4, 1),
-    PICTURE("Picture", 4, 2),
-    SEARCH("Google search bar", 4, 1),
-    APP("App", 1, 1),
+    CLOCK("Clock", 6, 2),
+    CALENDAR("Month calendar", 3, 2),
+    WEATHER("Weather", 3, 2),
+    MUSIC("Music", 3, 1),
+    BATTERY("Battery", 3, 1),
+    SIGNAL("Signal", 3, 1),
+    STORAGE("Storage & RAM", 3, 1),
+    QUOTE("Quote", 6, 1),
+    PICTURE("Picture", 6, 2),
+    SEARCH("Google search bar", 6, 1),
+    /** A third of the default 6-column page, like Paper Launcher's 3-across app tiles. */
+    APP("App", 2, 1),
 }
+
+/**
+ * The six everyday apps placed on a new home screen and in the top-six panel, in this order.
+ * [accentIcon]: the Browser globe and Camera are printed in the accent colour.
+ */
+@Serializable
+enum class AppRole(val title: String, val accentIcon: Boolean) {
+    PHONE("Phone", false),
+    MESSAGES("Messages", false),
+    BROWSER("Browser", true),
+    SETTINGS("Settings", false),
+    PHOTOS("Photos", false),
+    CAMERA("Camera", true),
+}
+
+/** One entry of the top-six panel. */
+@Serializable
+data class Shortcut(val appKey: String, val role: AppRole? = null)
 
 @Serializable
 data class Tile(
@@ -28,6 +47,8 @@ data class Tile(
     val h: Int,
     /** For [TileType.APP]: the app key (see [AppKey]). */
     val appKey: String? = null,
+    /** For the six default app tiles: which everyday app this is (label + house icon). */
+    val role: AppRole? = null,
 )
 
 @Serializable
@@ -73,8 +94,8 @@ data class Settings(
     val accent: Long = 0xFFB91C1C,
     val use24h: Boolean = false,
     val fahrenheit: Boolean = true,
-    val columns: Int = 4,
-    val rows: Int = 9,
+    val columns: Int = 6,
+    val rows: Int = 11,
     val iconSizeDp: Int = 44,
     val cornerDp: Int = 0,
     val showStatusBar: Boolean = true,
@@ -92,6 +113,7 @@ fun defaultGestures(): Map<Gesture, GestureAction> = Gesture.entries.associateWi
     when (it) {
         Gesture.SWIPE_UP -> GestureAction(ActionType.DRAWER)
         Gesture.DOUBLE_TAP -> GestureAction(ActionType.LOCK)
+        Gesture.TRIPLE_TAP -> GestureAction(ActionType.TOP_SIX)
         else -> GestureAction(ActionType.NONE)
     }
 }
@@ -123,7 +145,7 @@ data class WeatherCache(
 
 @Serializable
 data class LauncherState(
-    val version: Int = 1,
+    val version: Int = CURRENT_VERSION,
     val settings: Settings = Settings(),
     val pages: List<Page> = listOf(defaultPage()),
     val apps: Map<String, AppMeta> = emptyMap(),
@@ -135,7 +157,13 @@ data class LauncherState(
     val weather: WeatherCache? = null,
     /** True when the user picked their own photo for the picture tile. */
     val customPicture: Boolean = false,
+    /** Set once the six default app tiles and the top-six panel have been filled in. */
+    val defaultAppsPlaced: Boolean = false,
+    /** The top-six panel: fixed apps, fixed order. */
+    val topSix: List<Shortcut> = emptyList(),
 )
+
+const val CURRENT_VERSION = 2
 
 fun defaultPage(): Page {
     var n = 0
@@ -145,13 +173,14 @@ fun defaultPage(): Page {
         listOf(
             t(TileType.CLOCK, 0, 0),
             t(TileType.CALENDAR, 0, 2),
-            t(TileType.WEATHER, 2, 2),
+            t(TileType.WEATHER, 3, 2),
             t(TileType.QUOTE, 0, 4),
             t(TileType.BATTERY, 0, 5),
-            t(TileType.SIGNAL, 2, 5),
+            t(TileType.SIGNAL, 3, 5),
             t(TileType.MUSIC, 0, 6),
-            t(TileType.STORAGE, 2, 6),
+            t(TileType.STORAGE, 3, 6),
             t(TileType.PICTURE, 0, 7),
+            // Rows 9-10: the six app tiles, filled in once the apps are known (DefaultApps).
         )
     )
 }

@@ -40,7 +40,8 @@ class LogicTest {
         val g = LauncherState().settings.gestures
         assertEquals(ActionType.DRAWER, g[Gesture.SWIPE_UP]!!.type)
         assertEquals(ActionType.LOCK, g[Gesture.DOUBLE_TAP]!!.type)
-        Gesture.entries.filter { it != Gesture.SWIPE_UP && it != Gesture.DOUBLE_TAP }
+        assertEquals(ActionType.TOP_SIX, g[Gesture.TRIPLE_TAP]!!.type)
+        Gesture.entries.filter { it != Gesture.SWIPE_UP && it != Gesture.DOUBLE_TAP && it != Gesture.TRIPLE_TAP }
             .forEach { assertEquals(ActionType.NONE, g[it]!!.type) }
     }
 
@@ -106,6 +107,56 @@ class LogicTest {
         val b = Quotes.forToday(0, LocalDate.of(2026, 1, 2))
         assertNotNull(a); assertTrue(a != b)
         assertTrue(Quotes.forToday(1, LocalDate.of(2026, 1, 1)) != a)
+    }
+
+    /** The layout a v1 install saved: 4 columns, 9 rows, no app tiles, triple tap unassigned. */
+    private fun v1State(): LauncherState {
+        fun t(id: String, type: TileType, c: Int, r: Int, w: Int, h: Int) = Tile(id, type, c, r, w, h)
+        val v1 = Page(listOf(
+            t("a", TileType.CLOCK, 0, 0, 4, 2), t("b", TileType.CALENDAR, 0, 2, 2, 2), t("c", TileType.WEATHER, 2, 2, 2, 2),
+            t("d", TileType.QUOTE, 0, 4, 4, 1), t("e", TileType.BATTERY, 0, 5, 2, 1), t("f", TileType.SIGNAL, 2, 5, 2, 1),
+            t("g", TileType.MUSIC, 0, 6, 2, 1), t("h", TileType.STORAGE, 2, 6, 2, 1), t("i", TileType.PICTURE, 0, 7, 4, 2),
+        ))
+        val base = LauncherState()
+        val gestures = base.settings.gestures + (Gesture.TRIPLE_TAP to com.broadsheet.launcher.data.GestureAction(ActionType.NONE))
+        return base.copy(version = 1, pages = listOf(v1), defaultAppsPlaced = true,
+            settings = base.settings.copy(columns = 4, rows = 9, gestures = gestures))
+    }
+
+    @Test fun upgradeFromV1KeepsTheLookAndMakesRoomForApps() {
+        val up = com.broadsheet.launcher.data.Migrations.upgrade(v1State())
+        assertEquals(6, up.settings.columns); assertEquals(11, up.settings.rows)
+        assertEquals(defaultPage().tiles.map { listOf(it.type, it.col, it.row, it.w, it.h) },
+            up.pages[0].tiles.map { listOf(it.type, it.col, it.row, it.w, it.h) })
+        assertEquals(ActionType.TOP_SIX, up.settings.gestures[Gesture.TRIPLE_TAP]!!.type)
+        assertFalse(up.defaultAppsPlaced)  // the six tiles get placed once the app list is known
+        assertEquals(2, up.version)
+    }
+
+    @Test fun upgradeKeepsAnExistingTripleTapChoice() {
+        val v1 = v1State().let { it.copy(settings = it.settings.copy(gestures = it.settings.gestures + (Gesture.TRIPLE_TAP to com.broadsheet.launcher.data.GestureAction(ActionType.CALENDAR)))) }
+        assertEquals(ActionType.CALENDAR, com.broadsheet.launcher.data.Migrations.upgrade(v1).settings.gestures[Gesture.TRIPLE_TAP]!!.type)
+    }
+
+    @Test fun v1BackupJsonUpgradesOnLoad() {
+        val json = BroadsheetJson.encodeToString(LauncherState.serializer(), v1State())
+        val decoded = BroadsheetJson.decodeFromString(LauncherState.serializer(), json)
+        assertEquals(1, decoded.version)
+        assertEquals(6, com.broadsheet.launcher.data.Migrations.upgrade(decoded).settings.columns)
+    }
+
+    @Test fun placeFillsTheFootIn3x2() {
+        val s = LauncherState()
+        val picked = com.broadsheet.launcher.data.AppRole.entries.associateWith { "pkg.${it.name}/A#0" }
+        val placed = com.broadsheet.launcher.data.DefaultApps.place(s, picked)
+        val apps = placed.pages[0].tiles.filter { it.type == TileType.APP }.sortedWith(compareBy({ it.row }, { it.col }))
+        assertEquals(listOf(0 to 9, 2 to 9, 4 to 9, 0 to 10, 2 to 10, 4 to 10), apps.map { it.col to it.row })
+        for (t in placed.pages[0].tiles) assertTrue(Grid.fits(t, placed.pages[0].tiles, 6, 11))
+        assertEquals(com.broadsheet.launcher.data.AppRole.entries, placed.topSix.map { it.role })
+        assertTrue(placed.defaultAppsPlaced)
+        // A role the phone doesn't have leaves its cell empty.
+        val partial = com.broadsheet.launcher.data.DefaultApps.place(s, picked - com.broadsheet.launcher.data.AppRole.PHOTOS)
+        assertEquals(5, partial.topSix.size)
     }
 
     @Test fun defaultPageHasClockOnTop() {
