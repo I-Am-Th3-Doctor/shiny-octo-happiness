@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Labyrinth" parent="Theme.AppCompat.DayNight.DarkActionBar">
+        <item name="colorPrimary">#1B1A2E</item>
+        <item name="colorPrimaryDark">#0E0D1A</item>
+        <item name="colorAccent">#19F0FF</item>
+    </style>
+</resources>

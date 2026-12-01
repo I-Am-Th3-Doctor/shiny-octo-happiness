@@ -1,0 +1,61 @@
+name: Labyrinth debug APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: labyrinth-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The runner image ships the Android SDK; this caches Gradle between runs.
+      - uses: gradle/actions/setup-gradle@v5
+
+      # Maze generator tests, plus software-rendered preview sheets of every theme.
+      - name: Unit tests + preview renders
+        run: ./gradlew :app:testDebugUnitTest --stacktrace -PpreviewDir="$PWD/out/previews"
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk "out/labyrinth-${{ github.run_number }}.apk"
+
+      - name: Upload APK + previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: labyrinth-debug-${{ github.run_number }}
+          path: |
+            out/*.apk
+            out/previews/*.png
+          retention-days: 30
+
+      # A rolling "labyrinth-latest" pre-release, separate from the other projects'
+      # releases, so the newest APK is always one tap away in your phone's browser.
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete labyrinth-latest --cleanup-tag --yes || true
+          gh release create labyrinth-latest out/*.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Labyrinth debug build #${{ github.run_number }}" \
+            --notes "Built from \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA::7}. Download the .apk below on your phone and open it to install, then open Labyrinth → Set as wallpaper."

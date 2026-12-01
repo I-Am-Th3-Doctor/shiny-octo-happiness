@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Labyrinth</string>
+    <string name="wallpaper_description">An endless, shifting 3D maze. Double-tap to reshuffle.</string>
+    <string name="set_wallpaper">Set as wallpaper</string>
+    <string name="set_wallpaper_summary">Opens the live wallpaper preview</string>
+    <string name="no_picker">Couldn\'t open the wallpaper picker. Long-press the home screen → Wallpapers → Live wallpapers.</string>
+    <string name="cat_maze">Maze</string>
+    <string name="speed">Speed</string>
+    <string name="theme">Theme</string>
+    <string name="density">Maze density</string>
+    <string name="cat_tips">Tips</string>
+    <string name="tips">Double-tap empty home-screen space to reshuffle the maze from that point.\nSwipe between pages to shift the viewpoint.\nBattery Saver slows the maze and halves the frame rate; it stops drawing whenever it\'s hidden.</string>
+
+    <string-array name="speed_names">
+        <item>Slow</item>
+        <item>Normal</item>
+        <item>Fast</item>
+    </string-array>
+    <string-array name="speed_values">
+        <item>slow</item>
+        <item>normal</item>
+        <item>fast</item>
+    </string-array>
+    <string-array name="theme_names">
+        <item>Neon on black</item>
+        <item>Monochrome ink</item>
+        <item>Deep blue</item>
+        <item>Warm amber</item>
+        <item>Verdigris</item>
+    </string-array>
+    <string-array name="theme_values">
+        <item>neon</item>
+        <item>ink</item>
+        <item>deep</item>
+        <item>amber</item>
+        <item>verdigris</item>
+    </string-array>
+    <string-array name="density_names">
+        <item>Sparse — long corridors</item>
+        <item>Normal</item>
+        <item>Dense — constant turns and junctions</item>
+    </string-array>
+    <string-array name="density_values">
+        <item>sparse</item>
+        <item>normal</item>
+        <item>dense</item>
+    </string-array>
+</resources>
