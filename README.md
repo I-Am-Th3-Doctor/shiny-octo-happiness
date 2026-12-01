@@ -2,9 +2,9 @@
 
 An Android live wallpaper: a dark stone-and-smoke portrait that slowly comes alive. Personal use.
 
-| Folded (eyes closed) | Eyes opening | Eyes open | Unfolded | Double-tap |
+| Folded (eyes closed) | Eyes opening | Eyes open | Unfolded | Tap |
 |---|---|---|---|---|
-| ![](docs/previews/folded.jpg) | ![](docs/previews/eyes_opening.jpg) | ![](docs/previews/eyes_open.jpg) | ![](docs/previews/unfolded.jpg) | ![](docs/previews/double_tap_burst.jpg) |
+| ![](docs/previews/folded.jpg) | ![](docs/previews/eyes_opening.jpg) | ![](docs/previews/eyes_open.jpg) | ![](docs/previews/unfolded.jpg) | ![](docs/previews/tap_burst.jpg) |
 
 ## Install
 
@@ -38,8 +38,10 @@ All of it is slow, and the portrait stays recognizable.
   (every 25–50 s), randomized each time. Motion applies too: Calm makes openings 1.6× rarer and
   1.4× slower, Vivid makes them 1.5× more frequent.
 - **Parallax**: on/off, plus strength 1–10 (0.6%–6% of the screen).
-- **Double-tap** empty home-screen space: a burst of embers rises, the smoke thickens, both settle
-  within a few seconds.
+- **Tap for ember burst**: on/off. A single tap on the wallpaper: a burst of embers rises, the
+  smoke thickens, both settle within a few seconds. Swipes and long-presses don't count, and at
+  most one burst fires per ~½ s. Double-tap does nothing in the wallpaper, so launcher gestures
+  like Motorola's double-tap-to-lock work as usual.
 
 ## Battery
 
@@ -64,7 +66,7 @@ zoomed in by the parallax amplitude so a shifted layer never shows an edge.
   `lids.png`: both eyes closed under stone lids (tone filled in from the skin around each eye,
   a domed lid, a crease under the brow, stone grain), same script.
 - `app/src/main/assets/shaders/`: GLSL ES 1.0 shaders.
-- `AshenWallpaperService`: the engine (frame pacing, visibility, Battery Saver, tilt, double-tap).
+- `AshenWallpaperService`: the engine (frame pacing, visibility, Battery Saver, tilt, tap burst).
 - `AshenRenderer`: OpenGL ES 2.0 drawing. `Scene`, `Eyes`, `Particles`, `Cover`: plain Kotlin,
   unit-tested.
 - `tools/preview/`: runs the same shaders in WebGL to tune the look on a desktop. Serve the repo

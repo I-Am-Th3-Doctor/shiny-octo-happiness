@@ -5,7 +5,7 @@ import kotlin.math.exp
 
 /**
  * Everything that animates, independent of OpenGL: the animation clock, parallax, the eyes
- * opening (and the glint across them), the double-tap burst, and the particles. The renderer turns this into uniforms and draw calls.
+ * opening (and the glint across them), the tap burst, and the particles. The renderer turns this into uniforms and draw calls.
  *
  * Inputs (settings, scroll, tilt, burst requests) are written from the main thread and read on
  * the GL thread, hence @Volatile.
@@ -73,7 +73,7 @@ class Scene(density: Float, seed: Int = 1) {
         parX += (tx - parX) * k
         parY += (ty - parY) * k
 
-        // Double-tap: embers burst out of the cracks, the smoke thickens, then both settle.
+        // Tap: embers burst out of the cracks, the smoke thickens, then both settle.
         if (burstRequested) {
             burstRequested = false
             burst = 1f

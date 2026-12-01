@@ -17,12 +17,11 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.SurfaceHolder
+import android.view.ViewConfiguration
 import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
-import kotlin.math.abs
 
 class AshenWallpaperService : WallpaperService() {
 
@@ -46,10 +45,8 @@ class AshenWallpaperService : WallpaperService() {
         private var sensorOn = false
         private var baseX = Float.NaN
         private var baseY = 0f
-        private var lastBurst = 0L
-        private var lastTapAt = 0L
-        private var lastTapX = 0
-        private var lastTapY = 0
+        private var tapBurst = true
+        private val taps = TapDetector(ViewConfiguration.get(ctx).scaledTouchSlop.toFloat())
 
         /** GLSurfaceView that draws into the wallpaper's surface instead of a window's. */
         inner class WallpaperGLSurfaceView(context: Context) : GLSurfaceView(context) {
@@ -71,10 +68,6 @@ class AshenWallpaperService : WallpaperService() {
         private val powerReceiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) = applyPowerMode()
         }
-
-        private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDoubleTap(e: MotionEvent): Boolean { burst(); return true }
-        })
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -132,31 +125,22 @@ class AshenWallpaperService : WallpaperService() {
             scene.scrollX = if (xStep <= 0f || xStep >= 1f) 0f else ((xOffset - 0.5f) * 2f).coerceIn(-1f, 1f)
         }
 
+        // Ember burst on a single tap. Only observed, never consumed: the wallpaper can't (and
+        // doesn't try to) take gestures from the launcher, so its double-tap-to-lock etc. are
+        // untouched. Double-tap does nothing here.
         override fun onTouchEvent(event: MotionEvent) {
-            gestures.onTouchEvent(event)
+            if (taps.onTouch(event.actionMasked, event.x, event.y, event.eventTime, event.pointerCount)) tapped()
         }
 
         override fun onCommand(action: String?, x: Int, y: Int, z: Int, extras: Bundle?, resultRequested: Boolean): Bundle? {
-            // Launchers forward taps on empty home-screen space as commands; some swallow the raw
-            // touch stream, so detect the double-tap here too (burst() debounces duplicates).
-            if (action == WallpaperManager.COMMAND_TAP) {
-                val now = SystemClock.uptimeMillis()
-                val near = abs(x - lastTapX) < 120 && abs(y - lastTapY) < 120
-                if (now - lastTapAt < 350 && near) {
-                    burst()
-                    lastTapAt = 0
-                } else {
-                    lastTapAt = now
-                }
-                lastTapX = x; lastTapY = y
-            }
+            // Launchers also report taps on empty home-screen space as a command; some never pass
+            // the raw touches through, so listen here too (the detector drops the duplicate).
+            if (action == WallpaperManager.COMMAND_TAP) tapped()
             return super.onCommand(action, x, y, z, extras, resultRequested)
         }
 
-        private fun burst() {
-            val now = SystemClock.uptimeMillis()
-            if (now - lastBurst < 600) return
-            lastBurst = now
+        private fun tapped() {
+            if (!tapBurst || !visible || !taps.accept(SystemClock.uptimeMillis())) return
             scene.requestBurst()
             glView?.requestRender()
         }
@@ -204,6 +188,7 @@ class AshenWallpaperService : WallpaperService() {
             scene.glowEnabled = Prefs.glow(prefs)
             scene.eyesEnabled = Prefs.eyes(prefs)
             scene.eyeFrequency = Prefs.eyeFrequency(prefs)
+            tapBurst = Prefs.tapBurst(prefs)
             scene.parallax = Prefs.parallax(prefs)
             updateSensor()
         }

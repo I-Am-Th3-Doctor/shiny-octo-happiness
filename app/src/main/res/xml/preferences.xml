@@ -27,6 +27,14 @@
             app:summary="@string/ember_glow_summary"
             app:defaultValue="true"
             app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            app:key="tap_burst"
+            app:title="@string/tap_burst"
+            app:summaryOn="@string/tap_burst_on"
+            app:summaryOff="@string/tap_burst_off"
+            app:defaultValue="true"
+            app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory

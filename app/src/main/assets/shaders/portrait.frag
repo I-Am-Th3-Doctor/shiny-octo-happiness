@@ -25,7 +25,7 @@ uniform float uAspect;      // image height / width
 uniform vec4 uFlowA;        // smoke wisp layers: xy = layer 1 scroll, zw = layer 2 scroll
 uniform vec4 uFlowB;        // xy = smoke presence (fade in/out), zw = curl warp
 uniform float uPhase;       // 0..2pi, one turn per 600 s of animation time
-uniform float uSmoke;       // smoke opacity (motion level x double-tap thickening)
+uniform float uSmoke;       // smoke opacity (motion level x tap-burst thickening)
 uniform float uGlow;        // crack glow strength, 0 = off
 
 uniform vec4 uEyes;         // eye centres in image uv: xy left, zw right
