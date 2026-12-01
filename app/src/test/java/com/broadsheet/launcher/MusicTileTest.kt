@@ -94,7 +94,7 @@ abstract class MusicTileTestBase {
 
         setAccess(true); leaveAndReturn()
         rule.onNodeWithText("Tap to allow music controls").assertDoesNotExist()
-        rule.onNodeWithText("Nothing playing").assertExists().performClick()
+        rule.onNodeWithText("NOTHING PLAYING").assertExists().performClick()
         rule.waitForIdle()
         assertTrue(nextStartedAction() != Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
 

@@ -363,3 +363,33 @@ fun LocationDialog(onDismiss: () -> Unit) {
         }
     }
 }
+
+/**
+ * The music tile's player. Picking an app saves it and opens it straight away; after that the
+ * idle tile opens it directly. [onTileOptions]: a way on to the tile's usual menu (long-press
+ * on the music tile comes here first).
+ */
+@Composable
+fun MusicPlayerDialog(onDismiss: () -> Unit, onTileOptions: (() -> Unit)? = null, onOpened: (String) -> Unit = {}) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val store = ctx.app.store
+    val state by store.state.collectAsState()
+    val apps = remember { com.broadsheet.launcher.data.MusicApps.installed(ctx) }
+    PaperDialog("Music player", onDismiss) {
+        BasicText("Opened when you tap the music tile with nothing playing.", style = inkText(14, color = p.inkSoft))
+        Spacer(Modifier.height(6.dp))
+        if (apps.isEmpty()) BasicText("No music apps found on this phone.", style = inkText(15))
+        apps.forEach { a ->
+            ChoiceRow(a.label, state.settings.musicPlayer == a.packageName) {
+                store.updateSettings { it.copy(musicPlayer = a.packageName) }
+                onDismiss()
+                if (com.broadsheet.launcher.data.MusicApps.open(ctx, a.packageName)) onOpened(a.label)
+            }
+        }
+        if (state.settings.musicPlayer != null) ChoiceRow("None: ask each time") {
+            store.updateSettings { it.copy(musicPlayer = null) }; onDismiss()
+        }
+        onTileOptions?.let { ChoiceRow("Tile options (move, resize, remove)…", onClick = it) }
+    }
+}

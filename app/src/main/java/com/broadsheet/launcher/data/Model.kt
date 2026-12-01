@@ -108,6 +108,8 @@ data class Settings(
     val iconSizeDp: Int = 44,
     val cornerDp: Int = 0,
     val showStatusBar: Boolean = true,
+    /** The music tile's player: opened when nothing is playing (package name; null = not chosen). */
+    val musicPlayer: String? = null,
     /** Prints each gesture step at the top of the home screen (also always in logcat). */
     val showGestureLog: Boolean = false,
     val weekStart: WeekStart = WeekStart.SUNDAY,

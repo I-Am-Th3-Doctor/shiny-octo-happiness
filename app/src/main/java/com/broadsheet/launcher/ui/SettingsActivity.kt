@@ -316,6 +316,8 @@ fun SettingsScreen(onClose: () -> Unit) {
 
         // ------------------------------------------------------------------ Music
         SectionHeader("Music tile")
+        SettingRow("Music player", s.musicPlayer?.let { com.broadsheet.launcher.data.MusicApps.label(ctx, it) } ?: "NOT CHOSEN",
+            "Opened when you tap the music tile with nothing playing") { dialog = "player" }
         SettingRow("Music controls", if (mediaOn) "ON" else "ALLOW",
             "Android lists this as notification access. Broadsheet ignores every notification and only follows what's playing.") {
             start(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -364,6 +366,7 @@ fun SettingsScreen(onClose: () -> Unit) {
             WeekStart.entries.forEach { w -> ChoiceRow(w.title, s.weekStart == w) { store.updateSettings { it.copy(weekStart = w) }; dialog = null } }
         }
         "location" -> LocationDialog { dialog = null }
+        "player" -> MusicPlayerDialog(onDismiss = { dialog = null })
         "pack" -> PaperDialog("Icon pack", { dialog = null }) {
             ChoiceRow("None (apps' own icons)", s.iconPack == null) { store.updateSettings { it.copy(iconPack = null) }; ctx.app.apps.clearIconCache(); dialog = null }
             packs.forEach { pk -> ChoiceRow(pk.label, s.iconPack == pk.packageName) { store.updateSettings { it.copy(iconPack = pk.packageName) }; ctx.app.apps.clearIconCache(); dialog = null } }

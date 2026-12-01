@@ -142,21 +142,56 @@ private fun RefreshGlyph(modifier: Modifier, color: Color) {
 // ---------------------------------------------------------------- Music
 
 @Composable
-fun MusicTile(onLongClick: () -> Unit, onNeedAccess: () -> Unit) {
+fun MusicTile(onLongClick: () -> Unit, onNeedAccess: () -> Unit, onPickPlayer: () -> Unit = {}) {
     val ctx = LocalContext.current
     val p = LocalPalette.current
     val media = ctx.app.media
     val np by media.nowPlaying.collectAsState()
     val hasAccess by media.access.collectAsState()
+    val settings = LocalSettings.current
+    // The chosen player, if it's still installed.
+    val player = settings.musicPlayer?.takeIf { com.broadsheet.launcher.data.MusicApps.isInstalled(ctx, it) }
+    val playerName = remember(player) { player?.let { com.broadsheet.launcher.data.MusicApps.label(ctx, it) } }
+    // A media session to drive: the playing state (track + controls), exactly as before.
+    val session = np?.controller != null
+    fun openChosenOrPick() {
+        if (player != null && com.broadsheet.launcher.data.MusicApps.open(ctx, player)) return
+        onPickPlayer()
+    }
     TileFrame(onClick = {
         // Branch on the state right now, not on what was drawn: granted never opens Settings.
-        if (media.refreshAccess()) media.openPlayer() else onNeedAccess()
+        when {
+            !media.refreshAccess() -> onNeedAccess()
+            media.nowPlaying.value?.controller != null -> media.openPlayer()
+            else -> openChosenOrPick()
+        }
     }, onLongClick = onLongClick, padding = 10.dp) {
         if (!hasAccess) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                 SmallLabel("MUSIC")
                 Spacer(Modifier.height(4.dp))
                 FitParagraph("Tap to allow music controls", tightStyle(Fonts.serif, FontWeight.Normal, p.ink, FontStyle.Italic), Modifier.fillMaxWidth().weight(1f), maxSp = 20f, maxLines = 2)
+            }
+            return@TileFrame
+        }
+        if (!session) {
+            // Idle: say what a tap opens, and offer that instead of transport buttons with nothing to drive.
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    FitText("NOTHING PLAYING", tightStyle(Fonts.condensed, FontWeight.SemiBold, p.inkSoft, letterSpacing = 0.1.em),
+                        Modifier.fillMaxWidth().height(13.dp), maxSize = 11.sp)
+                    Spacer(Modifier.height(2.dp))
+                    MarqueeLine(playerName ?: "Choose a player", tightStyle(Fonts.serif, FontWeight.SemiBold, p.ink).copy(fontSize = 17.sp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier.border(1.5.dp, p.ink).semantics { contentDescription = if (player != null) "Open $playerName" else "Choose a music player" }
+                        .tap(onClick = { openChosenOrPick() }).padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(if (player != null) "OPEN" else "CHOOSE", style = tightStyle(Fonts.condensed, FontWeight.SemiBold, p.ink, letterSpacing = 0.08.em).copy(fontSize = 13.sp),
+                        maxLines = 1, softWrap = false)
+                }
             }
             return@TileFrame
         }

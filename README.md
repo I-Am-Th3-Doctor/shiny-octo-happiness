@@ -28,7 +28,7 @@ Every tile can be placed, moved, resized, merged across cells or removed. Long-p
 | Month calendar | Week starts Monday, Saturday or Sunday. Today is underlined in the accent. Tap opens Google Calendar. |
 | Next Up (on the calendar tile) | When an event is under way or starts within 60 minutes, it takes over the calendar tile: title, start time, "IN 25 MIN" / "NOW". Tap opens Google Calendar at that event. × hides the takeover for that occurrence only. Primary Google calendar, read-only; all-day and declined events are skipped. |
 | Weather | Open-Meteo, best-match model, no key. Temperature, condition in words, place, "UPDATED 9:41 PM", and a refresh button. Refreshes on its own when older than 30 min and the home screen is shown. |
-| Music | Play/pause, previous, next and track title for whatever is playing. |
+| Music | Play/pause, previous, next and track title for whatever is playing. With nothing playing it shows your **music player** ("Nothing playing — YouTube") and an OPEN button: tap to open it. The first tap (or a long-press, or Settings › Music player) lists the installed media apps; picking one saves it and opens it at once. |
 | Battery | Percentage, fill bar, CHARGING / NOT CHARGING. The bar turns accent at 15% or less when not charging. |
 | Signal | Wi‑Fi and mobile bars, carrier, airplane mode. |
 | Storage & RAM | Free storage and RAM. |

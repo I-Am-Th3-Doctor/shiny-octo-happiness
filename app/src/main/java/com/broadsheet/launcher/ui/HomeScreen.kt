@@ -141,6 +141,7 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
     var notice by remember { mutableStateOf<Notice?>(null) }
     var nextUp by remember { mutableStateOf<UpcomingEvent?>(null) }
     var slotPicking by remember { mutableStateOf<Int?>(null) }
+    var playerPickerFor by remember { mutableStateOf<Pair<Int, Tile>?>(null) }
 
     val pagerState = rememberPagerState { state.pages.size }
 
@@ -264,6 +265,7 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
                     nextUp = nextUp,
                     onBounds = { id, r, type -> tileBounds["$pageIndex/$id"] = TileHit(r, type) },
                     onPickSlot = { slotPicking = it },
+                    onPickPlayer = { t -> playerPickerFor = pageIndex to t },
                     onForget = { id -> tileBounds.remove("$pageIndex/$id") },
                     onTileMenu = { t -> menuTile = pageIndex to t },
                     onMoveOrResize = { updated ->
@@ -391,6 +393,12 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
         )
     }
 
+    playerPickerFor?.let { pt ->
+        MusicPlayerDialog(
+            onDismiss = { playerPickerFor = null },
+            onTileOptions = { playerPickerFor = null; menuTile = pt },
+        )
+    }
     slotPicking?.let { i ->
         AppPickerDialog("Top six, slot ${i + 1}", { slotPicking = null }) { key -> setTopSixSlot(store, i, key); slotPicking = null }
     }
@@ -461,6 +469,7 @@ internal fun PageGrid(
     nextUp: UpcomingEvent?,
     onBounds: (String, Rect, TileType) -> Unit,
     onPickSlot: (Int) -> Unit,
+    onPickPlayer: (Tile) -> Unit = {},
     onForget: (String) -> Unit,
     onTileMenu: (Tile) -> Unit,
     onMoveOrResize: (Tile) -> Unit,
@@ -506,7 +515,8 @@ internal fun PageGrid(
                         .zIndex(if (drag != Offset.Zero || resize != Offset.Zero) 1f else 0f)
                         .onGloballyPositioned { onBounds(tile.id, it.boundsInRoot(), tile.type) }
                 ) {
-                    TileContent(tile, nextUp, onLongClick = { onTileMenu(tile) }, onNotice = onNotice, onPickSlot = onPickSlot)
+                    TileContent(tile, nextUp, onLongClick = { onTileMenu(tile) }, onNotice = onNotice, onPickSlot = onPickSlot,
+                        onPickPlayer = { onPickPlayer(tile) })
 
                     if (editMode) {
                         // Move: drag the body.
@@ -575,7 +585,7 @@ internal fun PageGrid(
 }
 
 @Composable
-private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> Unit, onNotice: (String) -> Unit, onPickSlot: (Int) -> Unit) {
+private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> Unit, onNotice: (String) -> Unit, onPickSlot: (Int) -> Unit, onPickPlayer: () -> Unit = {}) {
     val ctx = LocalContext.current
     val apps = ctx.app.apps
     fun start(intent: Intent) = try { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
@@ -589,10 +599,11 @@ private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> U
             onLongClick = onLongClick,
         )
         TileType.WEATHER -> WeatherTile(onLongClick, onOpen = { start(Intent(ctx, com.broadsheet.launcher.ui.detail.WeatherActivity::class.java)) })
-        TileType.MUSIC -> MusicTile(onLongClick, onNeedAccess = {
+        // Long-press on the music tile: choose its player (the picker leads on to the tile's menu).
+        TileType.MUSIC -> MusicTile(onLongClick = onPickPlayer, onNeedAccess = {
             start(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             onNotice("Allow “Broadsheet music controls”. It only sees what's playing.")
-        })
+        }, onPickPlayer = onPickPlayer)
         TileType.BATTERY -> BatteryTile({ start(Intent(ctx, com.broadsheet.launcher.ui.detail.BatteryActivity::class.java)) }, onLongClick)
         TileType.SIGNAL -> SignalTile({ start(Intent(AndroidSettings.ACTION_WIRELESS_SETTINGS)) }, onLongClick)
         TileType.STORAGE -> StorageTile({ start(Intent(AndroidSettings.ACTION_INTERNAL_STORAGE_SETTINGS)) }, onLongClick)
