@@ -170,11 +170,44 @@ data class LauncherState(
     val customPicture: Boolean = false,
     /** Set once the six default app tiles and the top-six panel have been filled in. */
     val defaultAppsPlaced: Boolean = false,
+    val wallpaper: WallpaperState = WallpaperState(),
     /** The top-six panel: six slots in a fixed order (null = empty slot). Settings › Top six edits them. */
     val topSix: List<Shortcut?> = emptyList(),
 )
 
 const val CURRENT_VERSION = 3
+
+/** Settings › Wallpaper: what Android's own wallpaper (home + lock screen) is set to. */
+@Serializable
+enum class WallpaperChoice(val title: String) {
+    PAPER("Plain paper"),
+    ENGRAVING("Engraved mountains"),
+    PHOTO("My photo as newsprint"),
+}
+
+/** The wallpaper that was there before Broadsheet's, so it can be put back. */
+@Serializable
+data class WallpaperBackup(
+    /** A live wallpaper's component: restored through Android's own "Set wallpaper" screen. */
+    val liveComponent: String? = null,
+    /** Static images copied to app storage (lock only if it differed from home). */
+    val hasSystemImage: Boolean = false,
+    val hasLockImage: Boolean = false,
+    /** Android's built-in default was showing: restore by clearing. */
+    val wasDefault: Boolean = false,
+    val savedAt: Long = 0,
+)
+
+@Serializable
+data class WallpaperState(
+    /** The Broadsheet wallpaper currently set on the system, or null when it isn't ours. */
+    val applied: WallpaperChoice? = null,
+    /** Which variant is on the system right now (night print or day). */
+    val appliedNight: Boolean = false,
+    /** Android's id for the wallpaper we set, to notice if it's changed elsewhere. */
+    val systemId: Int = -1,
+    val backup: WallpaperBackup? = null,
+)
 
 fun defaultPage(): Page {
     var n = 0

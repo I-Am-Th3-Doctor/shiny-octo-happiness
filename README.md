@@ -70,6 +70,21 @@ Between sunset and sunrise at the weather location (from Open-Meteo's daily sunr
 
 The home activity handles size/density changes itself and listens to Jetpack WindowManager's fold posture. The grid, gesture thresholds (swipe distance scales with the short side of the current display, never below 56 dp) and the system-gesture zones (swipes starting in Android's own gesture areas are ignored) are all re-measured whenever the display or posture changes. The drawer and gestures are the same code on both screens; a test checks that swipe-up opens the drawer at folded and unfolded sizes.
 
+### Wallpaper (Settings › Wallpaper)
+
+| Engraved mountains, day | Night print |
+|---|---|
+| ![Wallpaper day](docs/phone_wallpaper_day.png) | ![Wallpaper night](docs/phone_wallpaper_night.png) |
+
+Sets Android's own wallpaper, home and lock screen, to match the page: **Plain paper**, **Engraved mountains** (the picture tile's landscape, rendered at 3600×2400 so it stays sharp) or **My photo as newsprint** (your photo through the picture tile's engraving, at wallpaper resolution).
+
+- **Preview first**: full screen, with Day / Night prints and the real home page on top (or the wallpaper alone, as the lock screen shows it), then *Set as wallpaper*.
+- **Day and night prints**: day is ink on paper; night is the e-reader print, paper-white on black. It switches with the night page (sunset → sunrise at the weather location): on a sunset/sunrise alarm, whenever the page turns, and when home is shown. If you change the wallpaper outside Broadsheet, it stops switching.
+- **Folded and unfolded**: on a foldable the bitmap is a square as big as the largest screen side, so Android's centre-crop fits the tall outer screen and the near-square inner one.
+- **On the home screen**: the window stays opaque (recents shows a solid sheet); Broadsheet draws the applied wallpaper itself under the tiles, and tiles get a solid paper fill so they stay readable. With plain paper the page is unchanged.
+- **Restore previous wallpaper**: before the first change Broadsheet saves the wallpaper that's there. A live wallpaper is remembered by name and put back through Android's own confirm screen. A static image can only be read on Android 14+ with *All files access*; Broadsheet asks for it (optional; used for nothing else), or you can set without saving, in which case Restore opens Android's wallpaper picker.
+- Setting a paper or black wallpaper also changes the colours Android derives from the wallpaper (Material You) to neutral greys.
+
 ### Settings
 
 Accent colour (red by default, a few presets or any hex), 12/24-hour clock, °F/°C, grid size, icon size, corner rounding, status bar on/off, week start, weather location (phone or a searched city), icon pack, hidden apps, gestures, and **Backup**: *Back up settings to a file* writes one JSON file (layout, settings, gestures, renamed/hidden apps, launch counts, and your engraved picture). *Restore from a file* on the new phone brings it all back; app tiles reconnect once those apps are installed.
@@ -80,6 +95,7 @@ Accent colour (red by default, a few presets or any hex), 12/24-hour clock, °F/
 - Calendar: read-only, through Android's calendar provider (the Google account already synced on the phone). Nothing is created or changed.
 - Music: Android only lets an app see media sessions if it has notification-listener access. Broadsheet's listener ignores every notification.
 - Location: coarse only.
+- All files access (optional): only to read the current wallpaper once, so *Restore previous wallpaper* can put it back.
 
 ## Building and testing
 

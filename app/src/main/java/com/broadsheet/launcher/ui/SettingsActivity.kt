@@ -55,6 +55,8 @@ import com.broadsheet.launcher.data.NightMode
 import com.broadsheet.launcher.data.Page
 import com.broadsheet.launcher.data.Tile
 import com.broadsheet.launcher.data.WeekStart
+import com.broadsheet.launcher.data.WallpaperChoice
+import com.broadsheet.launcher.data.Wallpapers
 import com.broadsheet.launcher.data.defaultGestures
 import com.broadsheet.launcher.service.LockAccessibilityService
 import com.broadsheet.launcher.ui.tiles.rememberNow
@@ -123,6 +125,32 @@ fun SettingsScreen(onClose: () -> Unit) {
     var topSixSlotEditing by remember { mutableStateOf<Int?>(null) }
     var topSixSlotMenu by remember { mutableStateOf<Int?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    // Settings › Wallpaper
+    var wpPreview by remember { mutableStateOf<WallpaperChoice?>(null) }
+    var wpBusy by remember { mutableStateOf(false) }
+    var wpAskSave by remember { mutableStateOf<WallpaperChoice?>(null) }
+    var wpPhotoVersion by remember { mutableStateOf(0L) }
+    val pickWpPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            wpBusy = true
+            // The picture tile's newsprint conversion, at wallpaper resolution.
+            val ok = com.broadsheet.launcher.data.Engrave.importPhoto(ctx, uri, maxW = 1800, out = Wallpapers.photoFile(ctx))
+            wpBusy = false
+            if (ok) { wpPhotoVersion = System.currentTimeMillis(); wpPreview = WallpaperChoice.PHOTO }
+            else message = "Couldn't open that photo."
+        }
+    }
+    fun setWallpaper(choice: WallpaperChoice, skipSaving: Boolean = false) {
+        scope.launch {
+            val W = Wallpapers
+            if (!skipSaving && W.saveCurrent(ctx, store) == Wallpapers.BackupResult.NEEDS_PERMISSION) { wpAskSave = choice; return@launch }
+            wpBusy = true
+            val ok = W.apply(ctx, store, choice, W.isNight(store.state.value))
+            wpBusy = false
+            wpPreview = null
+            message = if (ok) "${choice.title} is now the wallpaper on the home and lock screen." else "Android didn't accept the wallpaper."
+        }
+    }
     val packs = remember { ctx.app.apps.iconPacks.installed() }
     // Re-read system state (permissions, accessibility) when coming back from Android settings.
     var refresh by remember { mutableIntStateOf(0) }
@@ -235,6 +263,47 @@ fun SettingsScreen(onClose: () -> Unit) {
             com.broadsheet.launcher.data.DefaultApps.resetTopSix(ctx, store, ctx.app.apps.apps.value)
         }
 
+        // ------------------------------------------------------------------ Wallpaper
+        SectionHeader("Wallpaper")
+        BasicText("Sets Android's wallpaper on the home and lock screen to match the page. It switches to the night print after sunset and back after sunrise, with the night page.",
+            style = inkText(14, color = p.inkSoft), modifier = Modifier.padding(vertical = 6.dp))
+        val wp = state.wallpaper
+        WallpaperChoice.entries.forEach { c ->
+            SettingRow(
+                c.title,
+                if (wp.applied == c) "SET" else "PREVIEW",
+                subtitle = when (c) {
+                    WallpaperChoice.PAPER -> "Bone-white paper, no image"
+                    WallpaperChoice.ENGRAVING -> "The picture tile's engraved landscape"
+                    WallpaperChoice.PHOTO -> "Your photo printed as newsprint"
+                },
+            ) {
+                if (c == WallpaperChoice.PHOTO && !Wallpapers.photoFile(ctx).exists())
+                    pickWpPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                else wpPreview = c
+            }
+        }
+        val b = wp.backup
+        SettingRow(
+            "Restore previous wallpaper",
+            subtitle = when {
+                b == null -> "Nothing saved yet: opens Android's wallpaper picker"
+                b.liveComponent != null -> "Your live wallpaper (Android asks you to confirm)"
+                b.wasDefault -> "Android's default wallpaper"
+                else -> "Saved " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(b.savedAt))
+            },
+        ) {
+            scope.launch {
+                val W = Wallpapers
+                message = when (W.restore(ctx, store)) {
+                    Wallpapers.RestoreResult.RESTORED -> "Your previous wallpaper is back on the home and lock screen."
+                    Wallpapers.RestoreResult.OPENED_LIVE_PICKER -> "Tap \"Set wallpaper\" to bring your live wallpaper back."
+                    Wallpapers.RestoreResult.OPENED_PICKER -> "No saved wallpaper: pick one in Android's wallpaper picker."
+                    Wallpapers.RestoreResult.FAILED -> "Couldn't restore the wallpaper."
+                }
+            }
+        }
+
         // ------------------------------------------------------------------ Calendar & weather
         SectionHeader("Calendar & weather")
         SettingRow("Week starts on", s.weekStart.title) { dialog = "week" }
@@ -323,6 +392,30 @@ fun SettingsScreen(onClose: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+    wpPreview?.let { c ->
+        WallpaperPreview(
+            choice = c,
+            startNight = Wallpapers.isNight(state),
+            busy = wpBusy,
+            photoVersion = wpPhotoVersion,
+            onChoosePhoto = { pickWpPhoto.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onSet = { setWallpaper(c) },
+            onDismiss = { wpPreview = null },
+        )
+    }
+    wpAskSave?.let { c ->
+        PaperDialog("Save your current wallpaper?", { wpAskSave = null }) {
+            BasicText("So \"Restore previous wallpaper\" can put it back later, Broadsheet needs to read your current wallpaper. Android only allows that with All files access, which Broadsheet uses for nothing else.",
+                style = inkText(15))
+            Spacer(Modifier.height(12.dp))
+            if (Wallpapers.canAskForWallpaperAccess) ChoiceRow("Allow access, then tap Set again") {
+                wpAskSave = null
+                start(Intent(AndroidSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}")))
+            }
+            ChoiceRow("Set without saving") { wpAskSave = null; setWallpaper(c, skipSaving = true) }
+            ChoiceRow("Cancel") { wpAskSave = null }
         }
     }
     topSixSlotMenu?.let { i ->

@@ -24,7 +24,8 @@ data class BackupFile(
  */
 object Backup {
     suspend fun write(context: Context, store: Store, uri: Uri) = withContext(Dispatchers.IO) {
-        val s = store.state.value.copy(weather = null, dismissedEvents = emptySet())
+        // This phone's wallpaper state (and its saved previous wallpaper) doesn't travel.
+        val s = store.state.value.copy(weather = null, dismissedEvents = emptySet(), wallpaper = WallpaperState())
         val pic = Engrave.pictureFile(context).takeIf { s.customPicture && it.exists() }
             ?.readBytes()?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
         val text = BroadsheetJson.encodeToString(BackupFile.serializer(), BackupFile(state = s, picturePng = pic))

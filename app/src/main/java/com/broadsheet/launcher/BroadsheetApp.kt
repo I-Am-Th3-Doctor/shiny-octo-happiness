@@ -24,6 +24,12 @@ class BroadsheetApp : Application() {
         calendar = CalendarRepository(this)
         device = DeviceStatus(this)
         media = MediaRepository(this)
+        // If the wallpaper is changed outside Broadsheet, stop switching it day/night.
+        @Suppress("DEPRECATION")
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) =
+                com.broadsheet.launcher.data.Wallpapers.onSystemWallpaperChanged(this@BroadsheetApp, store)
+        }, android.content.IntentFilter(android.content.Intent.ACTION_WALLPAPER_CHANGED))
     }
 }
 

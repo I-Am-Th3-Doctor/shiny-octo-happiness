@@ -111,6 +111,8 @@ fun HomeRoot(activity: HomeActivity) {
     val now by rememberNow()
     val night = isNightNow(state, now)
     LaunchedEffect(state.settings.showStatusBar, night) { activity.applySystemBars(state.settings.showStatusBar, night) }
+    // Settings › Wallpaper: keep the system wallpaper on the day or night print with the page.
+    LaunchedEffect(night, state.wallpaper.applied) { com.broadsheet.launcher.data.Wallpapers.syncNight(ctx, ctx.app.store, night) }
     BroadsheetTheme(Color(state.settings.accent), night) {
         androidx.compose.runtime.CompositionLocalProvider(LocalSettings provides state.settings) {
             HomeScreen(activity, state)
@@ -209,7 +211,11 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
     val currentPage = pagerState.currentPage
     val tileBoundsNow by rememberUpdatedState(tileBounds.filterKeys { it.startsWith("$currentPage/") }.values.toList())
 
+    val imageWallpaper = state.wallpaper.applied?.takeIf { it != com.broadsheet.launcher.data.WallpaperChoice.PAPER }
     BoxWithConstraints(Modifier.fillMaxSize().background(p.paper)) {
+        // The applied Broadsheet wallpaper, drawn by the page itself (the window stays opaque).
+        if (imageWallpaper != null) WallpaperBackground(imageWallpaper, Modifier.fillMaxSize())
+        androidx.compose.runtime.CompositionLocalProvider(com.broadsheet.launcher.ui.tiles.LocalPaperTiles provides (imageWallpaper != null)) {
         val size = IntSize(constraints.maxWidth, constraints.maxHeight)
         val metrics = remember(size, density, foldState, sysGestures.getLeft(density, layoutDir), sysGestures.getBottom(density)) {
             GestureMetrics(
@@ -400,7 +406,8 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
         )
     }
 
-}
+    }
+    }
 
 fun addTile(store: com.broadsheet.launcher.data.Store, pageIndex: Int, cols: Int, rows: Int, type: TileType, appKey: String?): Boolean {
     var ok = false
@@ -446,7 +453,7 @@ fun addAppTileAnywhere(store: com.broadsheet.launcher.data.Store, preferredPage:
 }
 
 @Composable
-private fun PageGrid(
+internal fun PageGrid(
     page: Page,
     cols: Int,
     rows: Int,

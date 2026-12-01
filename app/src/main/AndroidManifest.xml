@@ -15,6 +15,12 @@
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Settings > Wallpaper: set home + lock screen wallpaper. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Opt-in only: Android 14+ lets an app read the current wallpaper image (to save it for
+         "Restore previous wallpaper") only with All files access. Nothing else uses it. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
 
     <application
         android:name=".BroadsheetApp"
@@ -75,6 +81,8 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- Sunset / sunrise: switch the wallpaper between its day and night print. -->
+        <receiver android:name=".service.WallpaperNightReceiver" android:exported="false" />
     </application>
 
     <queries>

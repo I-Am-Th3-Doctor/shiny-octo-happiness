@@ -32,18 +32,19 @@ object Engrave {
     }
 
     /** Converts a photo to an engraved / newsprint look and saves it for the picture tile. */
-    suspend fun importPhoto(context: Context, uri: Uri): Boolean = withContext(Dispatchers.Default) {
-        try {
-            val src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
-                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val w = info.size.width
-                if (w > MAX_W) d.setTargetSize(MAX_W, info.size.height * MAX_W / w)
-            }
-            val out = engrave(src)
-            pictureFile(context).outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            true
-        } catch (_: Exception) { false }
-    }
+    suspend fun importPhoto(context: Context, uri: Uri, maxW: Int = MAX_W, out: File = pictureFile(context)): Boolean =
+        withContext(Dispatchers.Default) {
+            try {
+                val src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    if (w > maxW) d.setTargetSize(maxW, info.size.height * maxW / w)
+                }
+                val engraved = engrave(src)
+                out.outputStream().use { engraved.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                true
+            } catch (_: Exception) { false }
+        }
 
     private fun luminance(src: Bitmap): Pair<FloatArray, Int> {
         val w = src.width; val h = src.height

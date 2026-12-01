@@ -105,6 +105,25 @@ class ScreenshotTest {
         rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone_gesture_log.png")
     }
 
+    private fun withWallpaper(night: Boolean, name: String) {
+        seed(night)
+        val app = ApplicationProvider.getApplicationContext<BroadsheetApp>()
+        app.store.update { it.copy(wallpaper = it.wallpaper.copy(applied = com.broadsheet.launcher.data.WallpaperChoice.ENGRAVING, appliedNight = night)) }
+        rule.waitForIdle(); rule.mainClock.advanceTimeBy(2500); rule.waitForIdle()
+        Thread.sleep(4000)   // the wallpaper art is decoded on a background thread
+        rule.mainClock.advanceTimeBy(100); rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    fun phoneWallpaperDay() = withWallpaper(false, "phone_wallpaper_day")
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    fun phoneWallpaperNight() = withWallpaper(true, "phone_wallpaper_night")
+
+    @Test @Config(qualifiers = "w720dp-h820dp-xhdpi")
+    fun unfoldedWallpaperDay() = withWallpaper(false, "unfolded_wallpaper_day")
+
     @Test @Config(qualifiers = "w720dp-h820dp-xhdpi")
     fun unfoldedDay() { seed(false); rule.onRoot().captureRoboImage("build/outputs/roborazzi/unfolded_day.png") }
 }

@@ -102,6 +102,8 @@ class HomeActivity : ComponentActivity() {
         app.media.refreshAccess()
         app.media.requestRebindIfGranted()
         if (app.weather.isStale()) lifecycleScope.launch { app.weather.refresh() }
+        // Wallpaper still ours, and on the right print for the time of day?
+        lifecycleScope.launch { com.broadsheet.launcher.data.Wallpapers.syncNight(this@HomeActivity, app.store) }
     }
 
     companion object {

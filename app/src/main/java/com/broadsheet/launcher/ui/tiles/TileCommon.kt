@@ -1,6 +1,7 @@
 package com.broadsheet.launcher.ui.tiles
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -32,6 +33,9 @@ import androidx.compose.ui.unit.sp
 import com.broadsheet.launcher.data.Settings
 import com.broadsheet.launcher.ui.LocalPalette
 import kotlinx.coroutines.delay
+
+/** True when an image wallpaper is behind the page: tiles are printed on solid paper so they stay readable. */
+val LocalPaperTiles = staticCompositionLocalOf { false }
 
 /** Settings every tile may need, provided once by the home screen. */
 val LocalSettings = staticCompositionLocalOf { Settings() }
@@ -70,6 +74,7 @@ fun TileFrame(
         modifier
             .fillMaxSize()
             .clip(shape)
+            .then(if (LocalPaperTiles.current) Modifier.background(p.paper, shape) else Modifier)
             .then(if (border) Modifier.border(1.5.dp, p.ink, shape) else Modifier)
             .then(
                 if (passTaps) Modifier.longPressOnly(onLongClick)
