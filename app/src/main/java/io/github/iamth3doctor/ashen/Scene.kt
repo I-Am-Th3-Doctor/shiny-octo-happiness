@@ -2,11 +2,10 @@ package io.github.iamth3doctor.ashen
 
 import kotlin.math.PI
 import kotlin.math.exp
-import kotlin.random.Random
 
 /**
- * Everything that animates, independent of OpenGL: the animation clock, parallax, glint timing,
- * the double-tap burst, and the particles. The renderer turns this into uniforms and draw calls.
+ * Everything that animates, independent of OpenGL: the animation clock, parallax, the eyes
+ * opening (and the glint across them), the double-tap burst, and the particles. The renderer turns this into uniforms and draw calls.
  *
  * Inputs (settings, scroll, tilt, burst requests) are written from the main thread and read on
  * the GL thread, hence @Volatile.
@@ -16,6 +15,8 @@ class Scene(density: Float, seed: Int = 1) {
     // ---- inputs ----
     @Volatile var motion = Motion.NORMAL
     @Volatile var glowEnabled = true
+    @Volatile var eyesEnabled = true
+    @Volatile var eyeFrequency = EyeFrequency.OCCASIONAL
     /** Parallax amplitude as a fraction of the screen; 0 = off. */
     @Volatile var parallax = 0.03f
     /** 1 normally, below 1 in Battery Saver. */
@@ -29,7 +30,6 @@ class Scene(density: Float, seed: Int = 1) {
 
     // ---- state ----
     val particles = Particles(density, seed)
-    private val rnd = Random(seed + 7)
     var crop = Crop(0f, 0f, 1f, 1f); private set
     private var screenW = 1
     private var screenH = 1
@@ -40,9 +40,11 @@ class Scene(density: Float, seed: Int = 1) {
     var parX = 0f; private set
     var parY = 0f; private set
     var burst = 0f; private set
-    private var nextGlint = 4.0
+    val eyes = Eyes(seed + 13)
+    /** How open the eyes are, 0 (closed stone lids) .. 1 (open), eased. */
+    val open get() = eyes.open
     /** Glint sweep position, -1 when no glint is crossing the eyes. */
-    var glint = -1f; private set
+    val glint get() = eyes.glint
 
     fun resize(w: Int, h: Int) {
         screenW = w; screenH = h
@@ -62,7 +64,7 @@ class Scene(density: Float, seed: Int = 1) {
         val m = motion
         val dt = realDt.coerceIn(0f, 0.1f) * m.speed * slowFactor
         time += dt
-        if (time > WRAP) { time -= WRAP; nextGlint -= WRAP }
+        if (time > WRAP) time -= WRAP
 
         // Parallax eases toward its target so tilt jitter and page snaps never look jerky.
         val tx = (scrollX * 0.7f + tiltX * 0.6f).coerceIn(-1f, 1f)
@@ -80,10 +82,9 @@ class Scene(density: Float, seed: Int = 1) {
         burst *= exp(-realDt.coerceIn(0f, 0.1f) / 2.6f)
         if (burst < 0.002f) burst = 0f
 
-        // Every 8-16 s (animation time) a glint crosses the eyes, taking ~2 s.
-        val since = time - nextGlint
-        glint = if (since in 0.0..GLINT_LEN) (-0.3 + 1.8 * since / GLINT_LEN).toFloat() else -1f
-        if (since > GLINT_LEN) nextGlint = time + 8.0 + rnd.nextDouble() * 8.0
+        // The eyes keep wall-clock timing (Motion changes their pace separately; Battery Saver
+        // slows them along with everything else).
+        eyes.step(realDt.coerceIn(0f, 0.1f) * slowFactor, eyesEnabled, eyeFrequency, m)
 
         particles.ashTarget = m.ash
         particles.emberTarget = m.embers
@@ -93,7 +94,8 @@ class Scene(density: Float, seed: Int = 1) {
     // ---- uniforms ----
     val phase get() = ((time % WRAP) / WRAP * 2 * PI).toFloat()
     val smoke get() = motion.smoke * (1f + 1.6f * burst)
-    val glow get() = if (glowEnabled) motion.glow * (1f + 0.9f * burst) else 0f
+    /** Crack glow; brightens very slightly while the eyes are open. */
+    val glow get() = if (glowEnabled) motion.glow * (1f + 0.9f * burst) * (1f + 0.3f * open) else 0f
     /** Parallax in image uv per unit of depth difference. */
     val parImageX get() = parX * parallax * crop.scaleX
     val parImageY get() = parY * parallax * crop.scaleY
@@ -124,8 +126,10 @@ class Scene(density: Float, seed: Int = 1) {
         /** Iris centres and eye half-extent, image pixels (also in tools/make_maps.py). */
         val EYES = floatArrayOf(390f / IMAGE_W, 935f / IMAGE_H, 722f / IMAGE_W, 937f / IMAGE_H)
         val EYE_R = floatArrayOf(92f / IMAGE_W, 44f / IMAGE_H)
+        /** Closed-lid half-extent per eye, and the crop size of each eye in lids.png (make_maps.py). */
+        val LID_R = floatArrayOf(104f / IMAGE_W, 47f / IMAGE_H, 96f / IMAGE_W, 47f / IMAGE_H)
+        val LID_BOX = floatArrayOf(280f / IMAGE_W, 160f / IMAGE_H)
         /** The animation clock wraps every 600 s; every periodic thing is built to loop over it. */
         const val WRAP = 600.0
-        private const val GLINT_LEN = 2.0
     }
 }

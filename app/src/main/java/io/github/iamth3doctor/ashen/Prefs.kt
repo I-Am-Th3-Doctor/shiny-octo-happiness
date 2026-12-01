@@ -8,10 +8,16 @@ object Prefs {
     const val GLOW = "ember_glow"
     const val PARALLAX = "parallax"
     const val PARALLAX_STRENGTH = "parallax_strength"
+    const val EYES = "eye_opening"
+    const val EYE_FREQUENCY = "eye_frequency"
 
     fun motion(p: SharedPreferences) = Motion.byKey(p.getString(MOTION, "normal"))
 
     fun glow(p: SharedPreferences) = p.getBoolean(GLOW, true)
+
+    fun eyes(p: SharedPreferences) = p.getBoolean(EYES, true)
+
+    fun eyeFrequency(p: SharedPreferences) = EyeFrequency.byKey(p.getString(EYE_FREQUENCY, "occasional"))
 
     /** Parallax amplitude as a fraction of the screen (0 = off): strength 1..10 -> 0.6%..6%. */
     fun parallax(p: SharedPreferences): Float =

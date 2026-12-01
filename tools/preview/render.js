@@ -14,7 +14,8 @@ const shots = [
   ['vivid', 'w=1080&h=2400&t=40&motion=vivid'],
   ['glow_off', 'w=1080&h=2400&t=40&glow=0'],
   ['burst', 'w=1080&h=2400&t=40&burst=1'],
-  ['glint', 'w=1080&h=2400&t=40&glint=0.45'],
+  ['eyes_opening', 'w=1080&h=2400&t=40&open=0.45'],
+  ['eyes_open_glint', 'w=1080&h=2400&t=40&open=1&glint=0.45'],
   ['parallax_left', 'w=1080&h=2400&t=40&par=-1'],
   ['parallax_right', 'w=1080&h=2400&t=40&par=1'],
 ];

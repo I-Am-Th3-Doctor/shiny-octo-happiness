@@ -202,6 +202,8 @@ class AshenWallpaperService : WallpaperService() {
         private fun applySettings() {
             scene.motion = Prefs.motion(prefs)
             scene.glowEnabled = Prefs.glow(prefs)
+            scene.eyesEnabled = Prefs.eyes(prefs)
+            scene.eyeFrequency = Prefs.eyeFrequency(prefs)
             scene.parallax = Prefs.parallax(prefs)
             updateSensor()
         }

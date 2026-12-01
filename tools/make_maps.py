@@ -10,6 +10,9 @@ Writes, next to the portrait:
              B = smoke density (where smoke wisps may appear: rising from hair and shoulders,
                  kept off the centre of the face)
   noise.png  256x256 tileable fractal noise, three independent channels.
+  lids.png   the two eyes, closed: stone lids built from the skin around each eye, as two
+             LID_BOX-sized crops side by side (left eye, right eye). Identical to the portrait
+             outside the lid, so the shader can blend it in without a seam.
 
 Only numpy + Pillow. Re-run whenever the portrait changes; the face and eye positions below are
 in portrait pixels and must be updated by hand for a different image (the eye centres are also
@@ -22,6 +25,8 @@ from PIL import Image, ImageFilter
 EYES = [(390, 935), (722, 937)]      # iris centres, portrait pixels (1080 x 2519)
 EYE_R = (92, 44)                       # half-width, half-height of the eye opening
 FACE_C, FACE_R = (552, 1085), (300, 395)
+LID_R = [(104, 47), (96, 47)]          # closed-lid half-extent per eye (covers the whole opening)
+LID_BOX = (280, 160)                   # crop around each eye centre stored in lids.png
 
 
 def blur(a, r):
@@ -130,8 +135,53 @@ def make_noise(n=256, seed=7):
     return Image.fromarray((rgb * 255 + 0.5).astype(np.uint8), "RGB")
 
 
+def make_lids(src):
+    """Closed stone lids. Per eye: a smooth tone fill from the skin around the opening (harmonic
+    fill), a domed lid catching the light from above, a crease under the brow, and the fine stone
+    grain of the upper lid. The lash line is drawn live by the shader at the moving lid edge."""
+    im = np.asarray(Image.open(src).convert("RGB"), dtype=np.float32) / 255.0
+    bw, bh = LID_BOX
+    out = np.zeros((bh, bw * 2, 3), np.float32)
+    y, x = np.mgrid[0:bh, 0:bw].astype(np.float32)
+    for i, ((cx, cy), (rx, ry)) in enumerate(zip(EYES, LID_R)):
+        x0, y0 = cx - bw // 2, cy - bh // 2
+        crop = im[y0:y0 + bh, x0:x0 + bw].copy()
+        qx = (x - bw / 2) / rx
+        qy = (y - bh / 2) / ry
+        d = qx * qx + qy * qy
+        inside = d < 1.12
+        # Tone: Laplace fill of the lid area from its surroundings, so it meets them seamlessly.
+        fill = crop.copy()
+        fill[inside] = crop[~inside].mean(0)
+        for _ in range(700):
+            f = fill
+            avg = (np.roll(f, 1, 0) + np.roll(f, -1, 0) + np.roll(f, 1, 1) + np.roll(f, -1, 1)) / 4
+            fill = np.where(inside[..., None], avg, crop)
+        # Shape: a convex lid catching a little light along its middle, shadowed under the brow.
+        dome = np.clip(1 - (qx / 0.95) ** 2 - ((qy - 0.10) / 0.95) ** 2, 0, 1)
+        dome3 = (dome ** 1.5)[..., None]
+        crease = np.exp(-((qy + 0.78 + 0.22 * qx * qx) / 0.13) ** 2) * np.clip(1 - qx * qx, 0, 1)
+        tone = fill * (0.92 + 0.38 * dome3) + 0.025 * dome3 - 0.06 * crease[..., None]
+        # Grain: real stone-skin texture (the cleanest patch of forehead), mirror-tiled, high-passed.
+        patch = im[776:840, 448:512].mean(-1)
+        row = np.concatenate([patch, patch[:, ::-1]], 1)
+        tile = np.tile(np.concatenate([row, row[::-1]], 0), (bh // 128 + 1, bw // 128 + 1))[:bh, :bw]
+        grain = tile - blur(np.clip(tile, 0, 1), 2.5)
+        grain = np.clip(grain, -0.035, 0.035)                 # drop specks that would repeat
+        # Plus a little seeded mottling so the lid reads as stone, not plaster.
+        rng = np.random.default_rng(11 + i)
+        fine = blur(np.clip(0.5 + 0.18 * rng.standard_normal((bh, bw)), 0, 1), 0.8) - 0.5
+        mottle = blur(np.clip(0.5 + 0.5 * rng.standard_normal((bh, bw)), 0, 1), 5) - 0.5
+        lid = tone + (0.9 * grain + 0.10 * fine + 0.35 * mottle)[..., None] * (0.5 + 0.5 * dome3)
+        # Feathered blend so the lid melts into the surrounding skin.
+        w = smoothstep(1.12, 0.55, d)[..., None]
+        out[:, i * bw:(i + 1) * bw] = crop * (1 - w) + np.clip(lid, 0, 1) * w
+    return Image.fromarray(np.clip(out * 255 + 0.5, 0, 255).astype(np.uint8), "RGB")
+
+
 if __name__ == "__main__":
     src, outdir = sys.argv[1], sys.argv[2]
     make_maps(src).save(f"{outdir}/maps.png", optimize=True)
     make_noise().save(f"{outdir}/noise.png", optimize=True)
+    make_lids(src).save(f"{outdir}/lids.png", optimize=True)
     print("ok")

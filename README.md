@@ -2,9 +2,9 @@
 
 An Android live wallpaper: a dark stone-and-smoke portrait that slowly comes alive. Personal use.
 
-| Folded | Unfolded | Double-tap |
-|---|---|---|
-| ![](docs/previews/folded.jpg) | ![](docs/previews/unfolded.jpg) | ![](docs/previews/double_tap_burst.jpg) |
+| Folded (eyes closed) | Eyes opening | Eyes open | Unfolded | Double-tap |
+|---|---|---|---|---|
+| ![](docs/previews/folded.jpg) | ![](docs/previews/eyes_opening.jpg) | ![](docs/previews/eyes_open.jpg) | ![](docs/previews/unfolded.jpg) | ![](docs/previews/double_tap_burst.jpg) |
 
 ## Install
 
@@ -21,7 +21,10 @@ All of it is slow, and the portrait stays recognizable.
   The face is kept clear.
 - **Ash** drifts down across the frame; **embers** rise from the cracks and dim as they rise.
 - **Cracks** hold a faint warm glow that pulses slowly, strongest in the deepest crevices.
-- **Eyes**: every 8–16 s a glint of light sweeps across the silver irises.
+- **Eyes**: at rest they're closed under stone lids. Every so often, at a random interval, the
+  lids slowly lift (~2 s) to reveal the silver eyes, hold open for 3–5 s while a glint of light
+  sweeps across them once, then slowly close (~2 s). The crack glow brightens very slightly while
+  they're open. The timing only advances while the wallpaper is drawing.
 - **Depth**: a depth map gives the background, the hair and rocks, the face and the smoke
   different parallax. Tilting the phone or swiping between home-screen pages shifts them slightly.
 
@@ -30,6 +33,10 @@ All of it is slow, and the portrait stays recognizable.
 - **Motion**: Calm / Normal / Vivid (speed of everything, amount of ash and embers, glow strength,
   smoke opacity).
 - **Ember glow**: on/off (the crack glow and the embers rising from it).
+- **Eye opening**: on/off (off: the eyes stay closed; if they're open, they close slowly first).
+- **Frequency**: Rare (every 2½–5 min) / Occasional (every 1–2 min, the default) / Often
+  (every 25–50 s), randomized each time. Motion applies too: Calm makes openings 1.6× rarer and
+  1.4× slower, Vivid makes them 1.5× more frequent.
 - **Parallax**: on/off, plus strength 1–10 (0.6%–6% of the screen).
 - **Double-tap** empty home-screen space: a burst of embers rises, the smoke thickens, both settle
   within a few seconds.
@@ -54,9 +61,12 @@ zoomed in by the parallax amplitude so a shifted layer never shows an edge.
 - `app/src/main/assets/portrait.jpg`: the base image.
 - `app/src/main/assets/maps.png`: crack mask (R), depth (G), smoke density (B), made by
   `tools/make_maps.py` from the portrait. `noise.png`: tileable noise, same script.
+  `lids.png`: both eyes closed under stone lids (tone filled in from the skin around each eye,
+  a domed lid, a crease under the brow, stone grain), same script.
 - `app/src/main/assets/shaders/`: GLSL ES 1.0 shaders.
 - `AshenWallpaperService`: the engine (frame pacing, visibility, Battery Saver, tilt, double-tap).
-- `AshenRenderer`: OpenGL ES 2.0 drawing. `Scene`, `Particles`, `Cover`: plain Kotlin, unit-tested.
+- `AshenRenderer`: OpenGL ES 2.0 drawing. `Scene`, `Eyes`, `Particles`, `Cover`: plain Kotlin,
+  unit-tested.
 - `tools/preview/`: runs the same shaders in WebGL to tune the look on a desktop. Serve the repo
   root with `python3 -m http.server 8765`, then `node tools/preview/render.js out/previews`
   (needs Playwright).

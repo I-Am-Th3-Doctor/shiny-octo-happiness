@@ -16,7 +16,7 @@ import javax.microedition.khronos.opengles.GL10
 
 /**
  * Draws the portrait and its living layers: one full-screen pass (portrait, parallax, crack glow,
- * eye glint, smoke) and one batch of point sprites (ash, embers). Runs on the GLSurfaceView thread.
+ * eye lids and glint, smoke) and one batch of point sprites (ash, embers). Runs on the GLSurfaceView thread.
  */
 class AshenRenderer(private val assets: AssetManager, val scene: Scene) : GLSurfaceView.Renderer {
 
@@ -25,6 +25,7 @@ class AshenRenderer(private val assets: AssetManager, val scene: Scene) : GLSurf
     private var texImage = 0
     private var texMaps = 0
     private var texNoise = 0
+    private var texLids = 0
     private var quad = 0
     private var ok = false
 
@@ -39,6 +40,7 @@ class AshenRenderer(private val assets: AssetManager, val scene: Scene) : GLSurf
     private var uScale = 0; private var uOffset = 0; private var uPar = 0; private var uAspect = 0
     private var uFlowA = 0; private var uFlowB = 0; private var uPhase = 0; private var uSmoke = 0
     private var uGlow = 0; private var uEyes = 0; private var uEyeR = 0; private var uGlint = 0
+    private var uLidR = 0; private var uLidBox = 0; private var uOpen = 0
     private var aQuad = 0; private var aPos = 0; private var aAttr = 0
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -60,6 +62,7 @@ class AshenRenderer(private val assets: AssetManager, val scene: Scene) : GLSurf
         if (scene.particles.crackPoints.isEmpty()) scene.particles.crackPoints = crackPoints(maps)
         texMaps = texture(maps, repeat = false)
         texNoise = texture(decode("noise.png"), repeat = true)
+        texLids = texture(decode("lids.png"), repeat = false)
 
         val ids = IntArray(1)
         glGenBuffers(1, ids, 0)
@@ -75,10 +78,12 @@ class AshenRenderer(private val assets: AssetManager, val scene: Scene) : GLSurf
         glUniform1i(glGetUniformLocation(portraitProg, "uImage"), 0)
         glUniform1i(glGetUniformLocation(portraitProg, "uMaps"), 1)
         glUniform1i(glGetUniformLocation(portraitProg, "uNoise"), 2)
+        glUniform1i(glGetUniformLocation(portraitProg, "uLids"), 3)
         fun u(n: String) = glGetUniformLocation(portraitProg, n)
         uScale = u("uScale"); uOffset = u("uOffset"); uPar = u("uPar"); uAspect = u("uAspect")
         uFlowA = u("uFlowA"); uFlowB = u("uFlowB"); uPhase = u("uPhase"); uSmoke = u("uSmoke")
         uGlow = u("uGlow"); uEyes = u("uEyes"); uEyeR = u("uEyeR"); uGlint = u("uGlint")
+        uLidR = u("uLidR"); uLidBox = u("uLidBox"); uOpen = u("uOpen")
         aQuad = glGetAttribLocation(portraitProg, "aPos")
         aPos = glGetAttribLocation(particleProg, "aPos")
         aAttr = glGetAttribLocation(particleProg, "aAttr")
@@ -112,6 +117,7 @@ class AshenRenderer(private val assets: AssetManager, val scene: Scene) : GLSurf
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, texImage)
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, texMaps)
         glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, texNoise)
+        glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, texLids)
         glUniform2f(uScale, c.scaleX, c.scaleY)
         glUniform2f(uOffset, c.offsetX, c.offsetY)
         glUniform2f(uPar, scene.parImageX, scene.parImageY)
@@ -125,6 +131,9 @@ class AshenRenderer(private val assets: AssetManager, val scene: Scene) : GLSurf
         glUniform4fv(uEyes, 1, Scene.EYES, 0)
         glUniform2fv(uEyeR, 1, Scene.EYE_R, 0)
         glUniform1f(uGlint, scene.glint)
+        glUniform4fv(uLidR, 1, Scene.LID_R, 0)
+        glUniform2fv(uLidBox, 1, Scene.LID_BOX, 0)
+        glUniform1f(uOpen, scene.open)
         glBindBuffer(GL_ARRAY_BUFFER, quad)
         glEnableVertexAttribArray(aQuad)
         glVertexAttribPointer(aQuad, 2, GL_FLOAT, false, 0, 0)

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Ashen</string>
-    <string name="wallpaper_description">A stone-and-smoke portrait that breathes: rising smoke, drifting ash, embers in the cracks. Double-tap to stir the embers.</string>
+    <string name="wallpaper_description">A stone-and-smoke portrait that breathes: rising smoke, drifting ash, embers in the cracks, and eyes that now and then slowly open. Double-tap to stir the embers.</string>
     <string name="set_wallpaper">Set as wallpaper</string>
     <string name="set_wallpaper_summary">Opens the live wallpaper preview</string>
     <string name="no_picker">Couldn\'t open the wallpaper picker. Long-press the home screen → Wallpapers → Live wallpapers.</string>
@@ -9,6 +9,11 @@
     <string name="motion">Motion</string>
     <string name="ember_glow">Ember glow</string>
     <string name="ember_glow_summary">Warm glow pulsing in the cracks, and embers rising from them</string>
+    <string name="cat_eyes">Eyes</string>
+    <string name="eye_opening">Eye opening</string>
+    <string name="eye_opening_on">Her eyes rest closed under stone lids and now and then slowly open</string>
+    <string name="eye_opening_off">Her eyes stay closed</string>
+    <string name="eye_frequency">Frequency</string>
     <string name="cat_depth">Depth</string>
     <string name="parallax">Parallax</string>
     <string name="parallax_summary">Layers shift as you tilt the phone or swipe between home-screen pages</string>
@@ -16,10 +21,20 @@
     <string name="cat_tips">Tips</string>
     <string name="tips">Double-tap empty home-screen space: a burst of embers rises and the smoke thickens, then settles.\nBattery Saver slows the motion and halves the frame rate; nothing is drawn while the wallpaper is hidden.</string>
 
+    <string-array name="eye_frequency_names">
+        <item>Rare — every few minutes</item>
+        <item>Occasional — roughly every 1–2 minutes</item>
+        <item>Often — every 30–60 seconds or so</item>
+    </string-array>
+    <string-array name="eye_frequency_values">
+        <item>rare</item>
+        <item>occasional</item>
+        <item>often</item>
+    </string-array>
     <string-array name="motion_names">
-        <item>Calm — slower, fewer particles, softer glow</item>
+        <item>Calm — slower, fewer particles, softer glow, rarer and slower eye openings</item>
         <item>Normal</item>
-        <item>Vivid — more smoke, ash and embers</item>
+        <item>Vivid — more smoke, ash and embers, more frequent eye openings</item>
     </string-array>
     <string-array name="motion_values">
         <item>calm</item>

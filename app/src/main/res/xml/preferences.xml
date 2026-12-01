@@ -30,6 +30,29 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        app:title="@string/cat_eyes"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            app:key="eye_opening"
+            app:title="@string/eye_opening"
+            app:summaryOn="@string/eye_opening_on"
+            app:summaryOff="@string/eye_opening_off"
+            app:defaultValue="true"
+            app:iconSpaceReserved="false" />
+
+        <ListPreference
+            app:key="eye_frequency"
+            app:title="@string/eye_frequency"
+            app:dependency="eye_opening"
+            app:entries="@array/eye_frequency_names"
+            app:entryValues="@array/eye_frequency_values"
+            app:defaultValue="occasional"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
         app:title="@string/cat_depth"
         app:iconSpaceReserved="false">
 

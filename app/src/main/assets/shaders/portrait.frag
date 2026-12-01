@@ -1,7 +1,8 @@
 // Ashen: the portrait plus its living layers, in one pass.
 //   - depth-based parallax (the maps' G channel displaces the lookup, near layers move more)
 //   - a faint, slowly pulsing ember glow in the cracks (maps R)
-//   - a glint that sweeps across the silver eyes every so often
+//   - stone lids over the eyes, which now and then slowly lift to reveal the silver eyes
+//   - a glint that sweeps across the eyes while they are open
 //   - blue-grey smoke wisps rising where maps B allows (hair, shoulders; never the face)
 // All animation phases arrive pre-wrapped from the CPU so precision never degrades over time.
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -31,6 +32,11 @@ uniform vec4 uEyes;         // eye centres in image uv: xy left, zw right
 uniform vec2 uEyeR;         // eye half-extent in image uv
 uniform float uGlint;       // sweep position along the eye, -1 = no glint
 
+uniform sampler2D uLids;    // the eyes closed: two crops (left, right) of stone lids
+uniform vec4 uLidR;         // closed-lid half-extent in image uv: xy left, zw right
+uniform vec2 uLidBox;       // size of each crop in image uv, centred on the eye
+uniform float uOpen;        // 0 = closed, 1 = fully open (eased on the CPU)
+
 const vec3 EMBER = vec3(1.0, 0.40, 0.10);
 const vec3 SMOKE = vec3(0.60, 0.68, 0.78);
 
@@ -42,6 +48,27 @@ float glintAt(vec2 uv, vec2 c, float pos, float lum) {
     return inside * band * smoothstep(0.30, 0.70, lum);
 }
 
+// The lid's edge runs from a low arc (closed: it hides the whole opening) to above the eye (open).
+// Above the edge: the stone lid. Just below it: a dark lash line, and a soft shadow on the eye.
+vec3 lid(vec3 col, vec2 uv, vec2 c, vec2 r, float slot) {
+    vec2 local = (uv - c) / uLidBox + 0.5;
+    if (local.x < 0.0 || local.x > 1.0 || local.y < 0.0 || local.y > 1.0) return col;
+    vec3 closed = texture2D(uLids, vec2((slot + local.x) * 0.5, local.y)).rgb;
+    vec2 q = (uv - c) / r;
+    float x2 = q.x * q.x;
+    float edge = mix(0.80 - 0.30 * x2, -1.40, uOpen);
+    float cover = smoothstep(edge + 0.045, edge - 0.045, q.y);
+    col = mix(col, closed, cover);
+    float onLid = smoothstep(1.12, 0.88, x2 + edge * edge);       // the edge is within the lid
+    float below = q.y - edge;
+    float opening = smoothstep(1.0, 0.65, x2 + q.y * q.y);
+    float shadow = exp(-below * below / 0.08) * step(0.0, below) * opening * onLid;
+    col *= 1.0 - 0.5 * shadow;
+    float lash = exp(-pow(below / (0.075 + 0.035 * (1.0 - x2)), 2.0)) * onLid;
+    col *= 1.0 - 0.82 * lash;
+    return col;
+}
+
 void main() {
     vec2 iuv = uOffset + vUv * uScale;
     float depth = texture2D(uMaps, iuv).g;
@@ -50,6 +77,9 @@ void main() {
     vec3 maps = texture2D(uMaps, uv).rgb;
     vec3 col = texture2D(uImage, uv).rgb;
     vec2 p = vec2(uv.x, uv.y * uAspect);                       // isotropic: 1 unit = image width
+
+    col = lid(col, uv, uEyes.xy, uLidR.xy, 0.0);
+    col = lid(col, uv, uEyes.zw, uLidR.zw, 1.0);
 
     // Cooling lava in the cracks: strongest in the deepest (darkest) crevices, so it reads as heat
     // from inside the stone rather than paint on it. A slow pulse (~10.5 s) wanders across the face.
@@ -64,10 +94,10 @@ void main() {
     }
 
     // Eye glint: a narrow band of light crossing the bright parts of each iris.
-    if (uGlint > -0.5) {
+    if (uGlint > -0.5 && uOpen > 0.5) {
         float lum = dot(col, vec3(0.333));
         float g = glintAt(uv, uEyes.xy, uGlint, lum) + glintAt(uv, uEyes.zw, uGlint - 0.22, lum);
-        col += vec3(0.88, 0.93, 1.0) * g * 0.55;
+        col += vec3(0.88, 0.93, 1.0) * g * 0.55 * smoothstep(0.6, 1.0, uOpen);
     }
 
     // Smoke: ridged noise makes thin wisps; a domain warp makes them curl; the field scrolls up.

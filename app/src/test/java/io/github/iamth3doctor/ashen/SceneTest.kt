@@ -55,17 +55,21 @@ class SceneTest {
     }
 
     @Test
-    fun glintComesEveryFewSeconds() {
+    fun glintOnlyWhileEyesOpenAndGlowRisesSlightly() {
         val s = scene()
-        var glints = 0
-        var was = false
+        s.eyeFrequency = EyeFrequency.OFTEN
+        var glintWhileClosed = false
+        var sawGlint = false
+        val closedGlow = s.glow
+        var maxGlow = 0f
         repeat(30 * 120) {
             s.step(1 / 30f)
-            val on = s.glint > -0.5f
-            if (on && !was) glints++
-            was = on
+            if (s.glint > -0.5f) { sawGlint = true; if (s.open < 0.999f) glintWhileClosed = true }
+            maxGlow = maxOf(maxGlow, s.glow)
         }
-        assertTrue("glints in 2 min: $glints", glints in 6..16)
+        assertTrue(sawGlint)
+        assertTrue(!glintWhileClosed)
+        assertTrue(maxGlow > closedGlow * 1.2f && maxGlow < closedGlow * 1.4f)
     }
 
     @Test
