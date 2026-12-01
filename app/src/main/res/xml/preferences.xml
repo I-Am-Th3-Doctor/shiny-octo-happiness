@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <Preference
+        app:key="set_wallpaper"
+        app:title="@string/set_wallpaper"
+        app:summary="@string/set_wallpaper_summary"
+        app:iconSpaceReserved="false" />
+
+    <PreferenceCategory
+        app:title="@string/cat_playback"
+        app:iconSpaceReserved="false">
+
+        <ListPreference
+            app:key="speed"
+            app:title="@string/speed"
+            app:entries="@array/speed_names"
+            app:entryValues="@array/speed_values"
+            app:defaultValue="normal"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+
+        <ListPreference
+            app:key="loop_mode"
+            app:title="@string/loop_mode"
+            app:entries="@array/loop_names"
+            app:entryValues="@array/loop_values"
+            app:defaultValue="crossfade"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/cat_touch"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            app:key="ripples"
+            app:title="@string/ripples"
+            app:summary="@string/ripples_summary"
+            app:defaultValue="true"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            app:key="tap_dive"
+            app:title="@string/tap_dive"
+            app:summary="@string/tap_dive_summary"
+            app:defaultValue="true"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/cat_tips"
+        app:iconSpaceReserved="false">
+        <Preference
+            app:selectable="false"
+            app:summary="@string/tips"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

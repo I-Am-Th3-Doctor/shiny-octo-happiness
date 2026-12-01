@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Drift</string>
+    <string name="wallpaper_description">A fluffy bear floating in sunset water, then diving under with a trail of bubbles. Tap the water to make ripples and send the bear diving.</string>
+
+    <string name="set_wallpaper">Set as wallpaper</string>
+    <string name="set_wallpaper_summary">Open the live-wallpaper preview, then choose home screen, lock screen or both.</string>
+    <string name="no_picker">Couldn\'t open the wallpaper picker. Long-press the home screen → Wallpapers → Live wallpapers → Drift.</string>
+
+    <string name="cat_playback">Playback</string>
+    <string name="speed">Playback speed</string>
+    <string name="loop_mode">Loop mode</string>
+
+    <string name="cat_touch">Touch</string>
+    <string name="ripples">Tap ripples</string>
+    <string name="ripples_summary">A ring spreads across the water where you tap.</string>
+    <string name="tap_dive">Tap to dive</string>
+    <string name="tap_dive_summary">A single tap sends the bear diving again. Double-tap is left to your launcher (for example, double-tap to lock).</string>
+
+    <string name="cat_tips">Notes</string>
+    <string name="tips">Swipe between home-screen pages or tilt the phone for a little depth. With Battery Saver on, Drift pauses on a still frame. Playback stops whenever the wallpaper isn\'t on screen.</string>
+
+    <string-array name="speed_names">
+        <item>Slow</item>
+        <item>Normal</item>
+        <item>Fast</item>
+    </string-array>
+    <string-array name="speed_values">
+        <item>slow</item>
+        <item>normal</item>
+        <item>fast</item>
+    </string-array>
+    <string-array name="loop_names">
+        <item>Seamless crossfade</item>
+        <item>Ping-pong</item>
+    </string-array>
+    <string-array name="loop_values">
+        <item>crossfade</item>
+        <item>pingpong</item>
+    </string-array>
+</resources>
