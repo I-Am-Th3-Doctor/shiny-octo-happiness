@@ -90,8 +90,9 @@ private suspend fun PointerInputScope.detect(
 ) {
     var tapCount = 0
     var lastTapPos = Offset.Zero
-    var lastTapTime = 0L
-    var pendingTap: Job? = null
+    var lastTapTime = 0L          // when the last counted tap was released
+    var pendingTap: Job? = null   // fires the taps so far if no further tap comes
+    var seq = 0                   // tap sequence id, so an old timer can't reset a newer sequence
 
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
@@ -107,6 +108,22 @@ private suspend fun PointerInputScope.detect(
         var longPressed = false
         var lastPos = start
         var upTime = down.uptimeMillis
+
+        // Android's rule: the next tap belongs to the sequence if it *touches down* within the
+        // double-tap timeout of the previous release. Hold the pending double tap from this
+        // moment, so a third tap still being pressed can't be beaten by the double-tap timer.
+        val continues = pendingTap?.isActive == true &&
+            down.uptimeMillis - lastTapTime <= multiTapMs &&
+            (start - lastTapPos).getDistance() <= m.multiTapSlop &&
+            tileForTaps == null && !down.isConsumed
+        if (continues) pendingTap?.cancel()
+        // If this press turns out not to be a tap, the taps before it still count.
+        fun flushHeld() {
+            if (continues && tapCount > 0) {
+                val n = tapCount; tapCount = 0
+                fire(n, lastTapPos, onGesture, onPlainTap)
+            }
+        }
 
         val longPressHere = config.longPress && tileForLongPress == null && !down.isConsumed
         val ended = withTimeoutOrNull(if (longPressHere) longPressMs else Long.MAX_VALUE / 4) {
@@ -133,6 +150,7 @@ private suspend fun PointerInputScope.detect(
         }
 
         if (ended == null) {
+            flushHeld()
             // Held still past the long-press timeout.
             if (!moved && longPressHere && !inSysZone) {
                 longPressed = true
@@ -149,6 +167,7 @@ private suspend fun PointerInputScope.detect(
         if (longPressed) return@awaitEachGesture
 
         if (moved) {
+            flushHeld()
             if (inSysZone) { onLog("Swipe started in Android's own gesture area: left to Android"); return@awaitEachGesture }
             val d = lastPos - start
             val v = tracker.calculateVelocity()
@@ -168,15 +187,18 @@ private suspend fun PointerInputScope.detect(
 
         // A tap.
         if (consumedByChild) {
+            flushHeld()
             onLog("Tap on the ${tileForTaps ?: "a"} tile: the tile handles it, so it isn't a gesture")
             tapCount = 0; return@awaitEachGesture
         }
-        val chained = tapCount > 0 && upTime - lastTapTime <= multiTapMs && (start - lastTapPos).getDistance() <= m.multiTapSlop
+        val chained = continues && tapCount > 0
+        if (!chained) seq++
         tapCount = if (chained) tapCount + 1 else 1
         lastTapPos = start
         lastTapTime = upTime
-        pendingTap?.cancel()
+        if (chained) pendingTap?.cancel()
         val count = tapCount
+        val mySeq = seq
         val maxTaps = when {
             config.tripleTap -> 3
             config.doubleTap -> 2
@@ -188,7 +210,7 @@ private suspend fun PointerInputScope.detect(
         } else {
             pendingTap = scope.launch {
                 delay(multiTapMs)
-                tapCount = 0
+                if (seq == mySeq) tapCount = 0
                 fire(count, start, onGesture, onPlainTap)
             }
         }

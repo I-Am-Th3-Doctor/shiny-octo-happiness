@@ -38,6 +38,10 @@ class HomeActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         window.isNavigationBarContrastEnforced = false
+        // Solid paper underneath everything: never let the wallpaper show through, including in
+        // the recents / app-switcher card the system captures from this window.
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        applyPageColour(night = false)
 
         // Fold / unfold (e.g. Razr Fold): track the posture so layout and gesture zones re-measure.
         lifecycleScope.launch {
@@ -64,7 +68,21 @@ class HomeActivity : ComponentActivity() {
         setContent { HomeRoot(this) }
     }
 
+    /**
+     * The window's own background and the recents card colour follow the page: paper by day,
+     * the dark page at night. The page draws the same colour on top, so in the foreground
+     * nothing changes; it only matters for what the system captures and shows in recents.
+     */
+    fun applyPageColour(night: Boolean) {
+        val colour = if (night) PAGE_NIGHT else PAGE_DAY
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colour))
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            setTaskDescription(android.app.ActivityManager.TaskDescription.Builder().setBackgroundColor(colour).build())
+        }
+    }
+
     fun applySystemBars(showStatusBar: Boolean, night: Boolean) {
+        applyPageColour(night)
         val c = WindowCompat.getInsetsController(window, window.decorView)
         if (showStatusBar) c.show(WindowInsetsCompat.Type.statusBars()) else c.hide(WindowInsetsCompat.Type.statusBars())
         c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -84,6 +102,11 @@ class HomeActivity : ComponentActivity() {
         app.media.refreshAccess()
         app.media.requestRebindIfGranted()
         if (app.weather.isStale()) lifecycleScope.launch { app.weather.refresh() }
+    }
+
+    companion object {
+        const val PAGE_DAY = 0xFFF6F1E6.toInt()    // paper
+        const val PAGE_NIGHT = 0xFF000000.toInt()  // the night page (Theme.kt NightBg)
     }
 
     fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))

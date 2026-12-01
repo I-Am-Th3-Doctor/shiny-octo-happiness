@@ -122,6 +122,41 @@ abstract class GestureReassignTestBase {
         rule.onNodeWithText("TOP SIX").assertExists()
     }
 
+    /** Real fingers: each tap is held ~110 ms, taps start ~260 ms apart. */
+    private fun humanTaps(n: Int, at: Offset, holdMs: Long = 110, gapMs: Long = 150) {
+        rule.onRoot().performTouchInput {
+            repeat(n) { i ->
+                down(at); advanceEventTime(holdMs); up()
+                if (i < n - 1) advanceEventTime(gapMs)
+            }
+        }
+    }
+
+    @Test fun humanTripleTapOpensTheTopSixAndNeverLocks() {
+        app.store.updateSettings { it.copy(lockEnabled = true) }
+        rule.waitForIdle()
+        humanTaps(3, margin)
+        settle()
+        org.junit.Assert.assertFalse(logText(), logText().contains("Double tap detected"))
+        rule.onNodeWithText("TOP SIX").assertExists()
+    }
+
+    @Test fun slowerHumanTripleTapStillCounts() {
+        // Up-to-down gaps of 250 ms (inside Android's 300 ms double-tap timeout), 130 ms presses.
+        humanTaps(3, margin, holdMs = 130, gapMs = 250)
+        settle()
+        rule.onNodeWithText("TOP SIX").assertExists()
+    }
+
+    @Test fun humanDoubleTapStillLocks() {
+        app.store.updateSettings { it.copy(lockEnabled = true) }
+        rule.waitForIdle()
+        humanTaps(2, margin)
+        settle()
+        rule.onNodeWithText("Turn on", substring = true).assertExists()
+        rule.onNodeWithText("TOP SIX").assertDoesNotExist()
+    }
+
     @Test fun tripleTapOpensTheTopSixAndNeverLocks() {
         // Defaults: double tap = lock, triple tap = top six. Lock switched on (Android's service is not).
         app.store.updateSettings { it.copy(lockEnabled = true) }
