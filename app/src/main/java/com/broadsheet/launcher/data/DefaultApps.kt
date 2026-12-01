@@ -19,7 +19,23 @@ object Migrations {
     fun upgrade(s0: LauncherState): LauncherState {
         var s = s0
         if (s.version < 2) s = v1to2(s)
+        if (s.version < 3) s = v2to3(s)
         return s.copy(version = CURRENT_VERSION)
+    }
+
+    /**
+     * v2 -> v3: the top six become six fixed slots, and the six default app tiles are bound to
+     * their slot so the tiles and the panel always show the same apps.
+     */
+    private fun v2to3(s: LauncherState): LauncherState {
+        if (s.topSix.isEmpty() || s.topSix.any { it?.role == null }) return s.copy(version = 3)
+        val slots: List<Shortcut?> = AppRole.entries.map { r -> s.topSix.firstOrNull { it?.role == r } }
+        val pages = s.pages.map { pg ->
+            pg.copy(tiles = pg.tiles.map { t ->
+                if (t.type == TileType.APP && t.role != null && t.slot == null) t.copy(slot = t.role.ordinal) else t
+            })
+        }
+        return s.copy(topSix = slots, pages = pages, version = 3)
     }
 
     /**
@@ -140,7 +156,7 @@ object DefaultApps {
         AppRole.entries.forEachIndexed { i, role ->
             val key = picked[role] ?: return@forEachIndexed
             if (tiles.any { it.type == TileType.APP && it.appKey == key && it.role == role }) return@forEachIndexed
-            val want = Tile(Grid.newId() + i, TileType.APP, (i % 3) * w, rows - 2 + i / 3, w, 1, key, role)
+            val want = Tile(Grid.newId() + i, TileType.APP, (i % 3) * w, rows - 2 + i / 3, w, 1, key, role, slot = i)
             val t = if (Grid.fits(want, tiles, cols, rows)) want
             else Grid.findSpot(w, 1, Page(tiles), cols, rows)?.let { (c, r) -> want.copy(col = c, row = r) }
             if (t != null) tiles += t
@@ -149,9 +165,15 @@ object DefaultApps {
         pages[0] = Page(tiles)
         return s.copy(
             pages = pages,
-            topSix = AppRole.entries.mapNotNull { r -> picked[r]?.let { Shortcut(it, r) } },
+            topSix = AppRole.entries.map { r -> picked[r]?.let { Shortcut(it, r) } },
             defaultAppsPlaced = true,
         )
+    }
+
+    /** Settings › Top six › Reset: the phone's Phone, Messages, Browser, Settings, Photos, Camera again. */
+    fun resetTopSix(ctx: Context, store: Store, apps: List<AppEntry>) {
+        val picked = pick(AppRole.entries.associateWith { systemCandidates(ctx, it) }, apps)
+        store.update { s -> s.copy(topSix = AppRole.entries.map { r -> picked[r]?.let { Shortcut(it, r) } }) }
     }
 
     /** Runs once per install (and after upgrading from v1), as soon as the app list is known. */

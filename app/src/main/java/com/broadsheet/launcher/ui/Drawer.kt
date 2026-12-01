@@ -220,7 +220,13 @@ fun TopSixPanel(anchor: Offset, screen: IntSize, safePadding: PaddingValues, onD
             Modifier
                 .offset { IntOffset(x, y) }
                 .widthIn(min = 200.dp, max = 260.dp)
-                .onSizeChanged { panelSize = it }
+                .onSizeChanged {
+                    if (panelSize == IntSize.Zero && it != IntSize.Zero) GestureLog.log(
+                        "Top-six panel shown at (${anchor.x.roundToInt()}, ${anchor.y.roundToInt()}) with ${apps.size} apps" +
+                            if (apps.isEmpty()) " (no top-six apps found; set them in Settings › Top six)" else ""
+                    )
+                    panelSize = it
+                }
                 .background(p.paper).border(2.dp, p.ink)
                 .tap { }  // taps inside the panel don't dismiss it
                 .padding(horizontal = 16.dp, vertical = 10.dp)

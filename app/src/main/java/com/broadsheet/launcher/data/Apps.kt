@@ -130,7 +130,7 @@ class AppRepository(private val context: Context, private val store: Store) {
     fun topSix(): List<Shortcut> {
         val s = store.state.value
         val installed = _apps.value.map { it.key }.toSet()
-        val fixed = s.topSix.filter { it.appKey in installed }
+        val fixed = s.topSix.filterNotNull().filter { it.appKey in installed }
         if (fixed.isNotEmpty()) return fixed
         val visible = _apps.value.filter { s.apps[it.key]?.hidden != true }
         return visible.sortedWith(compareByDescending<AppEntry> { s.launchCounts[it.key] ?: 0 }.thenBy { it.label.lowercase() })

@@ -120,6 +120,7 @@ fun SettingsScreen(onClose: () -> Unit) {
     var dialog by remember { mutableStateOf<String?>(null) }
     var gestureEditing by remember { mutableStateOf<Gesture?>(null) }
     var pickAppFor by remember { mutableStateOf<Gesture?>(null) }
+    var topSixSlotEditing by remember { mutableStateOf<Int?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val packs = remember { ctx.app.apps.iconPacks.installed() }
     // Re-read system state (permissions, accessibility) when coming back from Android settings.
@@ -195,6 +196,11 @@ fun SettingsScreen(onClose: () -> Unit) {
             SettingRow(g.title, actionLabel(a, ctx)) { gestureEditing = g }
         }
         SettingRow("Reset gestures to defaults") { store.updateSettings { it.copy(gestures = defaultGestures()) } }
+        ToggleRow(
+            "Show gesture log",
+            s.showGestureLog,
+            "Prints each step at the top of the home screen: gesture seen (or why a touch didn't count), action, panel shown.",
+        ) { v -> store.updateSettings { it.copy(showGestureLog = v) } }
         Spacer(Modifier.height(6.dp))
         ToggleRow(
             "Lock screen gesture",
@@ -207,6 +213,21 @@ fun SettingsScreen(onClose: () -> Unit) {
                 if (lockServiceOn) "ON" else "OFF — TURN ON",
                 "Open Accessibility › Broadsheet: double-tap to lock",
             ) { start(Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+
+        // ------------------------------------------------------------------ Top six
+        SectionHeader("Top six")
+        BasicText("The six apps in the top-six panel, in this order. The six app tiles on the home screen show the same slots.",
+            style = inkText(14, color = p.inkSoft), modifier = Modifier.padding(vertical = 6.dp))
+        val slots = state.topSix + List((6 - state.topSix.size).coerceAtLeast(0)) { null }
+        slots.take(6).forEachIndexed { i, sc ->
+            SettingRow(
+                "${i + 1}.  " + (sc?.let { ctx.app.apps.labelOf(it.appKey, it.role) } ?: "Empty"),
+                sc?.let { ctx.app.apps.labelOf(it.appKey) }?.takeIf { it != sc.role?.title } ?: if (sc == null) "CHOOSE" else null,
+            ) { topSixSlotEditing = i }
+        }
+        SettingRow("Reset to Phone, Messages, Browser, Settings, Photos, Camera") {
+            com.broadsheet.launcher.data.DefaultApps.resetTopSix(ctx, store, ctx.app.apps.apps.value)
         }
 
         // ------------------------------------------------------------------ Calendar & weather
@@ -297,6 +318,12 @@ fun SettingsScreen(onClose: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+    topSixSlotEditing?.let { i ->
+        AppPickerDialog("Top six, slot ${i + 1}", { topSixSlotEditing = null }) { key ->
+            setTopSixSlot(store, i, key)
+            topSixSlotEditing = null
         }
     }
     pickAppFor?.let { g ->

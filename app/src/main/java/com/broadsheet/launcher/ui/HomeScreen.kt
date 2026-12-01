@@ -76,6 +76,7 @@ import com.broadsheet.launcher.data.Tile
 import com.broadsheet.launcher.data.TileType
 import com.broadsheet.launcher.data.UpcomingEvent
 import com.broadsheet.launcher.data.WeatherRepository
+import com.broadsheet.launcher.data.target
 import com.broadsheet.launcher.service.LockAccessibilityService
 import com.broadsheet.launcher.ui.tiles.AppTile
 import com.broadsheet.launcher.ui.tiles.BatteryTile
@@ -152,7 +153,15 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
 
     // Next Up: poll the calendar while the home screen is visible.
     var resumed by remember { mutableStateOf(true) }
-    LifecycleResumeEffect(Unit) { resumed = true; onPauseOrDispose { resumed = false } }
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        // Step 1 of the gesture trace: the assignments as saved, read fresh on every return home.
+        val g = store.state.value.settings.gestures
+        GestureLog.log("Home shown. Gestures: " + Gesture.entries.mapNotNull { x ->
+            g[x]?.takeIf { it.type != ActionType.NONE }?.let { "${x.title} → ${it.type.title}" }
+        }.joinToString("; ").ifEmpty { "none assigned" })
+        onPauseOrDispose { resumed = false }
+    }
     LaunchedEffect(resumed, state.dismissedEvents) {
         while (resumed) {
             nextUp = ctx.app.calendar.nextUp(state.dismissedEvents)
@@ -161,19 +170,31 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
     }
 
     fun perform(action: ActionType, appKey: String?, at: Offset) {
+        // Read the live settings, never a copy from when the gesture detector was attached.
+        val live = store.state.value.settings
         when (action) {
             ActionType.NONE -> Unit
-            ActionType.TOP_SIX -> topSixAt = at
+            ActionType.TOP_SIX -> {
+                GestureLog.log("Top-six panel requested at (${at.x.roundToInt()}, ${at.y.roundToInt()})")
+                topSixAt = at
+            }
             ActionType.SEARCH -> { drawerFocusSearch = true; drawerOpen = true }
             ActionType.DRAWER -> { drawerFocusSearch = false; drawerOpen = true }
             ActionType.CALENDAR -> ctx.app.calendar.openCalendar()
             ActionType.APP -> if (appKey == null || !ctx.app.apps.launch(appKey)) notice = Notice("That app isn't installed")
             ActionType.LOCK -> when {
-                !settings.lockEnabled -> notice = Notice("Double-tap to lock is off. Turn it on in Settings › Gestures.")
+                !live.lockEnabled -> notice = Notice("Double-tap to lock is off. Turn it on in Settings › Gestures.")
                 !LockAccessibilityService.isRunning -> notice = Notice("Turn on “Broadsheet: double-tap to lock” in Android’s Accessibility settings.")
                 else -> LockAccessibilityService.lock()
             }
         }
+    }
+
+    // Gesture -> action, looked up when the gesture happens (so Settings changes apply at once).
+    val onGestureLatest by rememberUpdatedState { gesture: Gesture, at: Offset ->
+        val a = store.state.value.settings.gestures[gesture] ?: com.broadsheet.launcher.data.GestureAction()
+        GestureLog.log("${gesture.title} detected at (${at.x.roundToInt()}, ${at.y.roundToInt()}) → ${a.type.title}")
+        perform(a.type, a.appKey, at)
     }
 
     // ---- Layout measurement (re-done whenever size, density or fold posture changes).
@@ -183,7 +204,7 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
     val safePadding = (if (settings.showStatusBar) statusInsets else WindowInsets.displayCutout)
         .union(WindowInsets.navigationBars).asPaddingValues()
     val sysGestures = WindowInsets.systemGestures
-    val tileBounds = remember { mutableStateMapOf<String, Rect>() }
+    val tileBounds = remember { mutableStateMapOf<String, TileHit>() }
     val currentPage = pagerState.currentPage
     val tileBoundsNow by rememberUpdatedState(tileBounds.filterKeys { it.startsWith("$currentPage/") }.values.toList())
 
@@ -212,11 +233,11 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
                 metrics, config, scope,
                 longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong(),
                 doubleTapTimeoutMs = ViewConfiguration.getDoubleTapTimeout().toLong().coerceAtLeast(250L),
-                isEmptySpace = { pt -> tileBoundsNow.none { it.contains(pt) } },
-                onGesture = { gesture, at ->
-                    val a = g[gesture] ?: return@homeGestures
-                    perform(a.type, a.appKey, at)
+                hitTest = { pt, forLongPress ->
+                    tileBoundsNow.firstOrNull { it.rect.contains(pt) && (forLongPress || !it.type.passesTaps) }?.type?.title
                 },
+                onGesture = { gesture, at -> onGestureLatest(gesture, at) },
+                onLog = { GestureLog.log(it) },
             )
         ) {
             HorizontalPager(
@@ -234,7 +255,7 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
                     rows = settings.rows,
                     editMode = editMode,
                     nextUp = nextUp,
-                    onBounds = { id, r -> tileBounds["$pageIndex/$id"] = r },
+                    onBounds = { id, r, type -> tileBounds["$pageIndex/$id"] = TileHit(r, type) },
                     onForget = { id -> tileBounds.remove("$pageIndex/$id") },
                     onTileMenu = { t -> menuTile = pageIndex to t },
                     onMoveOrResize = { updated ->
@@ -304,6 +325,20 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
                     modifier = Modifier.align(Alignment.BottomCenter).padding(safePadding).padding(bottom = 72.dp, start = 24.dp, end = 24.dp)
                         .background(p.ink).padding(horizontal = 16.dp, vertical = 10.dp).tap { notice = null },
                 )
+            }
+        }
+
+        // Settings › Gestures › Show gesture log: the trace, printed at the top of the page.
+        if (settings.showGestureLog) {
+            val lines by GestureLog.lines.collectAsState()
+            androidx.compose.foundation.layout.Column(
+                Modifier.align(Alignment.TopCenter).padding(safePadding).padding(horizontal = 12.dp, vertical = 4.dp)
+                    .fillMaxWidth().background(p.ink.copy(alpha = 0.88f)).padding(8.dp)
+            ) {
+                BasicText("GESTURE LOG", style = labelText(11, p.accent))
+                (lines.ifEmpty { listOf("Nothing yet. Try the gesture on the page.") }).forEach {
+                    BasicText(it, style = inkText(12, color = p.paper))
+                }
             }
         }
 
@@ -411,7 +446,7 @@ private fun PageGrid(
     rows: Int,
     editMode: Boolean,
     nextUp: UpcomingEvent?,
-    onBounds: (String, Rect) -> Unit,
+    onBounds: (String, Rect, TileType) -> Unit,
     onForget: (String) -> Unit,
     onTileMenu: (Tile) -> Unit,
     onMoveOrResize: (Tile) -> Unit,
@@ -455,7 +490,7 @@ private fun PageGrid(
                         .offset { IntOffset((x + drag.x).roundToInt(), (y + drag.y).roundToInt()) }
                         .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })
                         .zIndex(if (drag != Offset.Zero || resize != Offset.Zero) 1f else 0f)
-                        .onGloballyPositioned { onBounds(tile.id, it.boundsInRoot()) }
+                        .onGloballyPositioned { onBounds(tile.id, it.boundsInRoot(), tile.type) }
                 ) {
                     TileContent(tile, nextUp, onLongClick = { onTileMenu(tile) }, onNotice = onNotice)
 
@@ -551,7 +586,8 @@ private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> U
         TileType.PICTURE -> PictureTile(onLongClick)
         TileType.SEARCH -> SearchTile({ openWebSearch(ctx) }, onLongClick)
         TileType.APP -> {
-            val key = tile.appKey
+            val st by ctx.app.store.state.collectAsState()
+            val key = tile.target(st)?.appKey
             AppTile(tile, onClick = {
                 if (key == null || !apps.launch(key)) onNotice("That app isn't installed")
             }, onLongClick = onLongClick)
@@ -590,3 +626,9 @@ private fun EditBar(
         InkButton("Done", accent = true, onClick = onDone)
     }
 }
+
+/** Where a tile is, for telling empty paper from tiles. */
+data class TileHit(val rect: Rect, val type: TileType)
+
+/** Tiles with no tap action of their own: taps on them count as taps on the paper. */
+val TileType.passesTaps get() = this == TileType.PICTURE

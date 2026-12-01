@@ -130,7 +130,7 @@ class LogicTest {
             up.pages[0].tiles.map { listOf(it.type, it.col, it.row, it.w, it.h) })
         assertEquals(ActionType.TOP_SIX, up.settings.gestures[Gesture.TRIPLE_TAP]!!.type)
         assertFalse(up.defaultAppsPlaced)  // the six tiles get placed once the app list is known
-        assertEquals(2, up.version)
+        assertEquals(com.broadsheet.launcher.data.CURRENT_VERSION, up.version)
     }
 
     @Test fun upgradeKeepsAnExistingTripleTapChoice() {
@@ -152,11 +152,26 @@ class LogicTest {
         val apps = placed.pages[0].tiles.filter { it.type == TileType.APP }.sortedWith(compareBy({ it.row }, { it.col }))
         assertEquals(listOf(0 to 9, 2 to 9, 4 to 9, 0 to 10, 2 to 10, 4 to 10), apps.map { it.col to it.row })
         for (t in placed.pages[0].tiles) assertTrue(Grid.fits(t, placed.pages[0].tiles, 6, 11))
-        assertEquals(com.broadsheet.launcher.data.AppRole.entries, placed.topSix.map { it.role })
+        assertEquals(com.broadsheet.launcher.data.AppRole.entries, placed.topSix.map { it?.role })
+        assertEquals((0..5).toList(), placed.pages[0].tiles.filter { it.type == TileType.APP }.sortedWith(compareBy({ it.row }, { it.col })).map { it.slot })
         assertTrue(placed.defaultAppsPlaced)
         // A role the phone doesn't have leaves its cell empty.
         val partial = com.broadsheet.launcher.data.DefaultApps.place(s, picked - com.broadsheet.launcher.data.AppRole.PHOTOS)
-        assertEquals(5, partial.topSix.size)
+        assertEquals(5, partial.topSix.filterNotNull().size)
+        assertEquals(null, partial.topSix[com.broadsheet.launcher.data.AppRole.PHOTOS.ordinal])
+    }
+
+    @Test fun upgradeFromV2BindsTheSixTilesToSlots() {
+        val picked = com.broadsheet.launcher.data.AppRole.entries.associateWith { "pkg.${it.name}/A#0" }
+        val v2 = com.broadsheet.launcher.data.DefaultApps.place(LauncherState(), picked).let { s ->
+            s.copy(version = 2, topSix = s.topSix.filterNotNull(),
+                pages = s.pages.map { pg -> pg.copy(tiles = pg.tiles.map { it.copy(slot = null) }) })
+        }
+        val up = com.broadsheet.launcher.data.Migrations.upgrade(v2)
+        assertEquals(3, up.version)
+        assertEquals(6, up.topSix.size)
+        val apps = up.pages[0].tiles.filter { it.type == TileType.APP }
+        assertEquals(apps.map { it.role!!.ordinal }, apps.map { it.slot })
     }
 
     @Test fun defaultPageHasClockOnTop() {

@@ -3,6 +3,9 @@ package com.broadsheet.launcher.ui.tiles
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -54,6 +57,11 @@ fun TileFrame(
     border: Boolean = true,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /**
+     * For tiles with no tap action (the picture): taps pass through to the page, so double /
+     * triple tap gestures work on them; only a long press is taken, for the tile menu.
+     */
+    passTaps: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val p = LocalPalette.current
@@ -63,11 +71,14 @@ fun TileFrame(
             .fillMaxSize()
             .clip(shape)
             .then(if (border) Modifier.border(1.5.dp, p.ink, shape) else Modifier)
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { onClick?.invoke() },
-                onLongClick = onLongClick,
+            .then(
+                if (passTaps) Modifier.longPressOnly(onLongClick)
+                else Modifier.combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { onClick?.invoke() },
+                    onLongClick = onLongClick,
+                )
             )
             .padding(padding),
         content = content,
@@ -98,3 +109,29 @@ fun FitParagraph(text: String, style: TextStyle, modifier: Modifier = Modifier, 
         BasicText(text, style = style.copy(fontSize = size.sp, lineHeight = (size * 1.18f).sp), maxLines = maxLines)
     }
 }
+
+/** Long press without consuming taps or swipes: everything else reaches the page underneath. */
+private fun Modifier.longPressOnly(onLongClick: (() -> Unit)?): Modifier =
+    if (onLongClick == null) this else this.pointerInput(onLongClick) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                    if (!c.pressed) return@withTimeoutOrNull true
+                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
+                }
+                @Suppress("UNREACHABLE_CODE") true
+            }
+            if (released == null) {
+                onLongClick()
+                // Swallow the rest of this press so the release isn't read as a tap.
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    ev.changes.forEach { it.consume() }
+                    if (ev.changes.none { it.pressed }) break
+                }
+            }
+        }
+    }

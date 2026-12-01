@@ -49,7 +49,16 @@ data class Tile(
     val appKey: String? = null,
     /** For the six default app tiles: which everyday app this is (label + house icon). */
     val role: AppRole? = null,
+    /**
+     * For tiles bound to the top six: which slot (0-5) they show. The slot decides the app,
+     * so changing a slot in Settings changes the tile and the panel together.
+     */
+    val slot: Int? = null,
 )
+
+/** What an app tile opens: its top-six slot if it has one, else its own app. */
+fun Tile.target(s: LauncherState): Shortcut? =
+    if (slot != null) s.topSix.getOrNull(slot) else appKey?.let { Shortcut(it, role) }
 
 @Serializable
 data class Page(val tiles: List<Tile> = emptyList())
@@ -99,6 +108,8 @@ data class Settings(
     val iconSizeDp: Int = 44,
     val cornerDp: Int = 0,
     val showStatusBar: Boolean = true,
+    /** Prints each gesture step at the top of the home screen (also always in logcat). */
+    val showGestureLog: Boolean = false,
     val weekStart: WeekStart = WeekStart.SUNDAY,
     val nightMode: NightMode = NightMode.AUTO,
     val layoutLocked: Boolean = false,
@@ -159,11 +170,11 @@ data class LauncherState(
     val customPicture: Boolean = false,
     /** Set once the six default app tiles and the top-six panel have been filled in. */
     val defaultAppsPlaced: Boolean = false,
-    /** The top-six panel: fixed apps, fixed order. */
-    val topSix: List<Shortcut> = emptyList(),
+    /** The top-six panel: six slots in a fixed order (null = empty slot). Settings › Top six edits them. */
+    val topSix: List<Shortcut?> = emptyList(),
 )
 
-const val CURRENT_VERSION = 2
+const val CURRENT_VERSION = 3
 
 fun defaultPage(): Page {
     var n = 0

@@ -85,6 +85,26 @@ class ScreenshotTest {
         com.broadsheet.launcher.ui.tiles.MusicTileFlags.marquee = true
     }
 
+    @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    fun phoneGestureLog() {
+        seed(false)
+        val app = ApplicationProvider.getApplicationContext<BroadsheetApp>()
+        app.store.updateSettings { it.copy(showGestureLog = true, gestures = it.gestures +
+            (com.broadsheet.launcher.data.Gesture.DOUBLE_TAP to com.broadsheet.launcher.data.GestureAction(com.broadsheet.launcher.data.ActionType.TOP_SIX))) }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput {
+            val tile = androidx.compose.ui.geometry.Offset(width * 0.75f, height * 0.30f)
+            click(tile); advanceEventTime(90); click(tile)
+        }
+        rule.mainClock.advanceTimeBy(600); rule.waitForIdle()
+        rule.onRoot().performTouchInput {
+            val pic = androidx.compose.ui.geometry.Offset(width * 0.5f, height * 0.72f)
+            click(pic); advanceEventTime(90); click(pic)
+        }
+        rule.mainClock.advanceTimeBy(600); rule.waitForIdle()
+        rule.onRoot().captureRoboImage("build/outputs/roborazzi/phone_gesture_log.png")
+    }
+
     @Test @Config(qualifiers = "w720dp-h820dp-xhdpi")
     fun unfoldedDay() { seed(false); rule.onRoot().captureRoboImage("build/outputs/roborazzi/unfolded_day.png") }
 }

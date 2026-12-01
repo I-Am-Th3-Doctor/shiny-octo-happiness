@@ -64,12 +64,17 @@ fun Modifier.homeGestures(
     scope: CoroutineScope,
     longPressTimeoutMs: Long,
     doubleTapTimeoutMs: Long,
-    isEmptySpace: (Offset) -> Boolean,
+    /**
+     * What's under a point: null on empty paper, else the tile's name. [forLongPress] = false
+     * asks about taps: tiles with no tap action of their own (the picture) count as paper.
+     */
+    hitTest: (Offset, forLongPress: Boolean) -> String?,
     onGesture: (Gesture, Offset) -> Unit,
     onPlainTap: (Offset) -> Unit = {},
+    onLog: (String) -> Unit = {},
 ): Modifier = this.pointerInput(metrics, config) {
     if (!config.enabled) return@pointerInput
-    detect(metrics, config, scope, longPressTimeoutMs, doubleTapTimeoutMs, isEmptySpace, onGesture, onPlainTap)
+    detect(metrics, config, scope, longPressTimeoutMs, doubleTapTimeoutMs, hitTest, onGesture, onPlainTap, onLog)
 }
 
 private suspend fun PointerInputScope.detect(
@@ -78,9 +83,10 @@ private suspend fun PointerInputScope.detect(
     scope: CoroutineScope,
     longPressMs: Long,
     multiTapMs: Long,
-    isEmptySpace: (Offset) -> Boolean,
+    hitTest: (Offset, Boolean) -> String?,
     onGesture: (Gesture, Offset) -> Unit,
     onPlainTap: (Offset) -> Unit,
+    onLog: (String) -> Unit,
 ) {
     var tapCount = 0
     var lastTapPos = Offset.Zero
@@ -93,14 +99,17 @@ private suspend fun PointerInputScope.detect(
         val inSysZone = m.inSystemZone(start)
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, start)
-        // Taps and long press only count on empty space; a tile handles its own.
-        var consumedByChild = down.isConsumed || !isEmptySpace(start)
+        // Taps and long press only count on empty paper; a tile handles its own.
+        val tileForTaps = hitTest(start, false)
+        val tileForLongPress = hitTest(start, true)
+        var consumedByChild = down.isConsumed || tileForTaps != null
         var moved = false
         var longPressed = false
         var lastPos = start
         var upTime = down.uptimeMillis
 
-        val ended = withTimeoutOrNull(if (config.longPress && !consumedByChild) longPressMs else Long.MAX_VALUE / 4) {
+        val longPressHere = config.longPress && tileForLongPress == null && !down.isConsumed
+        val ended = withTimeoutOrNull(if (longPressHere) longPressMs else Long.MAX_VALUE / 4) {
             while (true) {
                 val ev = awaitPointerEvent(PointerEventPass.Final)
                 val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
@@ -125,7 +134,7 @@ private suspend fun PointerInputScope.detect(
 
         if (ended == null) {
             // Held still past the long-press timeout.
-            if (!moved && !consumedByChild && !inSysZone) {
+            if (!moved && longPressHere && !inSysZone) {
                 longPressed = true
                 onGesture(Gesture.LONG_PRESS, start)
             }
@@ -140,7 +149,7 @@ private suspend fun PointerInputScope.detect(
         if (longPressed) return@awaitEachGesture
 
         if (moved) {
-            if (inSysZone) return@awaitEachGesture
+            if (inSysZone) { onLog("Swipe started in Android's own gesture area: left to Android"); return@awaitEachGesture }
             val d = lastPos - start
             val v = tracker.calculateVelocity()
             val dist = hypot(d.x, d.y)
@@ -158,7 +167,10 @@ private suspend fun PointerInputScope.detect(
         }
 
         // A tap.
-        if (consumedByChild) { tapCount = 0; return@awaitEachGesture }
+        if (consumedByChild) {
+            onLog("Tap on the ${tileForTaps ?: "a"} tile: the tile handles it, so it isn't a gesture")
+            tapCount = 0; return@awaitEachGesture
+        }
         val chained = tapCount > 0 && upTime - lastTapTime <= multiTapMs && (start - lastTapPos).getDistance() <= m.multiTapSlop
         tapCount = if (chained) tapCount + 1 else 1
         lastTapPos = start

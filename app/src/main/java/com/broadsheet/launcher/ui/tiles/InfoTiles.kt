@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.broadsheet.launcher.app
 import com.broadsheet.launcher.data.Engrave
+import com.broadsheet.launcher.data.target
 import com.broadsheet.launcher.data.Quotes
 import com.broadsheet.launcher.data.WeatherRepository
 import com.broadsheet.launcher.ui.FitText
@@ -363,7 +364,8 @@ fun PictureTile(onLongClick: () -> Unit) {
             day to Engrave.nightDither(day)
         }
     }
-    TileFrame(onLongClick = onLongClick, padding = 0.dp) {
+    // No tap action of its own, so taps pass through: double/triple tap gestures work on the picture.
+    TileFrame(onLongClick = onLongClick, padding = 0.dp, passTaps = true) {
         val pair = images ?: return@TileFrame
         val dayBmp = remember(pair) { pair.first.asImageBitmap() }
         val nightBmp = remember(pair) { pair.second.asImageBitmap() }
@@ -401,9 +403,11 @@ fun AppTile(tile: com.broadsheet.launcher.data.Tile, onClick: () -> Unit, onLong
     val ctx = LocalContext.current
     val p = LocalPalette.current
     val s = LocalSettings.current
-    val appKey = tile.appKey ?: ""
-    val role = tile.role
     val state by ctx.app.store.state.collectAsState()
+    // A slot tile shows whatever app is in its top-six slot (Settings › Top six).
+    val target = tile.target(state)
+    val appKey = target?.appKey ?: ""
+    val role = target?.role
     val apps by ctx.app.apps.apps.collectAsState()
     val meta = state.apps[appKey]
     val label = remember(meta, apps, appKey, role) { ctx.app.apps.labelOf(appKey, role) }

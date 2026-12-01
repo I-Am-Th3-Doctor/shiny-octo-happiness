@@ -44,6 +44,7 @@ import com.broadsheet.launcher.data.SavedLocation
 import com.broadsheet.launcher.data.Tile
 import com.broadsheet.launcher.data.TileType
 import com.broadsheet.launcher.data.WeekStart
+import com.broadsheet.launcher.data.target
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -193,10 +194,15 @@ fun TileMenu(
         onDismiss()
     }
 
-    if (tile.type == TileType.APP && sub == "app" && tile.appKey != null) {
-        AppMenu(tile.appKey, onDismiss); return
+    val tileApp = tile.target(state)?.appKey
+    if (tile.type == TileType.APP && sub == "app" && tileApp != null) {
+        AppMenu(tileApp, onDismiss); return
     }
     if (sub == "location") { LocationDialog(onDismiss); return }
+    if (sub == "slot" && tile.slot != null) {
+        AppPickerDialog("Top six, slot ${tile.slot + 1}", onDismiss) { key -> setTopSixSlot(store, tile.slot, key); onDismiss() }
+        return
+    }
     if (sub == "weekstart") {
         PaperDialog("Week starts on", onDismiss) {
             WeekStart.entries.forEach { ws ->
@@ -206,10 +212,13 @@ fun TileMenu(
         return
     }
 
-    val title = if (tile.type == TileType.APP && tile.appKey != null) ctx.app.apps.labelOf(tile.appKey) else tile.type.title
+    val title = if (tile.type == TileType.APP && tileApp != null) ctx.app.apps.labelOf(tileApp, tile.target(state)?.role) else tile.type.title
     PaperDialog(title, onDismiss) {
         when (tile.type) {
-            TileType.APP -> if (tile.appKey != null) ChoiceRow("App options (rename, icon, hide)…") { sub = "app" }
+            TileType.APP -> {
+                if (tileApp != null) ChoiceRow("App options (rename, icon, hide)…") { sub = "app" }
+                if (tile.slot != null) ChoiceRow("Change app (top-six slot ${tile.slot + 1})…") { sub = "slot" }
+            }
             TileType.PICTURE -> {
                 ChoiceRow("Use my photo (engraved)") { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 if (state.customPicture) ChoiceRow("Use the default engraving") { store.update { it.copy(customPicture = false) }; onDismiss() }
@@ -249,6 +258,16 @@ fun TileMenu(
             }
         }
         ChoiceRow("Settings") { onOpenSettings() }
+    }
+}
+
+/** Puts [appKey] in a top-six slot. The slot's tile and the panel both follow. */
+fun setTopSixSlot(store: com.broadsheet.launcher.data.Store, slot: Int, appKey: String?) {
+    store.update { s ->
+        val slots = (s.topSix + List((6 - s.topSix.size).coerceAtLeast(0)) { null }).toMutableList()
+        val keepRole = slots[slot]?.takeIf { it.appKey == appKey }?.role
+        slots[slot] = appKey?.let { com.broadsheet.launcher.data.Shortcut(it, keepRole) }
+        s.copy(topSix = slots.take(6))
     }
 }
 
