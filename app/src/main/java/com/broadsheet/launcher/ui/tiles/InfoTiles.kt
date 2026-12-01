@@ -356,6 +356,15 @@ fun QuoteTile(onLongClick: () -> Unit) {
 @Composable
 fun PictureTile(onLongClick: () -> Unit) {
     val ctx = LocalContext.current
+    val state by ctx.app.store.state.collectAsState()
+    // The bundled engraving lives (weather + time of day); a user's own photo stays a still print.
+    if (!state.customPicture && state.weather != null) LivingPicture(state.weather!!, onLongClick) else StaticPicture(onLongClick)
+}
+
+/** The picture tile as a still print: the user's photo (or the engraving before any weather is known). */
+@Composable
+private fun StaticPicture(onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
     val p = LocalPalette.current
     val state by ctx.app.store.state.collectAsState()
     val version = state.customPicture to Engrave.pictureFile(ctx).lastModified()
@@ -375,6 +384,52 @@ fun PictureTile(onLongClick: () -> Unit) {
         // Night print: already inverted + dithered, so map it onto night ink/paper directly.
         if (p.night > 0f) Image(nightBmp, null, Modifier.fillMaxSize().alpha(p.night), contentScale = ContentScale.Crop, filterQuality = FilterQuality.High,
             colorFilter = com.broadsheet.launcher.ui.twoToneFilter(p.paper, p.ink))
+    }
+}
+
+/**
+ * The living engraving: the landscape re-engraved for the weather tile's weather and the time of
+ * day there. Redrawn only when the scene changes (weather refresh, the 15-minute sun/moon step,
+ * the tile's size on fold) and crossfaded in; nothing animates in between.
+ */
+@Composable
+private fun LivingPicture(w: com.broadsheet.launcher.data.WeatherCache, onLongClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val now by rememberNow(15 * 60_000L)
+    TileFrame(onLongClick = onLongClick, padding = 0.dp, passTaps = true) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()
+            .semantics { contentDescription = "Living engraving" }) {
+            // The slice of the scene this tile shows; sun and moon are placed and sized to stay in it.
+            val view = com.broadsheet.launcher.data.weather.LivingScene.window(constraints.maxWidth, constraints.maxHeight)
+            val scene = remember(now, w, view) {
+                com.broadsheet.launcher.data.weather.LivingScene.of(w.code, w.lat, w.lon, now, w.sunrises, w.sunsets, view)
+            }
+            // Engraved at the tile's own shape: the slice of the scene this tile shows (capped for memory).
+            val (vTop, vSpan) = view
+            val rw = constraints.maxWidth.coerceIn(300, 1400)
+            val rh = (rw * vSpan * 2 / 3).toInt().coerceAtLeast(60)
+            val key = with(com.broadsheet.launcher.data.weather.LivingScene) { scene.key() } + "@$rw:${(vTop * 1000).toInt()}"
+            val prints by produceState<Pair<androidx.compose.ui.graphics.ImageBitmap, androidx.compose.ui.graphics.ImageBitmap>?>(null, key) {
+                value = withContext(Dispatchers.Default) {
+                    val day = com.broadsheet.launcher.ui.LivingEngraving.render(ctx, scene, rw, rh, lightInk = false, vTop = vTop, vSpan = vSpan)
+                    val night = com.broadsheet.launcher.ui.LivingEngraving.render(ctx, scene, rw, rh, lightInk = true, vTop = vTop, vSpan = vSpan)
+                    day.asImageBitmap() to night.asImageBitmap()
+                }
+            }
+            val filter = p.imageFilter()
+            androidx.compose.animation.Crossfade(targetState = prints, animationSpec = androidx.compose.animation.core.tween(1500), label = "living") { pr ->
+                if (pr == null) {
+                    // Until the first print is ready: the original engraving.
+                    Image(androidx.compose.ui.res.painterResource(com.broadsheet.launcher.R.drawable.engraving_default), null,
+                        Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = filter)
+                } else {
+                    // Day print under the day page, night print (light lines on black) under the night page.
+                    if (p.night < 1f) Image(pr.first, null, Modifier.fillMaxSize().alpha(1f - p.night), contentScale = ContentScale.Crop, colorFilter = filter, filterQuality = FilterQuality.High)
+                    if (p.night > 0f) Image(pr.second, null, Modifier.fillMaxSize().alpha(p.night), contentScale = ContentScale.Crop, colorFilter = filter, filterQuality = FilterQuality.High)
+                }
+            }
+        }
     }
 }
 

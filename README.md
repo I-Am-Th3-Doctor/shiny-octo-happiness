@@ -70,6 +70,19 @@ Between sunset and sunrise at the weather location (from Open-Meteo's daily sunr
 
 The home activity handles size/density changes itself and listens to Jetpack WindowManager's fold posture. The grid, gesture thresholds (swipe distance scales with the short side of the current display, never below 56 dp) and the system-gesture zones (swipes starting in Android's own gesture areas are ignored) are all re-measured whenever the display or posture changes. The drawer and gestures are the same code on both screens; a test checks that swipe-up opens the drawer at folded and unfolded sizes.
 
+### Living engraving (the picture tile)
+
+![Living engraving: the scenes](docs/living_engraving.png)
+
+The bundled engraved landscape follows the weather tile's weather and the time of day at its location. A photo you set as newsprint stays a still print.
+
+- **Same landscape**: the mountains, trees and lake come from a land layer made by the generator that made the original engraving (`engraving_land.png`: tone and hatch angle per point). The sky is engraved on the phone through the same line screen, so it all reads as one plate: ink lines on paper, nothing else.
+- **Weather** (the condition the tile names, same hour): clear sky with the sun; cloud forms hatched at their own angle, the whole sky traced in cloud lobes when overcast (no sun disc); rain as fine diagonal lines, denser when heavier; snow as small flakes; fog as haze and horizontal haze lines.
+- **Time of day**: the sun where it really is (on-device solar position: across the scene by azimuth between that day's sunrise and sunset, up by altitude). Low sun and a glowing horizon at dawn and dusk. After sunset: the moon in its real phase (computed on the phone), stars, a dark sky, and no sun.
+- **Night page**: a separate print whose lines show light on black, so the night page has a dark sky and a pale moon; the day page after dark shows a hatched dark sky with a paper moon.
+- **Fits the tile**: engraved at the tile's own shape, showing a band of the scene with room for the sky; the sun and moon are sized and placed inside it, folded or unfolded.
+- **Battery**: redrawn only when the weather refreshes, every 15 minutes for the sun and moon, or when the tile changes size, and crossfaded in over 1.5 s. No animation loop. Each redraw is two prints of about a tenth of a second each.
+
 ### Weather page (tap the weather tile)
 
 | Day | Night | Battery page | Night |
