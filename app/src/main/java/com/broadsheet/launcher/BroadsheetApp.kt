@@ -15,6 +15,8 @@ class BroadsheetApp : Application() {
     lateinit var calendar: CalendarRepository; private set
     lateinit var device: DeviceStatus; private set
     lateinit var media: MediaRepository; private set
+    /** The battery's own 24-hour record (Android doesn't give apps one): kept from install on. */
+    lateinit var battery: com.broadsheet.launcher.data.battery.BatteryHistory; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -24,6 +26,7 @@ class BroadsheetApp : Application() {
         calendar = CalendarRepository(this)
         device = DeviceStatus(this)
         media = MediaRepository(this)
+        battery = com.broadsheet.launcher.data.battery.BatteryHistory(this).also { it.start() }
         // If the wallpaper is changed outside Broadsheet, stop switching it day/night.
         @Suppress("DEPRECATION")
         registerReceiver(object : android.content.BroadcastReceiver() {

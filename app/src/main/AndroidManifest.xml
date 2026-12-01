@@ -17,6 +17,16 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Settings > Wallpaper: set home + lock screen wallpaper. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Battery page: per-app drain needs Usage access (the user grants it in Android's settings;
+         declaring it is what lists Broadsheet there). Optional: without it the page shows the
+         phone as a whole. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Battery page: switching Battery Saver directly works only if granted over USB
+         (adb shell pm grant com.broadsheet.launcher android.permission.WRITE_SECURE_SETTINGS);
+         otherwise the switch opens Android's Battery Saver setting. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Opt-in only: Android 14+ lets an app read the current wallpaper image (to save it for
          "Restore previous wallpaper") only with All files access. Nothing else uses it. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
@@ -55,6 +65,18 @@
             android:label="@string/settings"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Detail pages. They re-measure on fold changes instead of restarting. -->
+        <activity
+            android:name=".ui.detail.WeatherActivity"
+            android:exported="false"
+            android:label="Weather"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density" />
+        <activity
+            android:name=".ui.detail.BatteryActivity"
+            android:exported="false"
+            android:label="Battery"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density" />
 
         <!-- Double-tap to lock. Receives no events and cannot read window content. -->
         <service

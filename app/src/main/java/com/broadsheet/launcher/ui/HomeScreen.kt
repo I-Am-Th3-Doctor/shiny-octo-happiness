@@ -588,12 +588,12 @@ private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> U
             onDismissEvent = { e -> ctx.app.store.update { s -> s.copy(dismissedEvents = (s.dismissedEvents + e.instanceKey).toList().takeLast(200).toSet()) } },
             onLongClick = onLongClick,
         )
-        TileType.WEATHER -> WeatherTile(onLongClick)
+        TileType.WEATHER -> WeatherTile(onLongClick, onOpen = { start(Intent(ctx, com.broadsheet.launcher.ui.detail.WeatherActivity::class.java)) })
         TileType.MUSIC -> MusicTile(onLongClick, onNeedAccess = {
             start(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             onNotice("Allow “Broadsheet music controls”. It only sees what's playing.")
         })
-        TileType.BATTERY -> BatteryTile({ start(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }, onLongClick)
+        TileType.BATTERY -> BatteryTile({ start(Intent(ctx, com.broadsheet.launcher.ui.detail.BatteryActivity::class.java)) }, onLongClick)
         TileType.SIGNAL -> SignalTile({ start(Intent(AndroidSettings.ACTION_WIRELESS_SETTINGS)) }, onLongClick)
         TileType.STORAGE -> StorageTile({ start(Intent(AndroidSettings.ACTION_INTERNAL_STORAGE_SETTINGS)) }, onLongClick)
         TileType.QUOTE -> QuoteTile(onLongClick)

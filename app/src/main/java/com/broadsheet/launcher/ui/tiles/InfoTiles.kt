@@ -76,7 +76,7 @@ private fun SmallLabel(text: String, color: Color? = null, modifier: Modifier = 
 // ---------------------------------------------------------------- Weather
 
 @Composable
-fun WeatherTile(onLongClick: () -> Unit) {
+fun WeatherTile(onLongClick: () -> Unit, onOpen: () -> Unit = {}) {
     val ctx = LocalContext.current
     val p = LocalPalette.current
     val s = LocalSettings.current
@@ -87,7 +87,8 @@ fun WeatherTile(onLongClick: () -> Unit) {
     val scope = rememberCoroutineScope()
     val w = state.weather
     val refresh: () -> Unit = { scope.launch { repo.refresh() } }
-    TileFrame(onClick = refresh, onLongClick = onLongClick, padding = 10.dp) {
+    // Tap the tile: the weather page. Its small refresh button still re-fetches in place.
+    TileFrame(onClick = onOpen, onLongClick = onLongClick, padding = 10.dp) {
         Column(Modifier.fillMaxSize()) {
             val temp = w?.let {
                 val v = if (s.fahrenheit) it.tempC * 9 / 5 + 32 else it.tempC

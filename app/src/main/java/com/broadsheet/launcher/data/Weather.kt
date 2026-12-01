@@ -23,14 +23,43 @@ import java.util.Locale
 import kotlin.coroutines.resume
 
 /**
- * Weather from Open-Meteo (free, no key). Plain best-match forecast: we don't pass a
- * `models` parameter, so Open-Meteo picks its best model for the location.
+ * Weather from Open-Meteo (free, no key), split by model per hour ([ModelBlend]: HRRR for the next
+ * 48 hours, ECMWF IFS for days 3-7, best_match for any whole hour a model lacks), plus NWS alerts.
+ * One fetch feeds both the weather tile and the detail page, for the displayed location, so they
+ * always agree. The last good forecast is kept on disk and stays up if a refresh fails.
  */
 class WeatherRepository(private val context: Context, private val store: Store) {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
+    private val forecastFile = java.io.File(context.filesDir, "forecast.json")
+    private val _forecast = MutableStateFlow(loadForecast())
+    /** The full forecast for the detail page (null before the first successful fetch). */
+    val forecast: StateFlow<com.broadsheet.launcher.data.weather.Forecast?> = _forecast
+    private val _lastRefreshFailed = MutableStateFlow(false)
+    /** The last refresh failed: the page says "Couldn't refresh — showing last data". */
+    val lastRefreshFailed: StateFlow<Boolean> = _lastRefreshFailed
+
+    private fun loadForecast(): com.broadsheet.launcher.data.weather.Forecast? = try {
+        if (forecastFile.exists()) BroadsheetJson.decodeFromString(com.broadsheet.launcher.data.weather.Forecast.serializer(), forecastFile.readText()) else null
+    } catch (_: Exception) { null }
+
+    private fun saveForecast(f: com.broadsheet.launcher.data.weather.Forecast) {
+        try {
+            val tmp = java.io.File(forecastFile.path + ".tmp")
+            tmp.writeText(BroadsheetJson.encodeToString(com.broadsheet.launcher.data.weather.Forecast.serializer(), f))
+            tmp.renameTo(forecastFile)
+        } catch (_: Exception) {}
+    }
+
+    /** Tests: show [f] as the last good forecast. */
+    fun setForecastForTest(f: com.broadsheet.launcher.data.weather.Forecast?, failed: Boolean = false) {
+        _forecast.value = f; _lastRefreshFailed.value = failed
+    }
+
+    /** Tests: stand in for the network (url, accept header) -> body. */
+    @Volatile var httpForTest: ((String, String?) -> String)? = null
 
     fun isStale(maxAgeMs: Long = 30 * 60_000L): Boolean {
         val w = store.state.value.weather ?: return true
@@ -46,11 +75,16 @@ class WeatherRepository(private val context: Context, private val store: Store) 
                 _error.value = "No location"
                 return
             }
-            val cache = withContext(Dispatchers.IO) { fetch(loc) }
-            store.update { it.copy(weather = cache) }
+            val f = withContext(Dispatchers.IO) { fetch(loc) }
+            _forecast.value = f
+            saveForecast(f)
+            store.update { it.copy(weather = f.toCache()) }
             _error.value = null
+            _lastRefreshFailed.value = false
         } catch (e: Exception) {
+            // Keep the last good data on screen; say it couldn't refresh.
             _error.value = "Offline"
+            _lastRefreshFailed.value = true
         } finally {
             _busy.value = false
         }
@@ -100,26 +134,29 @@ class WeatherRepository(private val context: Context, private val store: Store) 
         String.format(Locale.US, "%.2f, %.2f", lat, lon)
     }
 
-    private fun fetch(loc: SavedLocation): WeatherCache {
-        val url = "https://api.open-meteo.com/v1/forecast" +
-            "?latitude=${loc.lat}&longitude=${loc.lon}" +
-            "&current=temperature_2m,weather_code,is_day" +
-            "&daily=sunrise,sunset&timezone=auto&forecast_days=3&timeformat=unixtime"
-        val json = JSONObject(httpGet(url))
-        val current = json.getJSONObject("current")
-        val daily = json.getJSONObject("daily")
-        fun longs(name: String) = daily.getJSONArray(name).let { a -> (0 until a.length()).map { a.getLong(it) * 1000 } }
-        return WeatherCache(
-            tempC = current.getDouble("temperature_2m"),
-            code = current.getInt("weather_code"),
-            place = loc.name,
-            lat = loc.lat,
-            lon = loc.lon,
-            fetchedAt = System.currentTimeMillis(),
-            sunrises = longs("sunrise"),
-            sunsets = longs("sunset"),
-        )
+    private fun fetch(loc: SavedLocation): com.broadsheet.launcher.data.weather.Forecast {
+        val now = System.currentTimeMillis()
+        val om = com.broadsheet.launcher.data.weather.OpenMeteo
+        var f = om.parseForecast(httpGet(om.forecastUrl(loc.lat, loc.lon)), loc.name, loc.lat, loc.lon, now)
+        // NWS alerts (US; free). 4xx: none here (outside the US). Other failures keep the last ones.
+        val nws = com.broadsheet.launcher.data.weather.NwsAlerts
+        val alerts = try {
+            nws.parse(httpGet(nws.url(loc.lat, loc.lon), "application/geo+json"), now)
+        } catch (e: HttpStatus) {
+            if (e.code in 400..499) emptyList() else _forecast.value?.alerts
+        } catch (_: Exception) {
+            _forecast.value?.alerts
+        }
+        f = f.copy(alerts = alerts)
+        return f
     }
+
+    private fun com.broadsheet.launcher.data.weather.Forecast.toCache() = WeatherCache(
+        tempC = temperatureC, code = code, place = place, lat = latitude, lon = longitude, fetchedAt = fetchedAt,
+        sunrises = daily.mapNotNull { it.sunrise }, sunsets = daily.mapNotNull { it.sunset },
+    )
+
+    private class HttpStatus(val code: Int) : Exception("HTTP $code")
 
     /** City search for a manual weather location (Open-Meteo geocoding, also keyless). */
     suspend fun searchPlaces(query: String): List<SavedLocation> = withContext(Dispatchers.IO) {
@@ -135,13 +172,16 @@ class WeatherRepository(private val context: Context, private val store: Store) 
         }
     }
 
-    private fun httpGet(url: String): String {
+    private fun httpGet(url: String, accept: String? = null): String {
+        httpForTest?.let { return it(url, accept) }
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
+        conn.readTimeout = 15_000
+        // NWS asks every client to identify itself; a generic name, nothing about the user.
         conn.setRequestProperty("User-Agent", "Broadsheet-Launcher")
+        accept?.let { conn.setRequestProperty("Accept", it) }
         try {
-            if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+            if (conn.responseCode !in 200..299) throw HttpStatus(conn.responseCode)
             return conn.inputStream.bufferedReader().use { it.readText() }
         } finally {
             conn.disconnect()
@@ -149,29 +189,8 @@ class WeatherRepository(private val context: Context, private val store: Store) 
     }
 
     companion object {
-        fun words(code: Int): String = when (code) {
-            0 -> "Clear"
-            1 -> "Mostly clear"
-            2 -> "Partly cloudy"
-            3 -> "Overcast"
-            45, 48 -> "Fog"
-            51, 53, 55 -> "Drizzle"
-            56, 57 -> "Freezing drizzle"
-            61 -> "Light rain"
-            63 -> "Rain"
-            65 -> "Heavy rain"
-            66, 67 -> "Freezing rain"
-            71 -> "Light snow"
-            73 -> "Snow"
-            75 -> "Heavy snow"
-            77 -> "Snow grains"
-            80, 81 -> "Showers"
-            82 -> "Heavy showers"
-            85, 86 -> "Snow showers"
-            95 -> "Thunderstorm"
-            96, 99 -> "Thunderstorm, hail"
-            else -> "—"
-        }
+        fun words(code: Int): String = com.broadsheet.launcher.data.weather.WeatherCodes.describe(code)
+
 
         /**
          * Night = after today's sunset and before the next sunrise, from the weather

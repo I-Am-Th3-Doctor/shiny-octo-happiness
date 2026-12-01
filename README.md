@@ -70,6 +70,27 @@ Between sunset and sunrise at the weather location (from Open-Meteo's daily sunr
 
 The home activity handles size/density changes itself and listens to Jetpack WindowManager's fold posture. The grid, gesture thresholds (swipe distance scales with the short side of the current display, never below 56 dp) and the system-gesture zones (swipes starting in Android's own gesture areas are ignored) are all re-measured whenever the display or posture changes. The drawer and gestures are the same code on both screens; a test checks that swipe-up opens the drawer at folded and unfolded sizes.
 
+### Weather page (tap the weather tile)
+
+| Day | Night | Battery page | Night |
+|---|---|---|---|
+| ![Weather](docs/page_weather_day.png) | ![Weather night](docs/page_weather_night.png) | ![Battery](docs/page_battery_day.png) | ![Battery night](docs/page_battery_night.png) |
+
+One scrolling page: **Now** (temperature, condition, feels like, place, updated time, refresh), **Next 48 hours**, **7 days** (tap a day for its hours), **Precipitation** for the next 24 hours (bars: amount; line: chance; "Rain expected around 6 PM" when rain is due within 6 hours), **Details** (humidity, wind, pressure, visibility, UV, sunrise/sunset, moon phase, each with a one-line explainer) and **Alerts** from the National Weather Service (only when there are any).
+
+- **Model split, the same as Searchlight's** (`data/weather/ModelBlend.kt`, ported unchanged with its tests): HRRR for the next 48 hours, ECMWF IFS for days 3–7, cross-faded over the last 6 hours of HRRR's run (hours 42–48, or earlier when HRRR's latest run ends sooner, as it often does at about 46 h). One model per hour; an hour a model lacks is best_match's, whole. Worked out afresh for each place. The weather tile reads the same blended "now", so tile and page agree.
+- **Pictures agree with the data**: a moon instead of the sun between sunset and sunrise (that day's own times), rain only on wet hours, and the strip, graph and rain line all use one rule for a wet hour.
+- **Refresh** re-fetches everything; on failure the last data stays with "Couldn't refresh — showing last data".
+
+### Battery page (tap the battery tile)
+
+**Fill hero** (percentage, bar, charging / not charging / full, charger and watts, time to full or time left), **Last 24 hours** graph (ink line, red under charging stretches), **The battery** (temperature, health, screen-on since the last full charge, top 5 draining apps, voltage, current, each explained) and **Actions** (Battery Saver, battery protection, Android's battery settings).
+
+- Android doesn't give ordinary apps a battery history, so Broadsheet records its own from install (charge, charger, screen on/off; two days kept, on the phone only). The graph fills in over the first day.
+- **Per-app drain** needs Usage access (Android's setting; optional). Without it the page shows screen-on vs screen-off drain and says so in one line.
+- **Battery Saver**: Android lets an app switch it only with a permission granted over USB (`adb shell pm grant com.broadsheet.launcher android.permission.WRITE_SECURE_SETTINGS`); otherwise the switch opens Android's Battery Saver setting.
+- Battery protection / charge limit is read from Android 14's charging policy where the phone reports it.
+
 ### Wallpaper (Settings › Wallpaper)
 
 | Engraved mountains, day | Night print |
@@ -91,7 +112,8 @@ Accent colour (red by default, a few presets or any hex), 12/24-hour clock, °F/
 
 ## Privacy
 
-- Network: only `api.open-meteo.com` (weather) and `geocoding-api.open-meteo.com` (city search). Nothing else is sent anywhere.
+- Network: only `api.open-meteo.com` (weather), `geocoding-api.open-meteo.com` (city search) and `api.weather.gov` (US weather alerts). Coordinates are rounded to about 1 km. Nothing else is sent anywhere.
+- Battery history and usage figures stay on the phone.
 - Calendar: read-only, through Android's calendar provider (the Google account already synced on the phone). Nothing is created or changed.
 - Music: Android only lets an app see media sessions if it has notification-listener access. Broadsheet's listener ignores every notification.
 - Location: coarse only.
