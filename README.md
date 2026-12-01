@@ -1,1 +1,66 @@
-# shiny-octo-happiness
+# Ashen
+
+An Android live wallpaper: a dark stone-and-smoke portrait that slowly comes alive. Personal use.
+
+| Folded | Unfolded | Double-tap |
+|---|---|---|
+| ![](docs/previews/folded.jpg) | ![](docs/previews/unfolded.jpg) | ![](docs/previews/double_tap_burst.jpg) |
+
+## Install
+
+Every push builds a debug APK and publishes it to the rolling **`ashen-latest`** pre-release
+(separate from the other projects' releases). On the phone: open the release page, download the
+`.apk`, install it, then open **Ashen → Set as wallpaper** (or long-press the home screen →
+Wallpapers → Live wallpapers → Ashen). Each build installs over the previous one.
+
+## What moves
+
+All of it is slow, and the portrait stays recognizable.
+
+- **Smoke**: thin blue-grey wisps rise from the hair and shoulders, curling and fading in and out.
+  The face is kept clear.
+- **Ash** drifts down across the frame; **embers** rise from the cracks and dim as they rise.
+- **Cracks** hold a faint warm glow that pulses slowly, strongest in the deepest crevices.
+- **Eyes**: every 8–16 s a glint of light sweeps across the silver irises.
+- **Depth**: a depth map gives the background, the hair and rocks, the face and the smoke
+  different parallax. Tilting the phone or swiping between home-screen pages shifts them slightly.
+
+## Settings
+
+- **Motion**: Calm / Normal / Vivid (speed of everything, amount of ash and embers, glow strength,
+  smoke opacity).
+- **Ember glow**: on/off (the crack glow and the embers rising from it).
+- **Parallax**: on/off, plus strength 1–10 (0.6%–6% of the screen).
+- **Double-tap** empty home-screen space: a burst of embers rises, the smoke thickens, both settle
+  within a few seconds.
+
+## Battery
+
+- Capped at ~30 fps on a fixed schedule; rendering stops completely while the wallpaper isn't
+  visible (the tilt sensor is unregistered too).
+- Battery Saver: 15 fps, motion at 60% speed, tilt sensor at a lower rate.
+- One full-screen pass with a handful of texture lookups (no per-pixel procedural noise maths) plus
+  at most a few hundred point sprites simulated on the CPU.
+
+## Fold
+
+Every surface change (fold/unfold, rotation) re-measures and recomputes the crop. The portrait
+always covers the screen at a uniform scale (cropped, never stretched), centred on the face; it's
+zoomed in by the parallax amplitude so a shifted layer never shows an edge.
+`CoverTest` checks this for phone, cover-screen, inner-screen and tablet sizes.
+
+## Layout
+
+- `app/src/main/assets/portrait.jpg`: the base image.
+- `app/src/main/assets/maps.png`: crack mask (R), depth (G), smoke density (B), made by
+  `tools/make_maps.py` from the portrait. `noise.png`: tileable noise, same script.
+- `app/src/main/assets/shaders/`: GLSL ES 1.0 shaders.
+- `AshenWallpaperService`: the engine (frame pacing, visibility, Battery Saver, tilt, double-tap).
+- `AshenRenderer`: OpenGL ES 2.0 drawing. `Scene`, `Particles`, `Cover`: plain Kotlin, unit-tested.
+- `tools/preview/`: runs the same shaders in WebGL to tune the look on a desktop. Serve the repo
+  root with `python3 -m http.server 8765`, then `node tools/preview/render.js out/previews`
+  (needs Playwright).
+
+Changing the portrait: replace `portrait.jpg`, update the face/eye positions in
+`tools/make_maps.py` and `Scene.kt`, and re-run `python3 tools/make_maps.py
+app/src/main/assets/portrait.jpg app/src/main/assets`.

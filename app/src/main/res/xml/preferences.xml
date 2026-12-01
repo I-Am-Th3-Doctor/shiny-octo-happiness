@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <Preference
+        app:key="set_wallpaper"
+        app:title="@string/set_wallpaper"
+        app:summary="@string/set_wallpaper_summary"
+        app:iconSpaceReserved="false" />
+
+    <PreferenceCategory
+        app:title="@string/cat_living"
+        app:iconSpaceReserved="false">
+
+        <ListPreference
+            app:key="motion"
+            app:title="@string/motion"
+            app:entries="@array/motion_names"
+            app:entryValues="@array/motion_values"
+            app:defaultValue="normal"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            app:key="ember_glow"
+            app:title="@string/ember_glow"
+            app:summary="@string/ember_glow_summary"
+            app:defaultValue="true"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/cat_depth"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            app:key="parallax"
+            app:title="@string/parallax"
+            app:summary="@string/parallax_summary"
+            app:defaultValue="true"
+            app:iconSpaceReserved="false" />
+
+        <SeekBarPreference
+            app:key="parallax_strength"
+            app:title="@string/parallax_strength"
+            app:dependency="parallax"
+            app:min="1"
+            android:max="10"
+            app:defaultValue="5"
+            app:showSeekBarValue="true"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/cat_tips"
+        app:iconSpaceReserved="false">
+        <Preference
+            app:selectable="false"
+            app:summary="@string/tips"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>
