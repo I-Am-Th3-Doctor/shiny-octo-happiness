@@ -121,6 +121,7 @@ fun SettingsScreen(onClose: () -> Unit) {
     var gestureEditing by remember { mutableStateOf<Gesture?>(null) }
     var pickAppFor by remember { mutableStateOf<Gesture?>(null) }
     var topSixSlotEditing by remember { mutableStateOf<Int?>(null) }
+    var topSixSlotMenu by remember { mutableStateOf<Int?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val packs = remember { ctx.app.apps.iconPacks.installed() }
     // Re-read system state (permissions, accessibility) when coming back from Android settings.
@@ -220,11 +221,15 @@ fun SettingsScreen(onClose: () -> Unit) {
         BasicText("The six apps in the top-six panel, in this order. The six app tiles on the home screen show the same slots.",
             style = inkText(14, color = p.inkSoft), modifier = Modifier.padding(vertical = 6.dp))
         val slots = state.topSix + List((6 - state.topSix.size).coerceAtLeast(0)) { null }
+        val installed = ctx.app.apps.apps.collectAsState().value.map { it.key }.toSet()
         slots.take(6).forEachIndexed { i, sc ->
+            // An uninstalled app leaves its slot empty, ready to be re-picked.
+            val present = sc != null && sc.appKey in installed
             SettingRow(
-                "${i + 1}.  " + (sc?.let { ctx.app.apps.labelOf(it.appKey, it.role) } ?: "Empty"),
-                sc?.let { ctx.app.apps.labelOf(it.appKey) }?.takeIf { it != sc.role?.title } ?: if (sc == null) "CHOOSE" else null,
-            ) { topSixSlotEditing = i }
+                "${i + 1}.  " + (if (present) ctx.app.apps.labelOf(sc!!.appKey, sc.role) else "Empty"),
+                if (!present) "CHOOSE" else ctx.app.apps.labelOf(sc!!.appKey).takeIf { it != sc.role?.title },
+                subtitle = if (sc != null && !present) "The app that was here is no longer installed" else null,
+            ) { topSixSlotMenu = i }
         }
         SettingRow("Reset to Phone, Messages, Browser, Settings, Photos, Camera") {
             com.broadsheet.launcher.data.DefaultApps.resetTopSix(ctx, store, ctx.app.apps.apps.value)
@@ -318,6 +323,14 @@ fun SettingsScreen(onClose: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+    topSixSlotMenu?.let { i ->
+        PaperDialog("Top six, slot ${i + 1}", { topSixSlotMenu = null }) {
+            ChoiceRow("Choose an app…") { topSixSlotMenu = null; topSixSlotEditing = i }
+            if (i > 0) ChoiceRow("Move up (swap with slot $i)") { moveTopSixSlot(store, i, i - 1); topSixSlotMenu = null }
+            if (i < 5) ChoiceRow("Move down (swap with slot ${i + 2})") { moveTopSixSlot(store, i, i + 1); topSixSlotMenu = null }
+            ChoiceRow("Empty this slot") { setTopSixSlot(store, i, null); topSixSlotMenu = null }
         }
     }
     topSixSlotEditing?.let { i ->

@@ -422,6 +422,17 @@ fun AppTile(tile: com.broadsheet.launcher.data.Tile, onClick: () -> Unit, onLong
     }
     // Browser and Camera print in the accent; everything else in ink.
     val iconColor = if (role?.accentIcon == true) p.accent else p.ink
+    // A top-six slot with no app (never chosen, or its app was uninstalled): "+ Choose app".
+    val emptySlot = tile.slot != null && (target == null || apps.none { it.key == appKey })
+    if (emptySlot) {
+        TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 6.dp) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                BasicText("+", style = tightStyle(Fonts.condensed, FontWeight.Medium, p.inkSoft).copy(fontSize = 26.sp))
+                BasicText("Choose app", style = tightStyle(Fonts.condensed, FontWeight.Medium, p.inkSoft).copy(fontSize = 13.sp))
+            }
+        }
+        return
+    }
     TileFrame(onClick = onClick, onLongClick = onLongClick, padding = 6.dp) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             val iconSize = minOf(s.iconSizeDp.dp, maxHeight * 0.56f, maxWidth * 0.6f)

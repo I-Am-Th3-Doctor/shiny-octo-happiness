@@ -43,6 +43,17 @@ class SettingsTopSixTest {
         rule.waitForIdle()
         assertEquals(notes, app.store.state.value.topSix[2]?.appKey)
         rule.onNodeWithText("3.  Notes").performScrollTo().assertExists()
+        // Move slot 3 up: it swaps with slot 2.
+        rule.onNodeWithText("3.  Notes").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Move up", substring = true).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("2.  Notes").performScrollTo().assertExists()
+        rule.onNodeWithText("3.  Messages").performScrollTo().assertExists()
+        // An app that's no longer installed shows as an empty slot.
+        app.store.update { s -> s.copy(topSix = s.topSix.toMutableList().also { it[5] = com.broadsheet.launcher.data.Shortcut("com.gone/.Main#0") }) }
+        rule.waitForIdle()
+        rule.onNodeWithText("6.  Empty").performScrollTo().assertExists()
         // Reset brings back the six everyday apps.
         rule.onNodeWithText("Reset to Phone", substring = true).performScrollTo().performClick()
         rule.waitForIdle()

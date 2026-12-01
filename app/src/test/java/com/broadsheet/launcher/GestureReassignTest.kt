@@ -122,6 +122,47 @@ abstract class GestureReassignTestBase {
         rule.onNodeWithText("TOP SIX").assertExists()
     }
 
+    @Test fun tripleTapOpensTheTopSixAndNeverLocks() {
+        // Defaults: double tap = lock, triple tap = top six. Lock switched on (Android's service is not).
+        app.store.updateSettings { it.copy(lockEnabled = true) }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { click(margin); advanceEventTime(90); click(margin); advanceEventTime(90); click(margin) }
+        settle()
+        rule.onNodeWithText("TOP SIX").assertExists()
+        rule.onNodeWithText("Turn on", substring = true).assertDoesNotExist()   // the lock path never ran
+        org.junit.Assert.assertFalse(logText(), logText().contains("Double tap detected"))
+    }
+
+    @Test fun doubleTapStillLocks() {
+        app.store.updateSettings { it.copy(lockEnabled = true) }
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { doubleClick(margin) }
+        settle()
+        rule.onNodeWithText("Turn on", substring = true).assertExists()        // lock was asked for
+        rule.onNodeWithText("TOP SIX").assertDoesNotExist()
+    }
+
+    @Test fun reorderingSlotsReordersTilesAndPanel() {
+        com.broadsheet.launcher.ui.moveTopSixSlot(app.store, 0, 1)            // Settings › Top six › Move down
+        rule.waitForIdle()
+        val tileLeft = { l: String -> rule.onAllNodesWithText(l).fetchSemanticsNodes().maxBy { it.boundsInRoot.top }.boundsInRoot.left }
+        org.junit.Assert.assertTrue("Messages now in slot 1", tileLeft("Messages") < tileLeft("Phone"))
+        rule.onRoot().performTouchInput { click(margin); advanceEventTime(90); click(margin); advanceEventTime(90); click(margin) }
+        settle()
+        val panelTop = { l: String -> rule.onAllNodesWithText(l).fetchSemanticsNodes().minOf { it.boundsInRoot.top } }
+        org.junit.Assert.assertTrue(panelTop("Messages") < panelTop("Phone"))
+    }
+
+    @Test fun uninstalledSlotAppShowsAnEmptySlot() {
+        app.store.update { s -> s.copy(topSix = s.topSix.toMutableList().also { it[0] = com.broadsheet.launcher.data.Shortcut("com.gone/.Main#0") }) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Choose app").assertExists()
+        rule.onRoot().performTouchInput { click(margin); advanceEventTime(90); click(margin); advanceEventTime(90); click(margin) }
+        settle()
+        val log = logText()
+        org.junit.Assert.assertTrue(log, log.contains("with 5 apps"))          // the panel skips the empty slot
+    }
+
     @Test fun reassignWhileHomeIsShowing() {
         assignInPlace(Gesture.DOUBLE_TAP, ActionType.TOP_SIX)
         rule.onRoot().performTouchInput { doubleClick(margin) }

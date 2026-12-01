@@ -138,6 +138,7 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
     var addTileOpen by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Notice?>(null) }
     var nextUp by remember { mutableStateOf<UpcomingEvent?>(null) }
+    var slotPicking by remember { mutableStateOf<Int?>(null) }
 
     val pagerState = rememberPagerState { state.pages.size }
 
@@ -256,6 +257,7 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
                     editMode = editMode,
                     nextUp = nextUp,
                     onBounds = { id, r, type -> tileBounds["$pageIndex/$id"] = TileHit(r, type) },
+                    onPickSlot = { slotPicking = it },
                     onForget = { id -> tileBounds.remove("$pageIndex/$id") },
                     onTileMenu = { t -> menuTile = pageIndex to t },
                     onMoveOrResize = { updated ->
@@ -383,6 +385,10 @@ fun HomeScreen(activity: HomeActivity, state: LauncherState) {
         )
     }
 
+    slotPicking?.let { i ->
+        AppPickerDialog("Top six, slot ${i + 1}", { slotPicking = null }) { key -> setTopSixSlot(store, i, key); slotPicking = null }
+    }
+
     if (addTileOpen) {
         AddTileDialog(
             onDismiss = { addTileOpen = false },
@@ -447,6 +453,7 @@ private fun PageGrid(
     editMode: Boolean,
     nextUp: UpcomingEvent?,
     onBounds: (String, Rect, TileType) -> Unit,
+    onPickSlot: (Int) -> Unit,
     onForget: (String) -> Unit,
     onTileMenu: (Tile) -> Unit,
     onMoveOrResize: (Tile) -> Unit,
@@ -492,7 +499,7 @@ private fun PageGrid(
                         .zIndex(if (drag != Offset.Zero || resize != Offset.Zero) 1f else 0f)
                         .onGloballyPositioned { onBounds(tile.id, it.boundsInRoot(), tile.type) }
                 ) {
-                    TileContent(tile, nextUp, onLongClick = { onTileMenu(tile) }, onNotice = onNotice)
+                    TileContent(tile, nextUp, onLongClick = { onTileMenu(tile) }, onNotice = onNotice, onPickSlot = onPickSlot)
 
                     if (editMode) {
                         // Move: drag the body.
@@ -561,7 +568,7 @@ private fun PageGrid(
 }
 
 @Composable
-private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> Unit, onNotice: (String) -> Unit) {
+private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> Unit, onNotice: (String) -> Unit, onPickSlot: (Int) -> Unit) {
     val ctx = LocalContext.current
     val apps = ctx.app.apps
     fun start(intent: Intent) = try { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
@@ -589,7 +596,11 @@ private fun TileContent(tile: Tile, nextUp: UpcomingEvent?, onLongClick: () -> U
             val st by ctx.app.store.state.collectAsState()
             val key = tile.target(st)?.appKey
             AppTile(tile, onClick = {
-                if (key == null || !apps.launch(key)) onNotice("That app isn't installed")
+                when {
+                    // An empty (or uninstalled) top-six slot: tap to choose its app.
+                    tile.slot != null && (key == null || apps.entry(key) == null) -> onPickSlot(tile.slot)
+                    key == null || !apps.launch(key) -> onNotice("That app isn't installed")
+                }
             }, onLongClick = onLongClick)
         }
     }

@@ -194,7 +194,8 @@ fun TileMenu(
         onDismiss()
     }
 
-    val tileApp = tile.target(state)?.appKey
+    // Only an installed app has app options; an empty slot just offers "Change app".
+    val tileApp = tile.target(state)?.appKey?.takeIf { ctx.app.apps.entry(it) != null }
     if (tile.type == TileType.APP && sub == "app" && tileApp != null) {
         AppMenu(tileApp, onDismiss); return
     }
@@ -258,6 +259,16 @@ fun TileMenu(
             }
         }
         ChoiceRow("Settings") { onOpenSettings() }
+    }
+}
+
+/** Swaps two top-six slots. Tiles bound to the slots, and the panel, follow the new order. */
+fun moveTopSixSlot(store: com.broadsheet.launcher.data.Store, from: Int, to: Int) {
+    if (to !in 0..5 || from !in 0..5) return
+    store.update { s ->
+        val slots = (s.topSix + List((6 - s.topSix.size).coerceAtLeast(0)) { null }).take(6).toMutableList()
+        val t = slots[from]; slots[from] = slots[to]; slots[to] = t
+        s.copy(topSix = slots)
     }
 }
 
