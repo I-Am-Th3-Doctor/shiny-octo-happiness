@@ -54,6 +54,10 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Wallpapers: setting the home and lock screen wallpaper (granted at install, never asked for).
+         Photos come through the system photo picker, which needs no storage permission. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <!-- Android 11+ package visibility: let us see every launchable app. -->
     <queries>
         <intent>
@@ -153,6 +157,27 @@
             android:exported="false"
             android:label="@string/widget_center"
             android:theme="@style/Theme.Searchlight.Settings" />
+
+        <!-- Wallpapers (long-press on empty home space, or Settings), their full-screen preview,
+             and the crop for a photo. configChanges: a fold re-fits each in place. -->
+        <activity
+            android:name=".wallpaper.WallpaperActivity"
+            android:exported="false"
+            android:label="@string/wallpapers_title"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.Searchlight.Settings" />
+        <activity
+            android:name=".wallpaper.WallpaperPreviewActivity"
+            android:exported="false"
+            android:label="@string/wallpapers_title"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.Searchlight.Weather" />
+        <activity
+            android:name=".wallpaper.WallpaperCropActivity"
+            android:exported="false"
+            android:label="@string/wallpapers_title"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:theme="@style/Theme.Searchlight.Weather" />
 
         <activity
             android:name=".iconpack.IconPackActivity"

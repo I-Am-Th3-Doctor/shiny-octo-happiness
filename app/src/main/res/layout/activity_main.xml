@@ -116,6 +116,11 @@
                     style="@style/EditPillButton"
                     android:text="@string/edit_add_widget" />
 
+                <TextView
+                    android:id="@+id/editWallpapers"
+                    style="@style/EditPillButton"
+                    android:text="@string/edit_wallpapers" />
+
                 <ImageButton
                     android:id="@+id/editSettings"
                     android:layout_width="@dimen/size_edit_bar"

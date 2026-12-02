@@ -91,6 +91,7 @@ class SettingsActivity : Activity() {
         binding.greetingRow.setOnClickListener { editGreeting() }
         binding.webEngineRow.setOnClickListener { pickWebEngine() }
         binding.iconPackRow.setOnClickListener { startActivity(Intent(this, IconPackActivity::class.java)) }
+        binding.wallpapersRow.setOnClickListener { io.github.iamth3doctor.searchlight.wallpaper.WallpaperActivity.open(this) }
         binding.iconThemeSwitch.isChecked = app.iconThemes.enabled
         binding.iconThemeSwitch.setOnCheckedChangeListener { _, on ->
             if (on == app.iconThemes.enabled) return@setOnCheckedChangeListener
@@ -835,6 +836,7 @@ class SettingsActivity : Activity() {
         private val MENU = mapOf(
             "home" to CollapsibleSections.Menu(R.drawable.ic_home, R.string.settings_sub_home),
             "appearance" to CollapsibleSections.Menu(R.drawable.ic_palette, R.string.settings_sub_appearance),
+            "wallpapers" to CollapsibleSections.Menu(R.drawable.ic_wallpaper, R.string.settings_sub_wallpapers),
             "gestures" to CollapsibleSections.Menu(R.drawable.ic_gesture_hand, R.string.settings_sub_gestures),
             "permissions" to CollapsibleSections.Menu(R.drawable.ic_shield, R.string.settings_sub_permissions),
             "favorites" to CollapsibleSections.Menu(R.drawable.ic_star, R.string.settings_sub_favorites),

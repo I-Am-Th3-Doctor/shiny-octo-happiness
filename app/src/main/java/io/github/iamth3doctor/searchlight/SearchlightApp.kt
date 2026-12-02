@@ -52,6 +52,9 @@ class SearchlightApp : Application() {
     /** The battery's own record (the Battery page's graph and figures), kept from install. */
     lateinit var battery: io.github.iamth3doctor.searchlight.battery.BatteryHistory
         private set
+    /** Wallpapers: what Searchlight set, and the day/night pair that follows the theme. */
+    lateinit var wallpapers: io.github.iamth3doctor.searchlight.wallpaper.WallpaperStore
+        private set
     /** The Calendar widget's events (the home grid's built-in widget). */
     lateinit var calendarEvents: io.github.iamth3doctor.searchlight.calendar.CalendarEvents
         private set
@@ -89,6 +92,17 @@ class SearchlightApp : Application() {
         weather.start()
         battery = io.github.iamth3doctor.searchlight.battery.BatteryHistory(this)
         battery.start()
+        wallpapers = io.github.iamth3doctor.searchlight.wallpaper.WallpaperStore(this)
+        wallpapers.syncTheme(io.github.iamth3doctor.searchlight.wallpaper.WallpaperStore.isNight(resources.configuration))
+        // The theme turning from day to night (or back), and a fold: the day/night wallpaper follows
+        // the one, and the crop learns the other screen's shape.
+        registerComponentCallbacks(object : android.content.ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+                wallpapers.noteScreen()
+                wallpapers.syncTheme(io.github.iamth3doctor.searchlight.wallpaper.WallpaperStore.isNight(newConfig))
+            }
+            @Deprecated("Required by the interface") override fun onLowMemory() = Unit
+        })
     }
 
     /**

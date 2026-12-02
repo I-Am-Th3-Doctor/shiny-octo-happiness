@@ -226,6 +226,15 @@
             </LinearLayout>
         </LinearLayout>
 
+        <TextView style="@style/SettingsSection" android:tag="section:wallpapers" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/settings_section_wallpapers" />
+
+        <LinearLayout
+            android:id="@+id/wallpapersRow"
+            style="@style/SettingsRow">
+            <TextView style="@style/SettingsRowTitle" android:text="@string/wallpapers_title" />
+            <TextView style="@style/SettingsRowSummary" android:text="@string/settings_wallpapers_summary" />
+        </LinearLayout>
+
         <TextView style="@style/SettingsSection" android:tag="section:gestures" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/settings_section_gestures" />
 
         <TextView

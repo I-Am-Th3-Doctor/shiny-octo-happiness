@@ -244,6 +244,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         app.shortcuts.refreshIfAccessChanged() // e.g. just made the default home: shortcuts become readable
         app.autoFavorites.refreshIfStale() // daily, and picks up usage access granted (or revoked) in Settings
         app.autoFavorites.refreshPrediction() // the predicted 6th favorite follows the time of day
+        app.wallpapers.syncTheme(io.github.iamth3doctor.searchlight.wallpaper.WallpaperStore.isNight(resources.configuration))
         widgets.refreshCalendars() // events (and calendar access) may have changed while away
         cards.forEach { it.render() } // e.g. °F/°C changed in the Widget Center
         WallpaperBlur.retryIfUnavailable() // photo access may have been granted in Settings
@@ -1096,6 +1097,10 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     private fun setupWidgetPage() {
         binding.editAdd.setOnClickListener { widgets.beginAdd() }
+        binding.editWallpapers.setOnClickListener {
+            widgets.exitEditMode()
+            io.github.iamth3doctor.searchlight.wallpaper.WallpaperActivity.open(this)
+        }
         binding.editSettings.setOnClickListener {
             widgets.exitEditMode()
             startActivity(Intent(this, SettingsActivity::class.java))
