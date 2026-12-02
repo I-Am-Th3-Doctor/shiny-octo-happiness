@@ -200,7 +200,8 @@ class WallpaperDeviceTest {
         // Lock only: the lock screen changes, home stays.
         val home1 = homeId()
         val lock1 = lockId()
-        pick(onMain { preview(cumulus).showSet() }, 1)
+        val again = preview(cumulus)
+        pick(onMain { again.showSet() }, 1)
         settled()
         assertEquals("home unchanged", home1, homeId())
         assertNotEquals("lock changed", lock1, lockId())
@@ -208,7 +209,8 @@ class WallpaperDeviceTest {
 
         // Both, with another one: both change.
         val ridge = Bundled.RIDGELINE.key
-        pick(onMain { preview(ridge).showSet() }, 2)
+        val ridgePreview = preview(ridge)
+        pick(onMain { ridgePreview.showSet() }, 2)
         settled()
         assertNotEquals(home1, homeId())
         assertEquals(ridge, store.currentKey(home = true))
