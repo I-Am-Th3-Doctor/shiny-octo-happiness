@@ -430,7 +430,7 @@ class BatteryActivity : Activity() {
 
         // Quick actions: Battery Saver, the phone's battery settings.
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; tag = "battery_actions" }
-        saverAction = action(R.string.battery_action_saver, "battery_action_saver") { setSaver(!(reading?.saverOn ?: false)) }
+        saverAction = action(R.string.battery_action_saver, "battery_action_saver") { setSaver(!saverSwitch.isChecked) }
         actions.addView(saverAction, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(action(R.string.battery_action_settings, "battery_action_settings") { openBatterySettings() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = s })
