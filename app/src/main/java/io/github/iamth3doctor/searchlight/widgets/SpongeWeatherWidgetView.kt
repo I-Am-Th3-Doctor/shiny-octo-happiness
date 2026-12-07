@@ -6,16 +6,14 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import io.github.iamth3doctor.searchlight.R
 import io.github.iamth3doctor.searchlight.ui.px
-import io.github.iamth3doctor.searchlight.weather.ConditionVisual
-import io.github.iamth3doctor.searchlight.weather.Daylight
 import io.github.iamth3doctor.searchlight.weather.WeatherRepository
 import io.github.iamth3doctor.searchlight.weather.WeatherText
 
 /**
  * Sponge Weather (2 × 2): just the condition as a big chunky sponge object ([SpongeArt]), centered
  * and floating on the wallpaper. No card, no background and no text; the details are in the
- * weather screen it opens. The same forecast and place as the other weather widgets; the sun or
- * the moon by the same sunrise and sunset as the weather screen.
+ * weather screen it opens. The same forecast and place as the other weather widgets, and the same
+ * rules as the weather screen: rain only when it shows rain, the moon by its sunrise and sunset.
  * Tap: the weather screen ([onOpen]). Long press: the grid's edit mode.
  */
 @SuppressLint("ViewConstructor")
@@ -82,9 +80,7 @@ class SpongeWeatherWidgetView(
     fun render() {
         val data = repo.state.data
         val now = clock()
-        val isDay = data?.let { Daylight.isDay(it, now) } ?: true
-        val visual = data?.let { ConditionVisual.of(it.weatherCode, isDay) } ?: ConditionVisual.CLOUDY
-        val name = SpongeArt.name(visual, isDay)
+        val name = data?.let { SpongeArt.of(it, now) } ?: "cloudy_day"
         if (name != artName) {
             artName = name
             art.setImageResource(drawableFor(name))
@@ -103,14 +99,10 @@ class SpongeWeatherWidgetView(
             "partly_day" -> R.drawable.sponge_partly_day
             "partly_night" -> R.drawable.sponge_partly_night
             "cloudy_night" -> R.drawable.sponge_cloudy_night
-            "rain_day" -> R.drawable.sponge_rain_day
-            "rain_night" -> R.drawable.sponge_rain_night
-            "snow_day" -> R.drawable.sponge_snow_day
-            "snow_night" -> R.drawable.sponge_snow_night
-            "thunder_day" -> R.drawable.sponge_thunder_day
-            "thunder_night" -> R.drawable.sponge_thunder_night
-            "fog_day" -> R.drawable.sponge_fog_day
-            "fog_night" -> R.drawable.sponge_fog_night
+            "rain" -> R.drawable.sponge_rain
+            "snow" -> R.drawable.sponge_snow
+            "thunder" -> R.drawable.sponge_thunder
+            "fog" -> R.drawable.sponge_fog
             else -> R.drawable.sponge_cloudy_day
         }
     }

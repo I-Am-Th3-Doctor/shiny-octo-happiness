@@ -28,7 +28,8 @@ DEST = os.path.join(ROOT, "app", "src", "main", "res", "drawable-nodpi")
 # Colours: the object's face, and deep in its pores.
 YELLOW = ((255, 200, 40), (214, 118, 8))
 WHITE = ((246, 246, 244), (150, 152, 160))
-VIOLET = ((122, 100, 236), (58, 36, 168))
+# Medium violet, as in the references (not a deep blue-purple).
+VIOLET = ((156, 124, 246), (96, 62, 200))
 BLUE = ((88, 168, 255), (26, 84, 200))
 FOG = ((226, 228, 236), (140, 144, 158))
 
@@ -244,25 +245,23 @@ def scenes():
         seed[0] += 10
         return render_object(mask, colors, seed[0])
 
-    def cloudy(night):
-        return [obj(cloud(0.0, 0.05, 1.32), VIOLET if night else WHITE)]
-
-    def rain(night):
-        c = obj(cloud(0.0, -0.22, 1.25), VIOLET if night else WHITE)
+    # Night: the moon with a violet cloud. Rain, snow, thunder and fog: the white cloud, day or night.
+    def rain():
+        c = obj(cloud(0.0, -0.22, 1.25), WHITE)
         ds = [obj(drop(x, y, 0.95), BLUE) for x, y in ((-0.40, 0.58), (0.02, 0.68), (0.42, 0.56))]
         return ds + [c]
 
-    def snow(night):
-        c = obj(cloud(0.0, -0.22, 1.25), VIOLET if night else WHITE)
+    def snow():
+        c = obj(cloud(0.0, -0.22, 1.25), WHITE)
         fs = [obj(flake(x, y, 1.1), WHITE) for x, y in ((-0.32, 0.56), (0.34, 0.60))]
         return fs + [c]
 
-    def thunder(night):
-        c = obj(cloud(0.0, -0.24, 1.25), VIOLET if night else WHITE)
+    def thunder():
+        c = obj(cloud(0.0, -0.24, 1.25), WHITE)
         return [obj(bolt(0.04, 0.50, 1.1), YELLOW), c]
 
-    def fog(night):
-        c = obj(cloud(0.0, -0.20, 1.25), VIOLET if night else WHITE)
+    def fog():
+        c = obj(cloud(0.0, -0.20, 1.25), WHITE)
         return [c, obj(bars(0.0, 0.50, 1.15), FOG)]
 
     return {
@@ -270,16 +269,13 @@ def scenes():
         "clear_night": lambda: [obj(moon(0.0, 0.0, 1.25), YELLOW)],
         "partly_day": lambda: [obj(sun(-0.24, -0.26, 0.72), YELLOW), obj(cloud(0.14, 0.28, 1.15), WHITE)],
         "partly_night": lambda: [obj(moon(-0.22, -0.20, 0.95), YELLOW), obj(cloud(0.14, 0.30, 1.15), VIOLET)],
-        "cloudy_day": lambda: cloudy(False),
-        "cloudy_night": lambda: cloudy(True),
-        "rain_day": lambda: rain(False),
-        "rain_night": lambda: rain(True),
-        "snow_day": lambda: snow(False),
-        "snow_night": lambda: snow(True),
-        "thunder_day": lambda: thunder(False),
-        "thunder_night": lambda: thunder(True),
-        "fog_day": lambda: fog(False),
-        "fog_night": lambda: fog(True),
+        "cloudy_day": lambda: [obj(cloud(0.0, 0.05, 1.32), WHITE)],
+        # More cloud than partly: the moon beside a bigger violet cloud.
+        "cloudy_night": lambda: [obj(moon(-0.20, -0.36, 0.84), YELLOW), obj(cloud(0.06, 0.24, 1.28), VIOLET)],
+        "rain": rain,
+        "snow": snow,
+        "thunder": thunder,
+        "fog": fog,
     }
 
 

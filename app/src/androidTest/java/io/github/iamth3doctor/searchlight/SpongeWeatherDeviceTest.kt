@@ -11,7 +11,9 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.iamth3doctor.searchlight.weather.HourPoint
 import io.github.iamth3doctor.searchlight.weather.WeatherData
+import io.github.iamth3doctor.searchlight.weather.WeatherDetail
 import io.github.iamth3doctor.searchlight.weatherapp.WeatherActivity
 import io.github.iamth3doctor.searchlight.widgets.BuiltInWidget
 import io.github.iamth3doctor.searchlight.widgets.GridSpec
@@ -33,7 +35,7 @@ import java.time.ZoneOffset
 /**
  * Sponge Weather as the person uses it: picked from the widget picker beside the other weather
  * widgets, placed at a fixed 2 × 2; just a big sponge picture for the condition (the sun by day,
- * the moon and violet clouds by night) from the same reading as the other weather widgets,
+ * the moon, with a violet cloud when cloudy, by night; drops only when rain is reported) from the same reading as the other weather widgets,
  * centered and floating on the wallpaper: no card, no background, no text. A tap opens the
  * weather screen. The other weather widgets are still offered. Runs folded and unfolded.
  */
@@ -109,9 +111,19 @@ class SpongeWeatherDeviceTest {
 
     // ---- helpers ----
 
-    /** Tacoma, 52°F, with [code] (no forecast: day and night come from the sun's height there). */
-    private fun reading(code: Int) =
-        WeatherData("Tacoma", 47.25, -122.44, 11.1, code, true, 13.0, 4.0, System.currentTimeMillis())
+    /**
+     * Tacoma, 52°F (or [tempC]), with [code] and [rainMm] falling now (a 10% chance this hour). No
+     * daily forecast: day and night come from the sun's height there.
+     */
+    private fun reading(code: Int, rainMm: Double = 0.0, tempC: Double = 11.1, at: Long = System.currentTimeMillis()): WeatherData {
+        val hour = at - at % 3_600_000
+        val hours = (0..2).map { HourPoint(hour + it * 3_600_000L, tempC, code, false, cloudPct = 95, precipMm = rainMm, precipProb = 10) }
+        val detail = WeatherDetail(-28800, tempC, 90, 6.0, 1015.0, 16000.0, 4.0, 180.0, 0.0, hours, emptyList(), null, cloudPct = 95, precipMm = rainMm)
+        return WeatherData("Tacoma", 47.25, -122.44, tempC, code, true, 13.0, 4.0, at, detail)
+    }
+
+    /** Before sunrise in Tacoma today, whatever the season (3 am PST, 4 am PDT). */
+    private val beforeSunrise get() = LocalDate.now(ZoneOffset.UTC).atTime(11, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
 
     private fun utc(hour: Int) = LocalDate.now(ZoneOffset.UTC).atTime(hour, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
     /** Noon in Tacoma (sun up all year). */
@@ -142,10 +154,10 @@ class SpongeWeatherDeviceTest {
         if (it.findViewById<WidgetGridView>(R.id.widgetGrid).unfolded) app.prefs.widgetGridUnfolded else app.prefs.widgetGrid
     }
 
-    private fun show(h: ActivityScenario<MainActivity>, v: SpongeWeatherWidgetView, code: Int, at: Long) {
+    private fun show(h: ActivityScenario<MainActivity>, v: SpongeWeatherWidgetView, code: Int, at: Long, rainMm: Double = 0.0, tempC: Double = 11.1) {
         main {
             v.clock = { at }
-            repo.showForTest(reading(code), offline = false)
+            repo.showForTest(reading(code, rainMm, tempC, at), offline = false)
             v.render()
         }
         instrumentation.waitForIdleSync()
@@ -227,26 +239,37 @@ class SpongeWeatherDeviceTest {
         assertFloating(h, v)
         shot("182-sponge-partly-night")
 
-        show(h, v, 63, noon)
-        assertEquals("rain_day", v.artName)
-        shot("183-sponge-rain")
+        // Right now in Tacoma: cloudy, 46°F, no rain, before sunrise: the moon with the violet
+        // cloud, no drops. Not even with a drizzle or rain code while nothing is falling.
+        for (code in listOf(3, 51, 61)) {
+            show(h, v, code, beforeSunrise, rainMm = 0.0, tempC = 7.8)
+            assertEquals("code $code, 46°F, nothing falling, before sunrise", "cloudy_night", v.artName)
+        }
+        assertFloating(h, v)
+        shot("183-sponge-cloudy-before-sunrise")
 
-        show(h, v, 73, midnight)
-        assertEquals("snow_night", v.artName)
-        shot("184-sponge-snow-night")
+        // Rain only when rain is reported: the white cloud with drops, day or night.
+        show(h, v, 63, midnight, rainMm = 1.2)
+        assertEquals("rain", v.artName)
+        shot("184-sponge-rain-night")
 
         val expected = listOf(
             Triple(0, true, "clear_day"), Triple(0, false, "clear_night"),
             Triple(3, true, "cloudy_day"), Triple(3, false, "cloudy_night"),
-            Triple(61, true, "rain_day"), Triple(61, false, "rain_night"),
-            Triple(71, true, "snow_day"), Triple(71, false, "snow_night"),
-            Triple(95, true, "thunder_day"), Triple(95, false, "thunder_night"),
-            Triple(45, true, "fog_day"), Triple(45, false, "fog_night"),
+            Triple(61, true, "cloudy_day"), Triple(61, false, "cloudy_night"),
+            Triple(95, true, "thunder"), Triple(95, false, "thunder"),
+            Triple(45, true, "fog"), Triple(45, false, "fog"),
         )
         for ((code, day, name) in expected) {
             show(h, v, code, if (day) noon else midnight)
-            assertEquals("code $code, day=$day", name, v.artName)
+            assertEquals("code $code, day=$day, nothing falling", name, v.artName)
             assertNotNull("a picture shows for $name", on(h) { v.art.drawable })
+        }
+        for (day in listOf(true, false)) {
+            show(h, v, 61, if (day) noon else midnight, rainMm = 0.8)
+            assertEquals("rain falling, day=$day", "rain", v.artName)
+            show(h, v, 73, if (day) noon else midnight, rainMm = 0.5, tempC = -1.0)
+            assertEquals("snow falling, day=$day", "snow", v.artName)
         }
         show(h, v, 0, midnight)
         assertFloating(h, v)
