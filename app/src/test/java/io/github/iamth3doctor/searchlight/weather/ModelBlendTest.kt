@@ -259,7 +259,112 @@ class ModelBlendTest {
 
     @Test fun theRequestNamesTheModels() {
         val url = OpenMeteo.forecastUrl(47.25, -122.44)
-        assertTrue(url, url.contains("&models=best_match,gfs_hrrr,ecmwf_ifs"))
+        assertTrue(url, url.contains("&models=best_match,gfs_hrrr,ecmwf_ifs,icon_seamless"))
         assertTrue(!OpenMeteo.forecastUrl(47.25, -122.44, models = false).contains("models="))
+    }
+
+    // ------------------------------------------------------------------ ICON Seamless
+
+    /**
+     * Renton, Mon 7 Dec 2026 (PST, UTC-8), 2:00 PM, as Open-Meteo answered: HRRR 0.0 mm, overcast
+     * (code 3), 11%; ICON Seamless 0.2 mm, slight rain (61), 28% (when [iconWet]; else dry like HRRR).
+     * Every other hour both are dry. `current` is answered once (best_match's: cloud), as Open-Meteo does.
+     */
+    private fun renton(iconWet: Boolean): Pair<JSONObject, Long> {
+        val now = 1_796_680_800_000L // 2026-12-07 22:00 UTC = 2:00 PM in Renton
+        val offset = -8 * 3600
+        val start = now - Math.floorMod(now + offset * 1000L, 24 * hour)
+        val ts = (0 until 7 * 24).map { start + it * hour }
+        val ds = (0 until 7).map { start + it * 24 * hour }
+        fun hrs(f: (Long) -> Any?) = arr(ts.map(f))
+        fun dys(f: (Int) -> Any?) = arr(ds.indices.map(f))
+        val hrrrIn = { t: Long, v: Any -> if (t > now + 48 * hour) null else v }
+        val hot = { t: Long, wet: Any, dry: Any -> if (iconWet && t == now) wet else dry }
+        val hourly = JSONObject().put("time", hrs { it / 1000 })
+            .put("temperature_2m_gfs_hrrr", hrs { hrrrIn(it, 8.0) })
+            .put("temperature_2m_icon_seamless", hrs { 7.0 })
+            .put("temperature_2m_ecmwf_ifs", hrs { 9.0 })
+            .put("temperature_2m_best_match", hrs { 8.5 })
+            .put("weather_code_gfs_hrrr", hrs { hrrrIn(it, 3) })
+            .put("weather_code_icon_seamless", hrs { hot(it, 61, 3) })
+            .put("weather_code_ecmwf_ifs", hrs { 3 })
+            .put("weather_code_best_match", hrs { 3 })
+            .put("precipitation_gfs_hrrr", hrs { hrrrIn(it, 0.0) })
+            .put("precipitation_icon_seamless", hrs { hot(it, 0.2, 0.0) })
+            .put("precipitation_ecmwf_ifs", hrs { 0.0 })
+            .put("precipitation_best_match", hrs { 0.0 })
+            .put("precipitation_probability_gfs_hrrr", hrs { 11 })
+            .put("precipitation_probability_icon_seamless", hrs { hot(it, 28, 11) })
+            .put("precipitation_probability_ecmwf_ifs", hrs { 10 })
+            .put("precipitation_probability_best_match", hrs { 11 })
+            .put("wind_direction_10m_gfs_hrrr", hrs { hrrrIn(it, 200) })
+            .put("wind_direction_10m_icon_seamless", hrs { 170 })
+            .put("wind_direction_10m_ecmwf_ifs", hrs { 190 })
+            .put("wind_direction_10m_best_match", hrs { 200 })
+            .put("is_day_gfs_hrrr", hrs { 1 }).put("is_day_icon_seamless", hrs { 1 })
+            .put("is_day_ecmwf_ifs", hrs { 1 }).put("is_day_best_match", hrs { 1 })
+        val daily = JSONObject().put("time", dys { ds[it] / 1000 })
+            .put("temperature_2m_max_ecmwf_ifs", dys { 10.0 }).put("temperature_2m_max_best_match", dys { 10.0 })
+            .put("temperature_2m_min_ecmwf_ifs", dys { 5.0 }).put("temperature_2m_min_best_match", dys { 5.0 })
+            .put("weather_code_ecmwf_ifs", dys { 3 }).put("weather_code_best_match", dys { 3 })
+            .put("precipitation_sum_ecmwf_ifs", dys { 0.0 }).put("precipitation_sum_best_match", dys { 0.0 })
+            .put("precipitation_probability_max_ecmwf_ifs", dys { 10 }).put("precipitation_probability_max_best_match", dys { 11 })
+            .put("sunrise_best_match", dys { ds[it] / 1000 + 7 * 3600 + 50 * 60 })
+            .put("sunset_best_match", dys { ds[it] / 1000 + 16 * 3600 + 20 * 60 })
+        val current = JSONObject().put("time", now / 1000).put("interval", 900)
+            .put("temperature_2m", 8.5).put("weather_code", 3).put("is_day", 1)
+            .put("precipitation", 0.0).put("wind_direction_10m", 200)
+        val root = JSONObject().put("utc_offset_seconds", offset).put("current", current).put("hourly", hourly).put("daily", daily)
+        return root to now
+    }
+
+    private fun JSONObject.hourly(key: String, t: Long): Double {
+        val h = getJSONObject("hourly")
+        val i = (0 until h.getJSONArray("time").length()).first { h.getJSONArray("time").getLong(it) * 1000L == t }
+        return h.getJSONArray(key).getDouble(i)
+    }
+
+    @Test fun lightRainHrrrMissesIsIconsHourWhole() {
+        val (root, now) = renton(iconWet = true)
+        val b = ModelBlend.blend(root, now)
+        assertEquals(61.0, b.hourly("weather_code", now), 0.0)
+        assertEquals(0.2, b.hourly("precipitation", now), 1e-9)
+        assertEquals(28.0, b.hourly("precipitation_probability", now), 1e-9)
+        // Everything else in that hour is ICON's too.
+        assertEquals(7.0, b.hourly("temperature_2m", now), 1e-9)
+        assertEquals(170.0, b.hourly("wind_direction_10m", now), 1e-9)
+        // The hours either side, dry in both, stay HRRR's.
+        assertEquals(8.0, b.hourly("temperature_2m", now + hour), 1e-9)
+        assertEquals(3.0, b.hourly("weather_code", now - hour), 0.0)
+
+        val w = OpenMeteo.parseForecast(root.toString(), "Renton", 47.4769, -122.2129, now)
+        assertEquals(61, w.weatherCode)
+        assertEquals(SceneModel.Sky.RAIN, Precip.now(w, now).sky)
+    }
+
+    @Test fun anHourBothCallDryStaysDryAndCloudy() {
+        val (root, now) = renton(iconWet = false)
+        val b = ModelBlend.blend(root, now)
+        assertEquals(3.0, b.hourly("weather_code", now), 0.0)
+        assertEquals(0.0, b.hourly("precipitation", now), 1e-9)
+        assertEquals(11.0, b.hourly("precipitation_probability", now), 1e-9)
+        assertEquals(8.0, b.hourly("temperature_2m", now), 1e-9)
+
+        val w = OpenMeteo.parseForecast(root.toString(), "Renton", 47.4769, -122.2129, now)
+        assertEquals(SceneModel.Sky.CLOUD, Precip.now(w, now).sky)
+    }
+
+    @Test fun aWetHrrrHourStaysHrrrs() {
+        // HRRR's own rain (code 61 in [multi]) is never swapped out, whatever ICON says.
+        val m = multi()
+        val h = m.getJSONObject("hourly")
+        h.put("temperature_2m_icon_seamless", arr(times.map { 5.0 }))
+        h.put("weather_code_icon_seamless", arr(times.map { 63 }))
+        h.put("precipitation_icon_seamless", arr(times.map { 2.0 }))
+        val b = ModelBlend.blend(m, now)
+        assertEquals(10.0, b.h("temperature_2m", now + 10 * hour), 1e-9)
+        assertEquals(61.0, b.h("weather_code", now + 10 * hour), 0.0)
+        // Past the short range, ECMWF's as before.
+        assertEquals(20.0, b.h("temperature_2m", now + 60 * hour), 1e-9)
     }
 }

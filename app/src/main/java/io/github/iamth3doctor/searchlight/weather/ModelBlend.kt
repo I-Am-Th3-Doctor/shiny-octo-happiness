@@ -8,13 +8,16 @@ import kotlin.math.sin
 
 /**
  * Picks the best Open-Meteo model for each stretch of the forecast, from one request that asks for
- * several (`models=best_match,gfs_hrrr,ecmwf_ifs`; Open-Meteo then names each variable after its
+ * several (`models=best_match,gfs_hrrr,ecmwf_ifs,icon_seamless`; Open-Meteo then names each variable after its
  * model, e.g. `temperature_2m_gfs_hrrr`). Worked out afresh for each answer, so each place (Tacoma,
  * Renton, anywhere) gets its own split:
  *
  *  - the next 48 hours (now, the hourly strip, the scrub bar, the precip card, the time-lapse hours)
  *    come from HRRR, NOAA's 3 km model, updated every hour: the best at short-range rain timing in
  *    the US;
+ *  - except that an hour HRRR has dry (no rain measured, no rain condition) which ICON Seamless has
+ *    wet is taken whole from ICON: HRRR misses some light rain ICON catches (Renton, 7 Dec 2026,
+ *    2 PM: HRRR 0.0 mm overcast, ICON 0.2 mm slight rain, while it rained);
  *  - days 3 to 7 come from ECMWF IFS (9 km), the best global model at medium range: the 7-day list
  *    takes its daily highs, lows and rain straight from it;
  *  - one model per hour: an hour's values (temperature, rain chance, rain, code, wind...) all come
@@ -33,7 +36,9 @@ object ModelBlend {
     const val BEST = "best_match"
     const val SHORT = "gfs_hrrr"
     const val LONG = "ecmwf_ifs"
-    val MODELS = listOf(BEST, SHORT, LONG)
+    /** The second short-range model: its hour stands in for a dry HRRR hour it has wet. */
+    const val SHORT2 = "icon_seamless"
+    val MODELS = listOf(BEST, SHORT, LONG, SHORT2)
 
     /** HRRR's stretch: the next 48 hours (less if its latest run ends sooner). */
     const val SHORT_RANGE_H = 48.0
@@ -172,6 +177,11 @@ object ModelBlend {
         return last ?: SHORT_RANGE_H
     }
 
+    /** Whether [model] has rain in hour [i]: some measured, or a rain/shower/thunder condition. */
+    private fun JSONObject.wet(model: String, i: Int): Boolean =
+        (num("precipitation", model, i) ?: 0.0) > 0.0 ||
+            num("weather_code", model, i)?.toInt()?.let { SceneModel.isWet(it) } == true
+
     private class Plan(val weights: List<Double>, val short: List<String>, val long: List<String>)
 
     /** For each hour: its share from the short side, and which model gives each side the hour whole. */
@@ -180,10 +190,18 @@ object ModelBlend {
         val bs = bases(h)
         val sv = published(h, SHORT, bs)
         val lv = published(h, LONG, bs)
+        val iv = published(h, SHORT2, bs)
         val end = shortEndH(h, nowMs)
         val n = time.length()
         val weights = (0 until n).map { shortWeight(time.optLong(it) * 1000L, nowMs, end) }
-        val short = (0 until n).map { if (h.covers(SHORT, sv, it)) SHORT else BEST }
+        val short = (0 until n).map {
+            when {
+                !h.covers(SHORT, sv, it) -> BEST
+                // Light rain HRRR misses: the whole hour from ICON, so its values still agree.
+                !h.wet(SHORT, it) && h.covers(SHORT2, iv, it) && h.wet(SHORT2, it) -> SHORT2
+                else -> SHORT
+            }
+        }
         val long = (0 until n).map { if (h.covers(LONG, lv, it)) LONG else BEST }
         return Plan(weights, short, long)
     }
