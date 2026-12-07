@@ -91,8 +91,8 @@ All styling comes from `app/src/main/res/values/tokens.xml` (Kotlin reads it thr
 `ui/Tokens.kt`): spacing 4/8/16/24 dp, radii (card 28 dp, pill 50%, tile 20 dp), type scale
 (glance 48sp bold, tile title 20sp semibold, body 15sp, caption 12sp), one rust accent
 (`#9C4A2F`) and near-black translucent surfaces. Nothing else hardcodes a size or color.
-Emulator screenshots of the main screens: commit with `[screenshots]` in the message, then see
-the `screenshots-latest` release.
+The screenshot and device tests (`app/src/androidTest`) no longer run in CI; run them locally
+with `./gradlew connectedDebugAndroidTest`. Each build is tested on a phone.
 
 ## Project layout
 
