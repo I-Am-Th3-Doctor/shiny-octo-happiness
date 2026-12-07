@@ -36,14 +36,41 @@ class SearchEngine(
         answers(query, out)
 
         val scored = ArrayList<Pair<SearchResult, Int>>()
-        Ranking.rankScored(query, apps.apps.filter(appVisible), { it.matchKey }, { prefs.launchCount(it.key) }, limit = Int.MAX_VALUE)
-            .forEach { (app, score) -> scored += SearchResult.App(app) to score }
+        val visible = apps.apps.filter(appVisible)
+        val rankedApps = Ranking.rankScored(query, visible, { it.matchKey }, { prefs.launchCount(it.key) }, limit = Int.MAX_VALUE, typos = true)
+            .toMutableList()
+        val q = FuzzyMatcher.normalize(query)
+        // A spelling you taught: that app first, and no guessing.
+        val learned = prefs.learnedSpelling(q)?.let { key -> visible.firstOrNull { it.key == key } }
+        var guess: SearchResult? = null
+        if (learned != null) {
+            rankedApps.removeAll { it.first === learned }
+            rankedApps.add(0, learned to LEARNED_SCORE + Ranking.usageBoost(prefs.launchCount(learned.key)))
+        } else {
+            rankedApps.firstOrNull()?.first?.let { best ->
+                if (Ranking.unsure(q, Ranking.appScore(q, best.matchKey))) guess = SearchResult.DidYouMean(best)
+            }
+        }
+        rankedApps.forEach { (app, score) -> scored += SearchResult.App(app) to score }
         if (searchesContacts(query)) {
             searchContacts(query).forEach { (c, score) -> scored += SearchResult.Contact(c) to score - CONTACT_PENALTY }
         }
         scored.sortByDescending { it.second }
         scored.mapTo(out) { it.first }
+        // The row shows under the app grid wherever it sits in this list; last keeps the order of the rest.
+        guess?.let { out += it }
         return out
+    }
+
+    /**
+     * You opened [app] for [query]. If search wasn't sure that's what the query meant, it learns
+     * the spelling: next time the query goes straight to [app].
+     */
+    fun learn(query: String, app: io.github.iamth3doctor.searchlight.apps.AppEntry) {
+        val q = FuzzyMatcher.normalize(query)
+        if (q.isEmpty() || Ranking.appScore(q, app.matchKey) >= Ranking.SURE) return
+        if (!Ranking.unsure(q, Ranking.appScore(q, app.matchKey)) && prefs.learnedSpelling(q) == null) return
+        prefs.learnSpelling(q, app.key)
     }
 
     /** Conversions, a prefix shortcut, or shortcut hints: rows above the rest, in Answer. */
@@ -89,5 +116,7 @@ class SearchEngine(
         private const val CONTACT_PENALTY = 30
         private const val STARRED_BOOST = 3
         private const val NUMBER_SCORE = 700
+        /** A taught spelling: above a prefix match, below an exact name. */
+        private const val LEARNED_SCORE = 960
     }
 }

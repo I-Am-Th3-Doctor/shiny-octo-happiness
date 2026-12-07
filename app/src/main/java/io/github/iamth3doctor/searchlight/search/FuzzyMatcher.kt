@@ -72,6 +72,7 @@ class MatchKey(val original: String) {
  *  550-600   substring anywhere (2+ letters)
  *  300-499   in-order subsequence from a word start, rewarding word boundaries
  *  250       one typo (queries of 4+ letters)   "setings" -> Settings
+ *  230-240   (apps only, [typoScore]) two typos in a longer name, or one in the whole label
  */
 object FuzzyMatcher {
 
@@ -175,6 +176,35 @@ object FuzzyMatcher {
             }
         }
         return false
+    }
+
+    /**
+     * The deeper typo tier, used for app names only: close spellings with missing, extra, wrong
+     * or swapped letters, against each word, the whole label and the label as far as it was
+     * typed. One typo from 4 letters, two from 7. 0 when nothing is that close.
+     * @param q a query already passed through [normalize].
+     */
+    fun typoScore(q: String, key: MatchKey): Int {
+        val qc = compact(q)
+        if (qc.length < 4) return 0
+        val allowed = if (qc.length >= 7) 2 else 1
+        var best = Int.MAX_VALUE
+        for (word in (key.words() + key.compact).distinct()) {
+            if (word.length < 2) continue
+            for (len in (qc.length - allowed)..(qc.length + allowed)) {
+                if (len < 2 || len > word.length) continue
+                // A whole word may be shorter than the query (an extra letter typed).
+                best = min(best, osaDistance(qc, word.substring(0, len)))
+            }
+            if (word.length < qc.length - allowed) continue
+            best = min(best, osaDistance(qc, word))
+        }
+        return when {
+            best == 0 -> 0 // an exact word would already have matched in [score]
+            best == 1 -> 240
+            best <= allowed -> 230
+            else -> 0
+        }
     }
 
     /** Optimal-string-alignment distance (Levenshtein + adjacent transposition). */

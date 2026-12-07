@@ -20,6 +20,8 @@ sealed interface SearchResult {
     class ShortcutHint(val target: PrefixShortcuts.Target) : SearchResult
     class Event(val entry: EventEntry) : SearchResult
     class App(val entry: AppEntry) : SearchResult
+    /** "Did you mean Instagram?": search's best guess when no app name matched the query directly. */
+    class DidYouMean(val entry: AppEntry) : SearchResult
     class Contact(val entry: ContactEntry) : SearchResult
     class Song(val entry: SongEntry) : SearchResult
     class Photo(val entry: PhotoEntry) : SearchResult

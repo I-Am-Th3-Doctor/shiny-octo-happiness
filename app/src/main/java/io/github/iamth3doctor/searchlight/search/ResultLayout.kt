@@ -1,7 +1,7 @@
 package io.github.iamth3doctor.searchlight.search
 
-/** Result sections, in display order: the app grid first, then list sections. */
-enum class Section { APPS, ANSWER, CONTACTS, EVENTS, MUSIC, PHOTOS, MESSAGES, FILES, ACTIONS }
+/** Result sections, in display order: the app grid first, then list sections. SUGGESTION ("Did you mean") has no header. */
+enum class Section { APPS, SUGGESTION, ANSWER, CONTACTS, EVENTS, MUSIC, PHOTOS, MESSAGES, FILES, ACTIONS }
 
 /**
  * Turns a flat result list into what the results view shows: the apps as one grid block on top
@@ -33,7 +33,7 @@ class ResultLayout<T>(items: List<T>, sectionOf: (T) -> Section) {
         val sel = ArrayList<T>()
         for (section in Section.entries) {
             val group = grouped[section] ?: continue
-            out += Row.Header(section)
+            if (section != Section.SUGGESTION) out += Row.Header(section)
             if (section == Section.APPS) {
                 out += Row.AppGrid(group)
                 sel += group

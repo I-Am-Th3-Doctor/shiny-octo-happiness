@@ -14,6 +14,8 @@
 
     <!-- Results -->
     <string name="section_apps">Apps</string>
+    <!-- Search's best guess when the query is a misspelled app name. -->
+    <string name="did_you_mean">Did you mean %1$s?</string>
     <string name="section_answer">Answer</string>
     <string name="section_contacts">Contacts</string>
     <string name="section_events">Upcoming events</string>

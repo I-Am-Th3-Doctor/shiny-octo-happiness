@@ -192,6 +192,11 @@ class ResultsAdapter(
                 b.icon.setImageBitmap(apps.icon(r.entry) { bmp -> if (h.result === r) b.icon.setImageBitmap(bmp) })
                 io.github.iamth3doctor.searchlight.iconpack.IconMotion.track(b.icon, r.entry)
             }
+            is SearchResult.DidYouMean -> {
+                b.title.text = ctx.getString(R.string.did_you_mean, r.entry.label)
+                b.icon.setImageBitmap(apps.icon(r.entry) { bmp -> if (h.result === r) b.icon.setImageBitmap(bmp) })
+                io.github.iamth3doctor.searchlight.iconpack.IconMotion.track(b.icon, r.entry)
+            }
             is SearchResult.Contact -> {
                 val c = r.entry
                 b.title.text = c.name
@@ -351,7 +356,7 @@ class ResultsAdapter(
     class HeaderHolder(val b: ItemSectionHeaderBinding) : RecyclerView.ViewHolder(b.root)
 
     private fun headerText(section: Section) = when (section) {
-        Section.APPS -> R.string.section_apps
+        Section.APPS, Section.SUGGESTION -> R.string.section_apps
         Section.ANSWER -> R.string.section_answer
         Section.CONTACTS -> R.string.section_contacts
         Section.EVENTS -> R.string.section_events
@@ -371,6 +376,7 @@ class ResultsAdapter(
 
         fun sectionOf(r: SearchResult): Section = when (r) {
             is SearchResult.App -> Section.APPS
+            is SearchResult.DidYouMean -> Section.SUGGESTION
             is SearchResult.Calc, is SearchResult.Convert, is SearchResult.Shortcut, is SearchResult.ShortcutHint -> Section.ANSWER
             is SearchResult.Event -> Section.EVENTS
             is SearchResult.Contact -> Section.CONTACTS

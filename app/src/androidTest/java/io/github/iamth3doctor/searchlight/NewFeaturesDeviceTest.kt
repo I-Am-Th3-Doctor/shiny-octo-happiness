@@ -112,6 +112,29 @@ class NewFeaturesDeviceTest {
 
     // ---- 1. Search that answers ----
 
+    @Test fun misspelledAppNamesStillFindTheApp() = home { h ->
+        main { app.prefs.forgetSpellings() }
+        // Two letters swapped: not a prefix or in order, so search guesses, and says so.
+        type(h, "setitngs")
+        val firstApp = results(h).firstOrNull { it is SearchResult.App } as? SearchResult.App
+        assertEquals("Settings", firstApp?.entry?.label)
+        val guess = results(h).firstOrNull { it is SearchResult.DidYouMean } as? SearchResult.DidYouMean
+        assertEquals("a guess: ${results(h)}", "Settings", guess?.entry?.label)
+        shell("screencap -p $dir/${prefix}_font1.0_190-search-did-you-mean.png")
+
+        // Picking it once teaches the spelling: next time it is sure.
+        on(h) { it.learnForTest("setitngs", guess!!.entry) }
+        type(h, "")
+        type(h, "setitngs")
+        assertEquals("Settings", (results(h).first { it is SearchResult.App } as SearchResult.App).entry.label)
+        assertTrue("no guess once taught: ${results(h)}", results(h).none { it is SearchResult.DidYouMean })
+
+        // An exact or partly typed name never guesses.
+        type(h, "settin")
+        assertTrue(results(h).none { it is SearchResult.DidYouMean })
+        main { app.prefs.forgetSpellings() }
+    }
+
     @Test fun mathAnswersAndCopies() = home { h ->
         type(h, "42 x 18")
         val calc = results(h).firstOrNull { it is SearchResult.Calc } as? SearchResult.Calc

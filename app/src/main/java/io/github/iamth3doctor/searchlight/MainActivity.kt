@@ -1376,6 +1376,8 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     /** What the results panel shows now (device tests read it). */
     private var shownResults: List<SearchResult> = emptyList()
+    /** What tapping [entry] for [query] teaches search (device tests: without leaving to the app). */
+    internal fun learnForTest(query: String, entry: AppEntry) = engine.learn(query, entry)
     internal fun currentResultsForTest(): List<SearchResult> = if (query().isBlank()) emptyList() else shownResults
 
     private fun render() {
@@ -1423,7 +1425,14 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     override fun onClick(result: SearchResult, view: View) {
         when (result) {
-            is SearchResult.App -> launchApp(result.entry, view)
+            is SearchResult.App -> {
+                engine.learn(query(), result.entry)
+                launchApp(result.entry, view)
+            }
+            is SearchResult.DidYouMean -> {
+                engine.learn(query(), result.entry)
+                launchApp(result.entry, view)
+            }
             is SearchResult.Contact -> opened { Actions.openContact(this, result.entry) }
             is SearchResult.File -> opened {
                 val e = result.entry
@@ -1458,6 +1467,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
     override fun onLongClick(result: SearchResult, view: View) {
         when (result) {
             is SearchResult.App -> showAppMenu(result.entry, view)
+            is SearchResult.DidYouMean -> showAppMenu(result.entry, view)
             is SearchResult.File -> showFileMenu(result, view)
             is SearchResult.Contact -> result.entry.number?.let { Actions.copy(this, it) }
             is SearchResult.Song -> Actions.shareMedia(this, result.entry.uri, "audio/*")

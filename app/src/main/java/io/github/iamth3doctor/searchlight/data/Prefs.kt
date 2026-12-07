@@ -25,6 +25,13 @@ class Prefs(context: Context) {
         usageSp.all.forEach { (k, v) -> if (v is Int) put(k, v) }
     }
 
+    private val spellingSp = context.getSharedPreferences("spellings", Context.MODE_PRIVATE)
+
+    // Misspelled searches you corrected by tapping the app you meant: query -> app key.
+    private val spellings = HashMap<String, String>().apply {
+        spellingSp.all.forEach { (k, v) -> if (v is String) put(k, v) }
+    }
+
     private val favoriteListeners = mutableListOf<() -> Unit>()
 
     init {
@@ -507,8 +514,29 @@ class Prefs(context: Context) {
         usageSp.edit().putInt(key, n).apply()
     }
 
+    // ---- Learned spellings: a misspelled search goes straight to the app you picked for it ----
+
+    /** The app (its key) you picked for this normalized query, if you taught one. */
+    fun learnedSpelling(query: String): String? = spellings[query]
+
+    fun learnSpelling(query: String, appKey: String) {
+        if (spellings[query] == appKey) return
+        val edit = spellingSp.edit()
+        if (query !in spellings && spellings.size >= MAX_SPELLINGS) {
+            spellings.keys.first().let { spellings.remove(it); edit.remove(it) }
+        }
+        spellings[query] = appKey
+        edit.putString(query, appKey).apply()
+    }
+
+    fun forgetSpellings() {
+        spellings.clear()
+        spellingSp.edit().clear().apply()
+    }
+
     companion object {
         const val MAX_FAVORITES = 6
+        private const val MAX_SPELLINGS = 300
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_GESTURE = "gesture_"
         private const val KEY_SECTION = "section_open."

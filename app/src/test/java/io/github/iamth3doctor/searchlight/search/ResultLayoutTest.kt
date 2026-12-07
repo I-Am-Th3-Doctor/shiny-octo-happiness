@@ -12,6 +12,7 @@ class ResultLayoutTest {
         'c' -> Section.CONTACTS
         'f' -> Section.FILES
         '=' -> Section.ANSWER
+        '?' -> Section.SUGGESTION
         else -> Section.ACTIONS
     }
 
@@ -35,6 +36,21 @@ class ResultLayoutTest {
         assertEquals(1, l.positionOf(0)) // both apps live in the one grid block
         assertEquals(1, l.positionOf(1))
         assertEquals(3, l.positionOf(2)) // "=" sits after its header
+    }
+
+    @Test fun didYouMeanSitsUnderTheGridWithoutAHeader() {
+        val l = layout("w", "?", "a1", "a2")
+        assertEquals(listOf("a1", "a2", "?", "w"), l.selectable)
+        val shape = l.rows.map {
+            when (it) {
+                is ResultLayout.Row.Header -> "#${it.section}"
+                is ResultLayout.Row.AppGrid -> "grid:" + it.items.joinToString(",")
+                is ResultLayout.Row.Line -> "line:${it.item}"
+            }
+        }
+        assertEquals(listOf("#APPS", "grid:a1,a2", "line:?", "#ACTIONS", "line:w"), shape)
+        assertEquals(0, l.move(0, Move.UP, 4))
+        assertEquals(2, l.move(0, Move.DOWN, 4))
     }
 
     @Test fun gridMovement4Columns() {
