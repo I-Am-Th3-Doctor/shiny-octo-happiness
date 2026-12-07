@@ -22,6 +22,7 @@ import io.github.iamth3doctor.searchlight.widgets.WidgetPickerActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,10 +32,10 @@ import java.time.ZoneOffset
 
 /**
  * Sponge Weather as the person uses it: picked from the widget picker beside the other weather
- * widgets, placed at a fixed 2 × 2; the place and the temperature in °F from the same reading as
- * the other weather widgets, a sponge picture for every condition (the sun by day, the moon and
- * violet clouds by night), everything inside the card; a tap opens the weather screen. The other
- * weather widgets are still offered. Runs folded and unfolded.
+ * widgets, placed at a fixed 2 × 2; just a big sponge picture for the condition (the sun by day,
+ * the moon and violet clouds by night) from the same reading as the other weather widgets,
+ * centered and floating on the wallpaper: no card, no background, no text. A tap opens the
+ * weather screen. The other weather widgets are still offered. Runs folded and unfolded.
  */
 @RunWith(AndroidJUnit4::class)
 class SpongeWeatherDeviceTest {
@@ -157,22 +158,25 @@ class SpongeWeatherDeviceTest {
         return Rect(a[0], a[1], a[0] + v.width, a[1] + v.height)
     }
 
-    /** The place, the temperature and the picture are all inside the card, and the temperature isn't cut. */
-    private fun assertInside(h: ActivityScenario<MainActivity>, v: SpongeWeatherWidgetView) {
-        val card = box(v)
-        for (part in listOf(v.cityView, v.tempView, v.art)) {
-            val b = box(part)
-            assertTrue("${part.tag} has a size: $b", b.width() > 0 && b.height() > 0)
-            assertTrue("${part.tag} $b inside the card $card", card.contains(b))
+    /** Only the picture: no background, no text; the picture big, centered and inside the 2 × 2. */
+    private fun assertFloating(h: ActivityScenario<MainActivity>, v: SpongeWeatherWidgetView) {
+        val (bg, children) = on(h) { v.background to (0 until v.childCount).map(v::getChildAt) }
+        assertNull("no background behind the picture", bg)
+        assertEquals("nothing but the picture", listOf<View>(v.art), children)
+        assertNull("the picture has no background", on(h) { v.art.background })
+        val cell = box(v)
+        // Where the picture is actually drawn (FIT_CENTER), on screen.
+        val drawn = on(h) {
+            val d = v.art.drawable
+            val r = android.graphics.RectF(0f, 0f, d.intrinsicWidth.toFloat(), d.intrinsicHeight.toFloat())
+            v.art.imageMatrix.mapRect(r)
+            val a = IntArray(2).also(v.art::getLocationOnScreen)
+            Rect((a[0] + r.left).toInt(), (a[1] + r.top).toInt(), (a[0] + r.right).toInt(), (a[1] + r.bottom).toInt())
         }
-        val (lineW, viewW, ellipsized) = on(h) {
-            val l = v.tempView.layout
-            Triple(l.getLineWidth(0), v.tempView.width - v.tempView.totalPaddingLeft - v.tempView.totalPaddingRight, l.getEllipsisCount(0))
-        }
-        assertTrue("the temperature fits: $lineW in $viewW", lineW <= viewW + 1)
-        assertEquals("the temperature isn't cut", 0, ellipsized)
-        // The picture is the hero: at least as tall as half the card.
-        assertTrue("the picture is big: ${box(v.art)} in $card", box(v.art).height() >= card.height() / 2)
+        assertTrue("the picture $drawn inside the widget $cell", Rect(cell).apply { inset(-1, -1) }.contains(drawn))
+        assertTrue("the picture is centered: $drawn in $cell",
+            kotlin.math.abs(drawn.centerX() - cell.centerX()) <= 2 && kotlin.math.abs(drawn.centerY() - cell.centerY()) <= 2)
+        assertTrue("the picture is big: $drawn in $cell", drawn.width() >= minOf(cell.width(), cell.height()) * 0.85)
     }
 
     // ---- tests ----
@@ -209,18 +213,18 @@ class SpongeWeatherDeviceTest {
         }
     }
 
-    @Test fun thePlaceTheTemperatureAndASpongeForEveryConditionDayAndNight() = home { h ->
+    @Test fun onlyASpongeForEveryConditionDayAndNightFloatingOnTheWallpaper() = home { h ->
         val v = add(h)
         show(h, v, 2, noon)
-        assertEquals("Tacoma", on(h) { v.cityView.text.toString() })
-        assertEquals("52°F", on(h) { v.tempView.text.toString() })
         assertEquals("partly_day", v.artName)
-        assertInside(h, v)
+        assertFloating(h, v)
+        val said = on(h) { v.contentDescription.toString() }
+        assertTrue("a screen reader still hears the place and temperature: $said", "Tacoma" in said && "52°F" in said)
         shot("181-sponge-partly-day")
 
         show(h, v, 2, midnight)
         assertEquals("the moon and a violet cloud at night", "partly_night", v.artName)
-        assertInside(h, v)
+        assertFloating(h, v)
         shot("182-sponge-partly-night")
 
         show(h, v, 63, noon)
@@ -244,17 +248,9 @@ class SpongeWeatherDeviceTest {
             assertEquals("code $code, day=$day", name, v.artName)
             assertNotNull("a picture shows for $name", on(h) { v.art.drawable })
         }
-        // A long place name gives way; a three-digit temperature still fits.
-        main {
-            v.clock = { noon }
-            repo.showForTest(reading(0).copy(locationName = "Llanfairpwllgwyngyll-on-the-Sea", temperatureC = 40.0), offline = false)
-            v.render()
-        }
-        instrumentation.waitForIdleSync()
-        Thread.sleep(300)
-        assertEquals("104°F", on(h) { v.tempView.text.toString() })
-        assertInside(h, v)
-        shot("185-sponge-long-name")
+        show(h, v, 0, midnight)
+        assertFloating(h, v)
+        shot("185-sponge-clear-night")
     }
 
     @Test fun aTapOpensTheWeatherScreen() = home { h ->
