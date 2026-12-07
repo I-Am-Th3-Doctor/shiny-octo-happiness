@@ -1,23 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Widget-picker preview of the built-in Weather widget (2x2): just the condition, floating on the
-     wallpaper in the weather scene's own style (the sun's soft glow and disc, a soft cloud), no
-     card and no text. -->
+     wallpaper in clay (a bold yellow disc behind a matte black cloud of merged spheres, soft
+     shadows), no card and no text. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="@dimen/size_preview_width" android:height="@dimen/size_preview_height"
     android:viewportWidth="120" android:viewportHeight="88">
-    <!-- the sun's glow -->
-    <path android:pathData="M46,34m-24,0a24,24 0,1 1,48,0a24,24 0,1 1,-48,0">
-        <aapt:attr name="android:fillColor" xmlns:aapt="http://schemas.android.com/aapt">
-            <gradient android:type="radial" android:centerX="46" android:centerY="34" android:gradientRadius="24">
-                <item android:offset="0" android:color="#C8FFE680" />
-                <item android:offset="0.35" android:color="#3CFFE680" />
-                <item android:offset="1" android:color="#00FFE680" />
+    <!-- the sun's shadow, then the sun -->
+    <path android:fillColor="#33000000" android:pathData="M46,33m-14,0a14,14 0,1 1,28,0a14,14 0,1 1,-28,0" />
+    <path android:pathData="M46,30m-14,0a14,14 0,1 1,28,0a14,14 0,1 1,-28,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="41" android:centerY="24" android:gradientRadius="22">
+                <item android:offset="0" android:color="#FFFFE58A" />
+                <item android:offset="0.5" android:color="#FFFFC531" />
+                <item android:offset="1" android:color="#FFE08A10" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- the sun -->
-    <path android:fillColor="#FFFFF8DC" android:pathData="M46,34m-11,0a11,11 0,1 1,22,0a11,11 0,1 1,-22,0" />
-    <!-- the cloud's shaded underside, then the cloud -->
-    <path android:fillColor="#CCC5C6C8" android:pathData="M44,68h38a10,10 0,0 0,1 -20a14,14 0,0 0,-26 -5a11,11 0,0 0,-13 25z" />
-    <path android:fillColor="#FFFDFDFE" android:pathData="M44,66h38a10,10 0,0 0,1 -20a14,14 0,0 0,-26 -5a11,11 0,0 0,-13 25z" />
+    <!-- the cloud's shadow, then the cloud: three spheres on a rounded base -->
+    <path android:fillColor="#40000000"
+        android:pathData="M42,59h42a7,7 0,0 0,0 -14h-0.5a10,10 0,0 0,-19.5 -6a8,8 0,0 0,-15 6h-7a7,7 0,0 0,0 14z" />
+    <path android:pathData="M42,56h42a7,7 0,0 0,0 -14h-0.5a10,10 0,0 0,-19.5 -6a8,8 0,0 0,-15 6h-7a7,7 0,0 0,0 14z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="28" android:endX="0" android:endY="56">
+                <item android:offset="0" android:color="#FF3A3B42" />
+                <item android:offset="0.55" android:color="#FF2A2B30" />
+                <item android:offset="1" android:color="#FF0E0E11" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

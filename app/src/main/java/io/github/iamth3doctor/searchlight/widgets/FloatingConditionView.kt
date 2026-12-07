@@ -5,13 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -21,11 +20,7 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import io.github.iamth3doctor.searchlight.weather.SceneConditions
 import io.github.iamth3doctor.searchlight.widgets.FloatingCondition.Kind
-import io.github.iamth3doctor.searchlight.weather.ScenePalette
 import io.github.iamth3doctor.searchlight.weather.ScenePhysics
-import io.github.iamth3doctor.searchlight.weatherapp.SceneRenderer.Companion.mix
-import io.github.iamth3doctor.searchlight.weatherapp.SceneRenderer.Companion.withAlpha
-import io.github.iamth3doctor.searchlight.weatherapp.Skins
 import io.github.iamth3doctor.searchlight.weatherapp.WeatherSceneView
 import java.util.Random
 import kotlin.math.PI
@@ -35,33 +30,19 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * The Weather widget's 2 × 2: just the condition, one big visual floating on the wallpaper, drawn
- * the way the living scene draws it — the sun's soft glow and disc, the moon in its real phase
- * with its craters, soft puff clouds with a shaded underside, rain as slanted streaks, snow,
- * lightning, fog — and moving the way it moves there (the cloud drifting, the rain and snow
- * falling, the bolt now and then). No sky, no hills, no text: everything else is transparent.
+ * The Weather widget's 2 × 2: just the condition, one big visual floating on the wallpaper, in
+ * clay (claymorphism): matte, puffy shapes that look molded, lit softly from the upper left, with
+ * a soft shadow under each and almost no fine detail. The cloud is smooth merged spheres on a
+ * rounded base in matte black; the sun a flat, bold disc in yellow (red low at sunrise and
+ * sunset); the moon the same clay in pale white, by its real phase; rain short, thick blue
+ * streaks; snow small white clay balls; a chunky yellow bolt; pale clay fog bars. It moves the way
+ * the weather screen moves: the cloud drifting, rain and snow falling, a bolt now and then, and
+ * everything floating gently. No sky, no hills, no text: everything else is transparent.
  *
  * Which visual: the same rules as the weather screen ([SpongeArt.name]) — drops only when rain is
  * really falling, the moon by the real sunrise and sunset. It animates only while it can be seen,
  * and holds still in battery saver, like the scene ([WeatherSceneView.powerSave]).
  */
-/** Which one visual the 2x2 shows for the weather now: the weather screen's rules ([SpongeArt.name]). */
-object FloatingCondition {
-    enum class Kind { SUN, MOON, PARTLY_SUN, PARTLY_MOON, CLOUD, RAIN, SNOW, STORM, FOG }
-
-    fun of(c: SceneConditions): Kind = when (SpongeArt.name(c.code, c.sky, c.thunder, c.day)) {
-        "thunder" -> Kind.STORM
-        "snow" -> Kind.SNOW
-        "rain" -> Kind.RAIN
-        "fog" -> Kind.FOG
-        "clear_day" -> Kind.SUN
-        "clear_night" -> Kind.MOON
-        "partly_day" -> Kind.PARTLY_SUN
-        "partly_night" -> Kind.PARTLY_MOON
-        else -> Kind.CLOUD
-    }
-}
-
 class FloatingConditionView(context: Context) : View(context) {
 
     var conditions: SceneConditions? = null
@@ -89,7 +70,6 @@ class FloatingConditionView(context: Context) : View(context) {
     /** Where the visual is drawn, in this view (tests). */
     val visualBounds = RectF()
 
-    private var palette: ScenePalette = Skins.current.scene
     private val rnd = Random(System.nanoTime())
     private var time = 0.0
     private var lastNs = 0L
@@ -111,7 +91,6 @@ class FloatingConditionView(context: Context) : View(context) {
         override fun onReceive(c: Context, intent: Intent) = updateRunning()
     }
     private var receiverOn = false
-    private val skinListener: () -> Unit = { palette = Skins.current.scene; invalidate() }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -135,8 +114,6 @@ class FloatingConditionView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        Skins.addListener(skinListener)
-        palette = Skins.current.scene
         if (!receiverOn) {
             ContextCompat.registerReceiver(context, powerReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
                 ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -146,7 +123,6 @@ class FloatingConditionView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
-        Skins.removeListener(skinListener)
         if (receiverOn) {
             runCatching { context.unregisterReceiver(powerReceiver) }
             receiverOn = false
@@ -269,38 +245,30 @@ class FloatingConditionView(context: Context) : View(context) {
     // Lightning: now and then a bolt from the cloud.
     private var nextStrike = 1.5
     private var boltLife = 0.0
-    private val bolt = Path()
+    private var boltX = 0f
 
     private fun stepLightning(dt: Double) {
-        boltLife = (boltLife - dt / 0.3).coerceAtLeast(0.0)
+        boltLife = (boltLife - dt / 0.7).coerceAtLeast(0.0)
         nextStrike -= dt
         if (nextStrike > 0) return
         nextStrike = 4.0 + rnd.nextDouble() * 5
         boltLife = 1.0
         val (cx, _, cw) = cloudBox(Kind.STORM)
-        var x = ox + side * (cx + (rnd.nextFloat() - 0.5f) * cw * 0.4f)
-        var y = rainTop()
-        bolt.reset()
-        bolt.moveTo(x, y)
-        val bottom = oy + side * 0.94f
-        while (y < bottom) {
-            y += side * (0.06f + rnd.nextFloat() * 0.06f)
-            x += side * (rnd.nextFloat() - 0.5f) * 0.12f
-            bolt.lineTo(x, y.coerceAtMost(bottom))
-        }
+        boltX = ox + side * (cx + (rnd.nextFloat() - 0.5f) * cw * 0.4f)
     }
 
-    // ------------------------------------------------------------------ drawing
+    // ------------------------------------------------------------------ drawing (clay)
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val rainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
-    }
     private val rect = RectF()
     private val moonPath = Path()
     private val oval = RectF()
+
+    /** A gentle float, as clay icons drift: a few pixels up and down, slowly. */
+    private fun bob(phase: Double = 0.0) = (sin(time * 0.9 + phase) * side * 0.012).toFloat()
 
     override fun onDraw(canvas: Canvas) {
         val c = conditions ?: return
@@ -310,48 +278,54 @@ class FloatingConditionView(context: Context) : View(context) {
         if (!animating && frames == 0L) step(0.0)
         visualBounds.setEmpty()
         when (k) {
-            Kind.SUN -> drawSun(canvas, c, ox + s * 0.5f, oy + s * 0.5f, s * 0.24f)
-            Kind.MOON -> drawMoon(canvas, c, ox + s * 0.5f, oy + s * 0.5f, s * 0.30f)
-            Kind.PARTLY_SUN -> { drawSun(canvas, c, ox + s * 0.36f, oy + s * 0.36f, s * 0.19f); drawCloud(canvas, c, k) }
-            Kind.PARTLY_MOON -> { drawMoon(canvas, c, ox + s * 0.36f, oy + s * 0.34f, s * 0.22f); drawCloud(canvas, c, k) }
-            Kind.CLOUD -> drawCloud(canvas, c, k)
-            Kind.RAIN -> { drawRain(canvas, c); drawCloud(canvas, c, k) }
-            Kind.STORM -> { drawRain(canvas, c); drawBolt(canvas); drawCloud(canvas, c, k) }
-            Kind.SNOW -> { drawSnow(canvas); drawCloud(canvas, c, k) }
-            Kind.FOG -> { drawCloud(canvas, c, k); drawFog(canvas, c) }
+            Kind.SUN -> drawSun(canvas, c, ox + s * 0.5f, oy + s * 0.5f + bob(), s * 0.30f)
+            Kind.MOON -> drawMoon(canvas, c, ox + s * 0.5f, oy + s * 0.5f + bob(), s * 0.31f)
+            Kind.PARTLY_SUN -> { drawSun(canvas, c, ox + s * 0.36f, oy + s * 0.34f + bob(1.3), s * 0.21f); drawCloud(canvas, k) }
+            Kind.PARTLY_MOON -> { drawMoon(canvas, c, ox + s * 0.36f, oy + s * 0.32f + bob(1.3), s * 0.22f); drawCloud(canvas, k) }
+            Kind.CLOUD -> drawCloud(canvas, k)
+            Kind.RAIN -> { drawRain(canvas, c); drawCloud(canvas, k) }
+            Kind.STORM -> { drawRain(canvas, c); drawBolt(canvas); drawCloud(canvas, k) }
+            Kind.SNOW -> { drawSnow(canvas); drawCloud(canvas, k) }
+            Kind.FOG -> { drawCloud(canvas, k); drawFog(canvas) }
         }
     }
 
-    private fun darkness(c: SceneConditions) = c.darkness
+    /** A soft clay shadow under a shape: the shape, blurred, a little lower. */
+    private fun dropShadow(canvas: Canvas, path: Path, r: Float, alpha: Int = 90) {
+        shadowPaint.alpha = alpha
+        shadowPaint.maskFilter = BlurMaskFilter((r * 0.10f).coerceAtLeast(1f), BlurMaskFilter.Blur.NORMAL)
+        canvas.save()
+        canvas.translate(0f, r * 0.09f)
+        canvas.drawPath(path, shadowPaint)
+        canvas.restore()
+        shadowPaint.maskFilter = null
+    }
 
-    /** The sun as the scene draws it: a warm glow, then the disc. */
+    /** Matte clay: lit softly from the upper left, rounding off into shade underneath. */
+    private fun clayShader(x: Float, y: Float, r: Float, light: Int, base: Int, dark: Int): Shader =
+        RadialGradient(x - r * 0.38f, y - r * 0.42f, r * 1.55f, intArrayOf(light, base, dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+
+    private val discPath = Path()
+
+    /** The sun: a flat, bold clay disc — yellow, or red low at sunrise and sunset. */
     private fun drawSun(canvas: Canvas, c: SceneConditions, x: Float, y: Float, r: Float) {
-        val low = ((8 - c.sunAltDeg) / 10).coerceIn(0.0, 1.0)
-        bmpPaint.colorFilter = PorterDuffColorFilter(mix(palette.sunGlow.first, palette.sunGlow.second, low), PorterDuff.Mode.SRC_IN)
-        bmpPaint.alpha = 255
-        val g = r * 2.05f
-        rect.set(x - g, y - g, x + g, y + g)
-        canvas.drawBitmap(glow, null, rect, bmpPaint)
+        val low = c.sunAltDeg < 6
+        val (light, base, dark) = if (low) SUN_RED else SUN_YELLOW
+        discPath.reset()
+        discPath.addCircle(x, y, r, Path.Direction.CW)
+        dropShadow(canvas, discPath, r * 2)
         paint.style = Paint.Style.FILL
+        paint.shader = clayShader(x, y, r, light, base, dark)
+        canvas.drawPath(discPath, paint)
         paint.shader = null
-        paint.color = mix(palette.sunCore.first, palette.sunCore.second, low)
-        canvas.drawCircle(x, y, r, paint)
         visualBounds.union(x - r, y - r, x + r, y + r)
     }
 
-    /** The moon as the scene draws it: its glow, the dark side faintly, the lit part in its real phase, craters. */
+    /** The moon: the same clay in pale white, its lit part by the real phase (never thinner than a fat crescent). */
     private fun drawMoon(canvas: Canvas, c: SceneConditions, x: Float, y: Float, r: Float) {
-        bmpPaint.colorFilter = PorterDuffColorFilter(palette.moonGlow, PorterDuff.Mode.SRC_IN)
-        bmpPaint.alpha = 150
-        val g = r * 1.6f
-        rect.set(x - g, y - g, x + g, y + g)
-        canvas.drawBitmap(glow, null, rect, bmpPaint)
-        paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = withAlpha(palette.moonDark, 0.55)
-        canvas.drawCircle(x, y, r, paint)
         val waxing = c.moonAge < 0.5
-        val k = cos(2 * PI * c.moonAge).toFloat()
+        // 1 new, 0 quarter, -1 full; held to a plump crescent at the thin end so it always reads.
+        val k = cos(2 * PI * c.moonAge).toFloat().coerceAtMost(0.55f)
         moonPath.reset()
         rect.set(x - r, y - r, x + r, y + r)
         moonPath.arcTo(rect, -90f, 180f)
@@ -360,123 +334,154 @@ class FloatingConditionView(context: Context) : View(context) {
         if (k > 0) moonPath.arcTo(oval, 90f, -180f) else moonPath.arcTo(oval, 90f, 180f)
         moonPath.close()
         canvas.save()
-        if (!waxing) canvas.scale(-1f, 1f, x, y)
-        paint.color = palette.moon
+        if (!waxing) canvas.scale(-1f, 1f, x, y) // waning: lit on the left
+        dropShadow(canvas, moonPath, r * 2)
+        paint.style = Paint.Style.FILL
+        val (light, base, dark) = MOON
+        paint.shader = clayShader(x, y, r, light, base, dark)
         canvas.drawPath(moonPath, paint)
-        canvas.clipPath(moonPath)
-        paint.color = withAlpha(mix(palette.moon, palette.moonDark, 0.28), 0.75)
-        for ((dx, dy, cr) in CRATERS) canvas.drawCircle(x + dx * r, y + dy * r, cr * r, paint)
+        paint.shader = null
         canvas.restore()
         visualBounds.union(x - r, y - r, x + r, y + r)
     }
 
-    /** The cloud's colour as the scene picks it: white, graying under rain and storm, darker at night. */
-    private fun cloudColor(c: SceneConditions, k: Kind): Int {
-        val wet = when (k) { Kind.STORM -> 0.75; Kind.RAIN -> 0.35 + 0.4 * c.rain.coerceIn(0.0, 1.0); Kind.SNOW -> 0.15; else -> 0.0 }
-        var col = mix(palette.cloudClear, palette.cloudRain, wet.coerceIn(0.0, 0.85))
-        // Toward the scene's night cloud, a little less far: with no night sky behind it, the wallpaper is its sky.
-        col = mix(col, palette.cloudNight, darkness(c) * 0.6)
-        val dusk = (1 - abs(c.sunAltDeg - 1) / 9).coerceIn(0.0, 1.0)
-        return mix(col, palette.cloudDusk, dusk * 0.28)
+    // The cloud: smooth merged spheres on a flat, rounded base, in matte black. Built once per size, at the origin.
+    private val cloudPath = Path()
+    private val spherePath = Path()
+    private var cloudFor = -1f
+    private var cloudShade: Shader? = null
+    private var sphereShades: List<Shader> = emptyList()
+
+    private fun buildCloud(hw: Float) {
+        if (cloudFor == hw) return
+        cloudFor = hw
+        cloudPath.reset()
+        rect.set(-0.92f * hw, -0.05f * hw, 0.92f * hw, 0.40f * hw)
+        cloudPath.addRoundRect(rect, 0.225f * hw, 0.225f * hw, Path.Direction.CW)
+        for (i in SPHERES.indices step 3) {
+            spherePath.reset()
+            spherePath.addCircle(SPHERES[i] * hw, SPHERES[i + 1] * hw, SPHERES[i + 2] * hw, Path.Direction.CW)
+            cloudPath.op(spherePath, Path.Op.UNION)
+        }
+        val (light, base, dark) = CLOUD_BLACK
+        // The whole cloud: lighter on top, deep underneath.
+        cloudShade = LinearGradient(0f, -0.74f * hw, 0f, 0.40f * hw, intArrayOf(base, base, dark), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        // Each sphere its own soft highlight, so the merged forms read as round.
+        sphereShades = SPHERES.indices.step(3).map { i ->
+            val x = SPHERES[i] * hw
+            val y = SPHERES[i + 1] * hw
+            val r = SPHERES[i + 2] * hw
+            RadialGradient(x - r * 0.35f, y - r * 0.42f, r * 1.05f, intArrayOf(light, light and 0x00FFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        }
     }
 
-    /** One big soft cloud, built from the scene's puffs: the shaded underside a little lower, then the cloud. */
-    private fun drawCloud(canvas: Canvas, c: SceneConditions, k: Kind) {
+    private fun drawCloud(canvas: Canvas, k: Kind) {
         val (fx, fy, fw) = cloudBox(k)
         val s = side
-        val width = s * fw
-        // It drifts a little with the wind and back, as the scene's clouds drift.
+        val hw = s * fw / 2
+        buildCloud(hw)
+        // It drifts a little with the wind and back, as the scene's clouds drift, and floats.
         val sway = (sin(time * 0.22) * 0.025 + sin(time * 0.53 + 1.1) * 0.01).toFloat() * s * (if (wind < -3) -1f else 1f)
         val cx = ox + s * fx + sway
-        val cy = oy + s * fy
-        val base = cloudColor(c, k)
-        val shade = mix(base, Color.BLACK, 0.22)
-        for (pass in 0..1) {
-            bmpPaint.colorFilter = PorterDuffColorFilter(if (pass == 0) shade else base, PorterDuff.Mode.SRC_IN)
-            bmpPaint.alpha = if (pass == 0) 204 else 255
-            val dy = if (pass == 0) width * 0.035f else 0f
-            var i = 0
-            while (i < PUFFS.size) {
-                val r = PUFFS[i + 2] * width * 0.5f
-                val px = cx + PUFFS[i] * width * 0.5f
-                val py = cy + PUFFS[i + 1] * width * 0.5f + dy
-                rect.set(px - r, py - r, px + r, py + r)
-                canvas.drawBitmap(puff, null, rect, bmpPaint)
-                i += 3
-            }
+        val cy = oy + s * fy + bob(2.1)
+        canvas.save()
+        canvas.translate(cx, cy)
+        dropShadow(canvas, cloudPath, hw * 1.4f, 110)
+        paint.style = Paint.Style.FILL
+        paint.shader = cloudShade
+        canvas.drawPath(cloudPath, paint)
+        canvas.clipPath(cloudPath)
+        for (sh in sphereShades) {
+            paint.shader = sh
+            canvas.drawPath(cloudPath, paint)
         }
-        visualBounds.union(cx - width / 2, cy - width * 0.36f, cx + width / 2, cy + width * 0.2f)
+        paint.shader = null
+        canvas.restore()
+        visualBounds.union(cx - 0.92f * hw, cy - 0.74f * hw, cx + 0.92f * hw, cy + 0.40f * hw)
     }
 
+    /** Rain: short, thick, rounded clay streaks in blue, a lighter edge on each. */
     private fun drawRain(canvas: Canvas, c: SceneConditions) {
         if (drops == 0) return
         val (vx, vy) = rainVelocity(c)
-        val len = 0.05f
+        val len = 0.045f
         for (i in 0 until drops) {
             val j = i * 4
             lines[j] = rx[i]; lines[j + 1] = ry[i]
             lines[j + 2] = rx[i] - vx * rs[i] * len; lines[j + 3] = ry[i] - vy * rs[i] * len
         }
-        rainPaint.strokeWidth = 1.8f * resources.displayMetrics.density
-        rainPaint.color = withAlpha(palette.rain, 0.85 - darkness(c) * 0.12)
+        val d = resources.displayMetrics.density
         canvas.save()
         canvas.clipRect(ox, rainTop(), ox + side, oy + side)
-        canvas.drawLines(lines, 0, drops * 4, rainPaint)
+        streakPaint.strokeWidth = 4.2f * d
+        streakPaint.color = RAIN_DARK
+        canvas.drawLines(lines, 0, drops * 4, streakPaint)
+        canvas.translate(-0.8f * d, -0.8f * d)
+        streakPaint.strokeWidth = 2.4f * d
+        streakPaint.color = RAIN_LIGHT
+        canvas.drawLines(lines, 0, drops * 4, streakPaint)
         canvas.restore()
         visualBounds.union(ox + side * 0.1f, rainTop(), ox + side * 0.9f, oy + side)
     }
 
+    /** One small white clay ball, drawn for every flake. */
+    private val flakeBall: Bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also { b ->
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val (light, base, dark) = SNOW
+        p.shader = RadialGradient(24f - 8f, 24f - 9f, 34f, intArrayOf(light, base, dark), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        Canvas(b).drawCircle(24f, 24f, 22f, p)
+    }
+
     private fun drawSnow(canvas: Canvas) {
         if (flakes == 0) return
-        paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = withAlpha(palette.snow, 0.92)
-        val r = 2.6f * resources.displayMetrics.density
-        for (i in 0 until flakes) canvas.drawCircle(sx[i], sy[i], r * (0.8f + (i % 3) * 0.15f), paint)
+        val r = 4.2f * resources.displayMetrics.density
+        for (i in 0 until flakes) {
+            val rr = r * (0.8f + (i % 3) * 0.15f)
+            rect.set(sx[i] - rr, sy[i] - rr, sx[i] + rr, sy[i] + rr)
+            canvas.drawBitmap(flakeBall, null, rect, bmpPaint)
+        }
         visualBounds.union(ox + side * 0.1f, rainTop(), ox + side * 0.9f, oy + side)
     }
 
+    /** Lightning: a chunky clay bolt in yellow, flashing in now and then. */
     private fun drawBolt(canvas: Canvas) {
         if (boltLife <= 0) return
-        strokePaint.color = Color.argb((255 * boltLife).toInt(), 255, 250, 225)
-        strokePaint.strokeWidth = 2.6f * resources.displayMetrics.density
-        canvas.drawPath(bolt, strokePaint)
+        val s = side
+        val x0 = boltX
+        val y0 = rainTop()
+        discPath.reset()
+        for ((i, p) in BOLT.withIndex()) {
+            val px = x0 + p.first * s
+            val py = y0 + p.second * s
+            if (i == 0) discPath.moveTo(px, py) else discPath.lineTo(px, py)
+        }
+        discPath.close()
+        paint.style = Paint.Style.FILL
+        val (light, base, dark) = SUN_YELLOW
+        paint.shader = clayShader(x0, y0 + s * 0.2f, s * 0.2f, light, base, dark)
+        paint.alpha = (255 * boltLife.coerceIn(0.0, 1.0)).toInt()
+        canvas.drawPath(discPath, paint)
+        paint.alpha = 255
+        paint.shader = null
     }
 
-    /** Fog: soft bands under the cloud, drifting slowly, fading at their ends (no sky behind them). */
-    private fun drawFog(canvas: Canvas, c: SceneConditions) {
-        val col = mix(palette.fog.first, palette.fog.second, darkness(c))
+    /** Fog: rounded clay bars in pale gray, drifting slowly under the cloud. */
+    private fun drawFog(canvas: Canvas) {
         val s = side
         paint.style = Paint.Style.FILL
+        val (light, base, dark) = FOG
         for (b in 0 until 3) {
             val y = oy + s * (0.66f + b * 0.11f) + (sin(time * 0.15 + b * 2.1) * s * 0.01).toFloat()
-            val half = s * 0.035f
+            val half = s * 0.032f
             val shift = (sin(time * 0.2 + b) * s * 0.04).toFloat()
-            val x0 = ox + s * (0.1f + (b % 2) * 0.08f) + shift
-            val x1 = ox + s * (0.9f - ((b + 1) % 2) * 0.08f) + shift
-            paint.shader = LinearGradient(x0, 0f, x1, 0f, intArrayOf(col and 0x00FFFFFF, withAlpha(col, 0.85), withAlpha(col, 0.85), col and 0x00FFFFFF),
-                floatArrayOf(0f, 0.2f, 0.8f, 1f), Shader.TileMode.CLAMP)
+            val x0 = ox + s * (0.14f + (b % 2) * 0.08f) + shift
+            val x1 = ox + s * (0.86f - ((b + 1) % 2) * 0.08f) + shift
+            paint.shader = LinearGradient(0f, y - half, 0f, y + half, intArrayOf(light, base, dark), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
             rect.set(x0, y - half, x1, y + half)
             canvas.drawRoundRect(rect, half, half, paint)
         }
         paint.shader = null
-        visualBounds.union(ox + s * 0.1f, oy + s * 0.6f, ox + s * 0.9f, oy + s * 0.85f)
-    }
-
-    /** The scene's soft round puff (white, falling off to the edge). */
-    private val puff: Bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { b ->
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = RadialGradient(48f, 48f, 48f, intArrayOf(Color.WHITE, Color.argb(235, 255, 255, 255), Color.argb(120, 255, 255, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.5f, 0.78f, 1f), Shader.TileMode.CLAMP)
-        Canvas(b).drawCircle(48f, 48f, 48f, p)
-    }
-
-    /** The scene's glow (tinted when drawn). */
-    private val glow: Bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).also { b ->
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = RadialGradient(64f, 64f, 64f, intArrayOf(Color.argb(200, 255, 255, 255), Color.argb(60, 255, 255, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
-        Canvas(b).drawCircle(64f, 64f, 64f, p)
+        visualBounds.union(ox + s * 0.14f, oy + s * 0.6f, ox + s * 0.86f, oy + s * 0.85f)
     }
 
     companion object {
@@ -484,22 +489,25 @@ class FloatingConditionView(context: Context) : View(context) {
         private const val DROP_CAP = 64
         private const val FLAKE_CAP = 40
 
-        /** The scene's craters: (x, y, radius) as fractions of the moon's radius. */
-        private val CRATERS = listOf(Triple(0.3f, -0.25f, 0.2f), Triple(-0.35f, 0.3f, 0.16f), Triple(0.15f, 0.45f, 0.11f), Triple(-0.1f, -0.5f, 0.1f))
+        // Clay colours: (lit, body, shade).
+        private val SUN_YELLOW = Triple(0xFFFFE58A.toInt(), 0xFFFFC531.toInt(), 0xFFE08A10.toInt())
+        private val SUN_RED = Triple(0xFFFF9A84.toInt(), 0xFFF0533F.toInt(), 0xFFB02A24.toInt())
+        private val MOON = Triple(0xFFFFFFFF.toInt(), 0xFFEDEDF2.toInt(), 0xFFB4B7C4.toInt())
+        /** The matte black cloud: its highlight (soft, see-through), body, and deep underside. */
+        private val CLOUD_BLACK = Triple(0x5A8A8C96, 0xFF2A2B30.toInt(), 0xFF0E0E11.toInt())
+        private val SNOW = Triple(0xFFFFFFFF.toInt(), 0xFFF1F3F8.toInt(), 0xFFB9BFCC.toInt())
+        private val FOG = Triple(0xFFF2F3F6.toInt(), 0xFFD6D8DE.toInt(), 0xFFA9ADB8.toInt())
+        private const val RAIN_DARK = 0xFF3C7FD6.toInt()
+        private const val RAIN_LIGHT = 0xFF8EC2FF.toInt()
 
-        /**
-         * The big cloud's puffs: (dx, dy, r) as fractions of its half-width. A cumulus: a tall
-         * puff in the middle, smaller ones each side, a flat base.
-         */
-        private val PUFFS = floatArrayOf(
-            -0.72f, 0.12f, 0.34f,
-            -0.42f, -0.06f, 0.46f,
-            -0.08f, -0.24f, 0.56f,
-            0.30f, -0.12f, 0.50f,
-            0.66f, 0.08f, 0.38f,
-            -0.40f, 0.20f, 0.36f,
-            0.06f, 0.16f, 0.42f,
-            0.44f, 0.20f, 0.34f,
+        /** The cloud's spheres: (dx, dy, r) as fractions of its half-width, over a rounded base. */
+        private val SPHERES = floatArrayOf(
+            -0.48f, 0.00f, 0.40f,
+            0.00f, -0.22f, 0.52f,
+            0.46f, -0.02f, 0.42f,
         )
+
+        /** The bolt: a chunky zigzag, (x, y) as fractions of the square, from under the cloud. */
+        private val BOLT = listOf(0.03f to 0f, -0.07f to 0.17f, -0.005f to 0.17f, -0.06f to 0.34f, 0.08f to 0.12f, 0.015f to 0.12f, 0.07f to 0f)
     }
 }
