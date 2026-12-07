@@ -33,6 +33,7 @@ import io.github.iamth3doctor.searchlight.weatherapp.PrecipGraphView
 import io.github.iamth3doctor.searchlight.weatherapp.WeatherActivity
 import io.github.iamth3doctor.searchlight.weatherapp.WeatherSceneView
 import io.github.iamth3doctor.searchlight.widgets.BuiltInWidget
+import io.github.iamth3doctor.searchlight.widgets.FloatingCondition
 import io.github.iamth3doctor.searchlight.widgets.GridSpec
 import io.github.iamth3doctor.searchlight.widgets.WeatherWidgetView
 import io.github.iamth3doctor.searchlight.widgets.WidgetController
@@ -1386,7 +1387,26 @@ class WeatherSceneDeviceTest {
         return line
     }
 
-    private fun frames(h: ActivityScenario<MainActivity>, v: WeatherWidgetView) = on(h) { v.scene.renderer.frames }
+    private fun frames(h: ActivityScenario<MainActivity>, v: WeatherWidgetView) = on(h) { v.floating.frames }
+
+    /** The 2x2: no window, no frame, no text — just the condition, big and centered, on the wallpaper. */
+    private fun assertJustTheVisual(h: ActivityScenario<MainActivity>, v: WeatherWidgetView, kind: FloatingCondition.Kind) {
+        waitFor("the 2x2 shows $kind") { on(h) { v.floating.kind == kind && !v.floating.visualBounds.isEmpty } }
+        on(h) {
+            assertTrue("floating", v.floatingShown && v.floating.isShown)
+            assertNull("no background", v.background)
+            assertNull("no frame", v.foreground)
+            assertFalse("no window onto the sky", v.scene.isShown)
+            assertNull(v.floating.background)
+        }
+        assertEquals("no text", emptyList<String>(), texts(v).map { it.text.toString() })
+        assertFalse("no glyphs", on(h) { v.offlineShown || v.alertShown })
+        val b = on(h) { android.graphics.RectF(v.floating.visualBounds).apply { offset(v.floating.left.toFloat(), v.floating.top.toFloat()) } }
+        val (w, ht) = on(h) { v.width to v.height }
+        assertTrue("inside the widget: $b in ${w}x$ht", b.left >= -1 && b.top >= -1 && b.right <= w + 1 && b.bottom <= ht + 1)
+        assertTrue("big: $b in ${w}x$ht", maxOf(b.width(), b.height()) >= 0.55f * minOf(w, ht))
+        assertTrue("centered: $b in ${w}x$ht", abs(b.centerX() - w / 2f) <= 0.2f * w)
+    }
 
     @Test fun widgetIsALiveWindowThatRestsOffScreen() = home { h ->
         show(reading(63, 100, 3.0))
@@ -1395,31 +1415,28 @@ class WeatherSceneDeviceTest {
         assertTrue("adding it refreshes", repo.refreshRequests > before)
         assertEquals(2 to 2, layout(h).single().let { it.colSpan to it.rowSpan })
 
-        // The scene moves while home shows.
-        waitFor("animating") { on(h) { v.scene.animating } }
+        // 2x2: just the rain cloud, floating on the wallpaper, its rain falling while home shows.
+        assertJustTheVisual(h, v, FloatingCondition.Kind.RAIN)
+        waitFor("animating") { on(h) { v.floating.animating } }
         val f0 = frames(h, v)
         Thread.sleep(1000)
         assertTrue("frames advance on home", frames(h, v) > f0 + 10)
-        waitFor("rain in the window") { on(h) { v.scene.renderer.dropCount > 10 } }
-
-        // 2x2: just the place, small at the top, and the temperature: no forecast, no other numbers.
-        val shown = texts(v).map { it.text.toString() }
-        assertEquals(listOf("Tacoma", "52°F"), shown)
-        assertTrue("the place over the number", rect(v.placeView).bottom <= rect(v.tempView).top)
+        waitFor("rain falling") { on(h) { v.floating.dropCount > 10 } }
         // Same reading as the Weather tile.
         val tile = tileLine(h)
         assertTrue("tile: $tile", tile.contains("52°F"))
-        assertEquals(on(h) { repo.state.data!!.weatherCode }, on(h) { v.scene.conditions!!.code })
+        assertEquals(on(h) { repo.state.data!!.weatherCode }, on(h) { v.floating.conditions!!.code })
+        assertTrue("a screen reader still hears it", on(h) { v.contentDescription.toString() }.let { it.contains("52°F") && it.contains("Tacoma") })
         shot("88-widget-rain")
 
         // Home hidden: it stops.
         h.moveToState(Lifecycle.State.CREATED)
-        waitFor("paused off-screen") { on(h) { !v.scene.animating } }
+        waitFor("paused off-screen") { on(h) { !v.floating.animating } }
         val f1 = frames(h, v)
         Thread.sleep(1000)
         assertEquals("no frames in the background", f1, frames(h, v))
         h.moveToState(Lifecycle.State.RESUMED)
-        waitFor("animating again") { on(h) { v.scene.animating } }
+        waitFor("animating again") { on(h) { v.floating.animating } }
 
         // Battery saver: it holds still (the real setting where the emulator allows it).
         shell("dumpsys battery unplug")
@@ -1427,16 +1444,16 @@ class WeatherSceneDeviceTest {
         WeatherSceneView.powerSaveOverride = null
         val real = onMain { app.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode }
         if (!real) WeatherSceneView.powerSaveOverride = true
-        on(h) { v.scene.updateRunning() }
-        waitFor("battery saver stops it") { on(h) { !v.scene.animating } }
+        on(h) { v.floating.updateRunning() }
+        waitFor("battery saver stops it") { on(h) { !v.floating.animating } }
         val f2 = frames(h, v)
         Thread.sleep(1000)
         assertEquals("still in battery saver", f2, frames(h, v))
         shell("settings put global low_power 0")
         shell("dumpsys battery reset")
         WeatherSceneView.powerSaveOverride = false
-        on(h) { v.scene.updateRunning() }
-        waitFor("moving again") { on(h) { v.scene.animating } }
+        on(h) { v.floating.updateRunning() }
+        waitFor("moving again") { on(h) { v.floating.animating } }
     }
 
     @Test fun widgetSizesAndTaps() = home { h ->
@@ -1462,9 +1479,15 @@ class WeatherSceneDeviceTest {
             Thread.sleep(500)
             assertEquals(mode, on(h) { v.size })
             assertNull("$size: temperature and high/low whole and inside", on(h) { v.fitProblem() })
-            assertEquals(if (mode == WeatherWidgetView.Size.STANDARD) listOf("Tacoma", "52°F") else listOf("52°F", "H 52° · L 39°"),
-                texts(v).map { it.text.toString() })
-            assertTrue("$size animating", on(h) { v.scene.animating })
+            if (mode == WeatherWidgetView.Size.STANDARD) {
+                // Clear: the sun by day, the moon by night (whenever this runs).
+                val clear = if (on(h) { v.floating.conditions!!.day }) FloatingCondition.Kind.SUN else FloatingCondition.Kind.MOON
+                assertJustTheVisual(h, v, clear)
+                assertTrue("$size animating", on(h) { v.floating.animating })
+            } else {
+                assertEquals(listOf("52°F", "H 52° · L 39°"), texts(v).map { it.text.toString() })
+                assertTrue("$size animating", on(h) { v.scene.animating })
+            }
             shot(name)
         }
 
@@ -1523,14 +1546,20 @@ class WeatherSceneDeviceTest {
             assertEquals(WeatherRepository.Problem.NETWORK, onMain { repo.state.problem })
             // Airplane mode can rebuild the home screen (its radios change): the widget as it is now.
             fun widget() = on(h) { it.widgetController.weatherViews().single() }
-            waitFor("offline glyph") { widget().let { w -> on(h) { w.offlineShown } } }
+            waitFor("the widget back") { widget().let { w -> on(h) { w.isAttachedToWindow && w.width > 0 } } }
             v = widget()
-            assertEquals("the last good data", listOf("Tacoma", "52°F"), texts(v).map { it.text.toString() })
-            assertTrue("the last good scene, still moving", on(h) { v.scene.conditions!!.cloudCover > 0.9 && v.scene.animating })
+            // The 2x2 is just the visual: the last good one, still moving; no glyph, no text on it.
+            assertJustTheVisual(h, v, FloatingCondition.Kind.CLOUD)
+            assertTrue("the last good scene, still moving", on(h) { v.floating.conditions!!.cloudCover > 0.9 && v.floating.animating })
+            shot("89-widget-offline")
+            // Bigger, it's the window again, with the small glyph and the last known alert.
+            val spec = layout(h).single()
+            on(h) { it.widgetController.onCommit(spec.copy(colSpan = 4, rowSpan = 2)); it.widgetController.render() }
+            waitFor("4x2 with the offline glyph") { on(h) { v.size == WeatherWidgetView.Size.WIDE && v.offlineShown } }
+            assertEquals("the last good data", listOf("52°F", "H 52° · L 39°"), texts(v).map { it.text.toString() })
             assertTrue("the last known alert", on(h) { v.alertShown })
             val glyph = on(h) { v.offlineGlyph }
             assertTrue("small", on(h) { glyph.width <= (24 * app.resources.displayMetrics.density) })
-            shot("89-widget-offline")
         }
         screen { s ->
             assertTrue(on(s) { it.offlineGlyph.isShown })
@@ -2571,8 +2600,15 @@ class WeatherSceneDeviceTest {
         val v = addWeather(h)
         assertFalse(on(h) { v.alertShown })
         show(storm(reading(1, 25, 0.0)))
-        waitFor("alert glyph") { on(h) { v.alertShown } }
-        assertEquals("still just the place and the temperature", listOf("Tacoma", "52°F"), texts(v).map { it.text.toString() })
+        // The 2x2 is just the visual, alert or not: the alert is in the weather screen it opens.
+        Thread.sleep(1000)
+        assertFalse("no glyph on the 2x2", on(h) { v.alertShown })
+        assertTrue(on(h) { v.floatingShown })
+        // Bigger, the window shows the glyph.
+        val spec = layout(h).single()
+        on(h) { it.widgetController.onCommit(spec.copy(colSpan = 4, rowSpan = 2)); it.widgetController.render() }
+        waitFor("alert glyph") { on(h) { v.size == WeatherWidgetView.Size.WIDE && v.alertShown } }
+        assertEquals("still just the temperature and high/low", listOf("52°F", "H 52° · L 39°"), texts(v).map { it.text.toString() })
         shot("98-widget-alert")
         val monitor = instrumentation.addMonitor(WeatherActivity::class.java.name, null, false)
         try {

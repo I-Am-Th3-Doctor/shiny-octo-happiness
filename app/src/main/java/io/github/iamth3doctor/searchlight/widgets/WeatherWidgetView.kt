@@ -38,8 +38,8 @@ import io.github.iamth3doctor.searchlight.weatherapp.WeatherSceneView
  * ([WeatherSceneView]). Offline it keeps the last good scene, with a small glyph in the corner.
  *
  * 2x1 stacks the temperature over high/low on the left of a slim window; 4x2 puts them in the
- * corner of a bigger one. 2x2 is just the place, small at the top, and the temperature, large: the
- * scene is the condition, and nothing else is on it. Tap: the weather screen ([onOpen]). Long press: the grid's edit mode.
+ * corner of a bigger one. 2x2 is just the condition, one big visual floating on the wallpaper
+ * ([FloatingConditionView]): no window, no sky, no text. Tap: the weather screen ([onOpen]). Long press: the grid's edit mode.
  */
 @SuppressLint("ViewConstructor")
 class WeatherWidgetView(context: Context, private val repo: WeatherRepository) : FrameLayout(context) {
@@ -59,6 +59,7 @@ class WeatherWidgetView(context: Context, private val repo: WeatherRepository) :
             if (field == value) return
             field = value
             layoutText()
+            applyMode()
             render()
         }
 
@@ -66,6 +67,10 @@ class WeatherWidgetView(context: Context, private val repo: WeatherRepository) :
     private fun pxF(token: Int) = context.pxF(token)
 
     val scene = WeatherSceneView(context, mini = true)
+    /** 2x2: the condition alone, on the wallpaper. */
+    val floating = FloatingConditionView(context)
+    /** Whether this is the 2x2's floating visual (no window, no text). */
+    val floatingShown: Boolean get() = size == Size.STANDARD
     val tempView: TextView = WholeText(context)
     val hiLoView: TextView = WholeText(context)
     /** The place, small at the top (2x2 only). */
@@ -74,6 +79,8 @@ class WeatherWidgetView(context: Context, private val repo: WeatherRepository) :
     /** A small gold glyph while a severe-weather alert is in effect. */
     val alertGlyph = ImageView(context)
     private val textBox = LinearLayout(context)
+    /** The hairline round the window (not on the 2x2's floating visual). */
+    private val windowFrame: GradientDrawable
 
     val offlineShown: Boolean get() = offlineGlyph.visibility == VISIBLE
     val alertShown: Boolean get() = alertGlyph.visibility == VISIBLE
@@ -96,11 +103,16 @@ class WeatherWidgetView(context: Context, private val repo: WeatherRepository) :
         }
         clipToOutline = true
         addView(scene, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        floating.tag = "weather_floating"
+        floating.visibility = GONE
+        val inset = px(R.dimen.space_xs)
+        addView(floating, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { setMargins(inset, inset, inset, inset) })
         // A hairline round the window, like the glass.
-        foreground = GradientDrawable().apply {
+        windowFrame = GradientDrawable().apply {
             cornerRadius = r
             setStroke(pxF(R.dimen.stroke_glass).toInt().coerceAtLeast(1), context.color(R.color.glass_border))
         }
+        foreground = windowFrame
 
         for (t in listOf(tempView, hiLoView)) {
             t.setTextColor(context.color(R.color.on_surface))
@@ -160,7 +172,18 @@ class WeatherWidgetView(context: Context, private val repo: WeatherRepository) :
             true
         }
         layoutText()
+        applyMode()
         applySkin()
+    }
+
+    /** 2x2: the floating visual alone; else the window onto the scene, with its text. */
+    private fun applyMode() {
+        val solo = floatingShown
+        clipToOutline = !solo
+        foreground = if (solo) null else windowFrame
+        scene.visibility = if (solo) GONE else VISIBLE
+        floating.visibility = if (solo) VISIBLE else GONE
+        textBox.visibility = if (solo) GONE else VISIBLE
     }
 
     private val skinListener: () -> Unit = { applySkin() }
@@ -246,15 +269,18 @@ class WeatherWidgetView(context: Context, private val repo: WeatherRepository) :
         val state = repo.state
         val data = state.data
         val now = clock()
-        scene.conditions = SceneModel.at(data ?: placeholder(now), now, live = true)
+        val conditions = SceneModel.at(data ?: placeholder(now), now, live = true)
+        val solo = floatingShown
+        if (solo) floating.conditions = conditions else scene.conditions = conditions
         tempView.text = bigTemp(data?.temperatureC)
         hiLoView.text = if (data != null) context.getString(R.string.weather_widget_hi_lo, "${WeatherText.f(data.highC)}°", "${WeatherText.f(data.lowC)}°") else ""
         val standard = size == Size.STANDARD
         hiLoView.visibility = if (data != null && !standard) VISIBLE else GONE
         placeView.text = data?.locationName ?: ""
-        placeView.visibility = if (data != null && standard) VISIBLE else GONE
-        offlineGlyph.visibility = if (data != null && state.problem == WeatherRepository.Problem.NETWORK) VISIBLE else GONE
-        alertGlyph.visibility = if (io.github.iamth3doctor.searchlight.weather.NwsAlerts.active(data?.alerts, now).isNotEmpty()) VISIBLE else GONE
+        // 2x2: nothing over the wallpaper but the visual (the place, glyphs and details are in the weather screen).
+        placeView.visibility = GONE
+        offlineGlyph.visibility = if (!solo && data != null && state.problem == WeatherRepository.Problem.NETWORK) VISIBLE else GONE
+        alertGlyph.visibility = if (!solo && io.github.iamth3doctor.searchlight.weather.NwsAlerts.active(data?.alerts, now).isNotEmpty()) VISIBLE else GONE
         // The place moves over for the alert glyph when there is one.
         (placeView.layoutParams as? LayoutParams)?.let { lp ->
             val want = px(R.dimen.space_s) + if (alertGlyph.visibility == VISIBLE) px(R.dimen.space_m) + px(R.dimen.space_s) else 0
@@ -274,6 +300,7 @@ class WeatherWidgetView(context: Context, private val repo: WeatherRepository) :
 
     /** What doesn't fit, or null (tests). */
     fun fitProblem(): String? {
+        if (floatingShown) return null // no text on the 2x2
         for (t in listOf(tempView, hiLoView)) {
             if (t.visibility != VISIBLE) continue
             val name = "'${t.text}' (${t.width}x${t.height} at ${t.left},${t.top} in box ${textBox.left},${textBox.top} " +
