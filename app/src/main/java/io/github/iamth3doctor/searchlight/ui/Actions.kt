@@ -86,6 +86,10 @@ object Actions {
     fun dial(context: Context, number: String) =
         start(context, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
+    /** Places the call to [number]. Needs CALL_PHONE (the caller checks); only ever on a tap. */
+    fun call(context: Context, number: String) =
+        start(context, Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
     fun message(context: Context, number: String) =
         start(context, Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 

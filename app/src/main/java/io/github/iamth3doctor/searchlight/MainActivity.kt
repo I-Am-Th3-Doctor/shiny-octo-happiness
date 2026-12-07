@@ -224,6 +224,13 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == WidgetController.REQUEST_CALENDAR_PERMISSION) widgets.refreshCalendars()
+        if (requestCode == REQUEST_CALL_PHONE) {
+            val number = pendingCall ?: return
+            pendingCall = null
+            val granted = grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+            // Allowed: the call they tapped for. Not allowed: the dialer with the number, so they still can.
+            opened { if (granted) Actions.call(this, number) else Actions.dial(this, number) }
+        }
         if (requestCode == io.github.iamth3doctor.searchlight.widgets.CalendarEventActions.REQUEST_WRITE) {
             widgets.refreshCalendars() // reading may have been granted with it
             calendarActions.onPermissionResult(grantResults.isNotEmpty() && grantResults.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
@@ -1472,7 +1479,20 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     override fun onAction(result: SearchResult, which: Int, view: View) {
         val number = (result as? SearchResult.Contact)?.entry?.number ?: return
-        opened { if (which == 1) Actions.dial(this, number) else Actions.message(this, number) }
+        if (which == 1) call(number) else opened { Actions.message(this, number) }
+    }
+
+    /** The number waiting on the phone permission (asked on the first tap of a call button). */
+    private var pendingCall: String? = null
+
+    /** The contact's call button: calls straight away; the first time, asks for the phone permission. */
+    private fun call(number: String) {
+        if (checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            opened { Actions.call(this, number) }
+        } else {
+            pendingCall = number
+            requestPermissions(arrayOf(android.Manifest.permission.CALL_PHONE), REQUEST_CALL_PHONE)
+        }
     }
 
     override fun onLongClick(result: SearchResult, view: View) {
@@ -1614,6 +1634,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         private const val FOLDED_APP_COLUMNS = 4
         private const val UNFOLDED_APP_COLUMNS = 7
         private const val KEY_PENDING_WIDGET = "pending_widget_id"
+        private const val REQUEST_CALL_PHONE = 106
         private const val TABLE_ANIM_MS = 220L
         /** A two-finger tap is both fingers down and up within this. */
         private const val TWO_FINGER_TAP_MS = 400L

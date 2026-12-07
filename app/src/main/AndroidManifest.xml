@@ -23,6 +23,10 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- The call button on a contact in search places the call (asked on its first tap). Only a
+         tap on that button ever calls. Phones without a phone radio still install the app. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Message search (read-only, optional). -->
     <uses-permission android:name="android.permission.READ_SMS" />
 
