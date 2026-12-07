@@ -57,6 +57,8 @@ class WidgetPickerActivity : Activity() {
             "${BuiltInWidget.WEATHER_3DAY.defaultCols} × ${BuiltInWidget.WEATHER_3DAY.defaultRows}", BuiltInWidget.WEATHER_3DAY),
         Row(null, getString(R.string.widget_builtin_app), getString(R.string.widget_weather_day),
             "${BuiltInWidget.WEATHER_DAY.defaultCols} × ${BuiltInWidget.WEATHER_DAY.defaultRows}", BuiltInWidget.WEATHER_DAY),
+        Row(null, getString(R.string.widget_builtin_app), getString(R.string.widget_sponge_weather),
+            "${BuiltInWidget.SPONGE_WEATHER.defaultCols} × ${BuiltInWidget.SPONGE_WEATHER.defaultRows}", BuiltInWidget.SPONGE_WEATHER),
         Row(null, getString(R.string.widget_builtin_app), getString(R.string.widget_sticky_note),
             "${BuiltInWidget.STICKY_NOTE.defaultCols} × ${BuiltInWidget.STICKY_NOTE.defaultRows}", BuiltInWidget.STICKY_NOTE),
     )
@@ -217,6 +219,7 @@ class WidgetPickerActivity : Activity() {
                         BuiltInWidget.WEATHER_DAY -> R.drawable.preview_weather_day_widget
                         BuiltInWidget.CALENDAR -> R.drawable.preview_calendar_widget
                         BuiltInWidget.STICKY_NOTE -> R.drawable.preview_sticky_note_widget
+                        BuiltInWidget.SPONGE_WEATHER -> R.drawable.preview_sponge_weather_widget
                     },
                 )
                 return

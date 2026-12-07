@@ -14,12 +14,14 @@ enum class BuiltInWidget(val key: String, val defaultCols: Int, val defaultRows:
     /** Now, large, over the next hours' temperature curve. */
     WEATHER_DAY("weather_day", 4, 2),
     /** Today's events on a frosted glass note: 2 × 2, and it stays that size. */
-    STICKY_NOTE("sticky_note", 2, 2);
+    STICKY_NOTE("sticky_note", 2, 2),
+    /** The temperature now and the condition as a sponge object, on near-black: 2 × 2, and it stays that size. */
+    SPONGE_WEATHER("sponge_weather", 2, 2);
 
-    val isWeather: Boolean get() = this == WEATHER || this == WEATHER_3DAY || this == WEATHER_DAY
+    val isWeather: Boolean get() = this == WEATHER || this == WEATHER_3DAY || this == WEATHER_DAY || this == SPONGE_WEATHER
 
     /** Its size is fixed: no resize handles. */
-    val fixedSize: Boolean get() = this == STICKY_NOTE
+    val fixedSize: Boolean get() = this == STICKY_NOTE || this == SPONGE_WEATHER
 
     companion object {
         fun isBuiltIn(id: Int) = id < 0

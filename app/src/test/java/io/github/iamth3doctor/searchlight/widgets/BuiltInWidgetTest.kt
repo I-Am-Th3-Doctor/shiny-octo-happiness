@@ -34,7 +34,7 @@ class BuiltInWidgetTest {
         assertEquals(BuiltInWidget.WEATHER_DAY, BuiltInWidget.fromKey("weather_day"))
         assertEquals(2 to 2, BuiltInWidget.WEATHER_3DAY.defaultCols to BuiltInWidget.WEATHER_3DAY.defaultRows)
         assertEquals(4 to 2, BuiltInWidget.WEATHER_DAY.defaultCols to BuiltInWidget.WEATHER_DAY.defaultRows)
-        assertEquals(3, BuiltInWidget.entries.count { it.isWeather })
+        assertEquals(4, BuiltInWidget.entries.count { it.isWeather })
         assertFalse(BuiltInWidget.CALENDAR.isWeather)
     }
 
@@ -43,8 +43,15 @@ class BuiltInWidgetTest {
         assertEquals(2 to 2, BuiltInWidget.STICKY_NOTE.defaultCols to BuiltInWidget.STICKY_NOTE.defaultRows)
         assertTrue(BuiltInWidget.STICKY_NOTE.fixedSize)
         assertFalse(BuiltInWidget.STICKY_NOTE.isWeather)
-        // Only the note is fixed; every other widget still resizes.
-        assertEquals(listOf(BuiltInWidget.STICKY_NOTE), BuiltInWidget.entries.filter { it.fixedSize })
+        // Only the note and Sponge Weather are fixed; every other widget still resizes.
+        assertEquals(listOf(BuiltInWidget.STICKY_NOTE, BuiltInWidget.SPONGE_WEATHER), BuiltInWidget.entries.filter { it.fixedSize })
+    }
+
+    @Test fun spongeWeatherIsAFixedTwoByTwoWeatherWidget() {
+        assertEquals(BuiltInWidget.SPONGE_WEATHER, BuiltInWidget.fromKey("sponge_weather"))
+        assertEquals(2 to 2, BuiltInWidget.SPONGE_WEATHER.defaultCols to BuiltInWidget.SPONGE_WEATHER.defaultRows)
+        assertTrue(BuiltInWidget.SPONGE_WEATHER.fixedSize)
+        assertTrue(BuiltInWidget.SPONGE_WEATHER.isWeather)
     }
 
     @Test fun builtInsSurviveStorageAndRefitting() {

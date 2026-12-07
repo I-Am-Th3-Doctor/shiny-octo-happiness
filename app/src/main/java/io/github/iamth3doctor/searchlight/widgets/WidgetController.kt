@@ -163,6 +163,9 @@ class WidgetController(
     /** The Weather widgets on the grid, live. */
     fun weatherViews(): List<WeatherWidgetView> = views.values.filterIsInstance<WeatherWidgetView>()
 
+    /** The Sponge Weather widgets on the grid, live. */
+    fun spongeViews(): List<SpongeWeatherWidgetView> = views.values.filterIsInstance<SpongeWeatherWidgetView>()
+
     /** The Calendar widgets on the grid (either posture), live. */
     fun calendarViews(): List<CalendarWidgetView> = views.values.filterIsInstance<CalendarWidgetView>()
 
@@ -253,6 +256,10 @@ class WidgetController(
         BuiltInWidget.WEATHER_DAY -> forecastView(WeatherForecastWidgetView.Style.DAY)
         BuiltInWidget.CALENDAR -> calendarView()
         BuiltInWidget.STICKY_NOTE -> stickyNoteView(id)
+        BuiltInWidget.SPONGE_WEATHER -> SpongeWeatherWidgetView(activity, activity.searchlight.weather).also { v ->
+            v.onLongPress = { grid.enterEditModeFromLongPress() }
+            v.onOpen = { if (!grid.editMode) io.github.iamth3doctor.searchlight.weatherapp.WeatherActivity.open(activity) }
+        }
     }
 
     private fun forecastView(style: WeatherForecastWidgetView.Style): View =
@@ -417,6 +424,8 @@ class WidgetController(
                 // Fixed at 2 × 2.
                 BuiltInWidget.STICKY_NOTE -> return BuiltInWidget.STICKY_NOTE.defaultCols.coerceAtMost(grid.cols) to
                     BuiltInWidget.STICKY_NOTE.defaultRows.coerceAtMost(grid.rows)
+                BuiltInWidget.SPONGE_WEATHER -> return BuiltInWidget.SPONGE_WEATHER.defaultCols.coerceAtMost(grid.cols) to
+                    BuiltInWidget.SPONGE_WEATHER.defaultRows.coerceAtMost(grid.rows)
             }
             return WidgetGrid.spanFor(activity.resources.getDimension(wRes) / density, grid.cellWidthDp, grid.cols) to
                 WidgetGrid.spanFor(activity.resources.getDimension(hRes) / density, grid.cellHeightDp, grid.rows)
