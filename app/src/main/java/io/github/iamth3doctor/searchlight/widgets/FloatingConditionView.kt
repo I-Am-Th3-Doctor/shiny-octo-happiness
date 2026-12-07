@@ -29,6 +29,23 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+/** Which one visual the 2x2 shows for the weather now: the weather screen's rules ([SpongeArt.name]). */
+object FloatingCondition {
+    enum class Kind { SUN, MOON, PARTLY_SUN, PARTLY_MOON, CLOUD, RAIN, SNOW, STORM, FOG }
+
+    fun of(c: SceneConditions): Kind = when (SpongeArt.name(c.code, c.sky, c.thunder, c.day)) {
+        "thunder" -> Kind.STORM
+        "snow" -> Kind.SNOW
+        "rain" -> Kind.RAIN
+        "fog" -> Kind.FOG
+        "clear_day" -> Kind.SUN
+        "clear_night" -> Kind.MOON
+        "partly_day" -> Kind.PARTLY_SUN
+        "partly_night" -> Kind.PARTLY_MOON
+        else -> Kind.CLOUD
+    }
+}
+
 /**
  * The Weather widget's 2 × 2: just the condition, one big visual floating on the wallpaper, in
  * clay (claymorphism): matte, puffy shapes that look molded, lit softly from the upper left, with
