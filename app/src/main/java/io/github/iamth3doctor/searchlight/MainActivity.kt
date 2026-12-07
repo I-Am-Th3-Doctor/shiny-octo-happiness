@@ -62,6 +62,7 @@ import io.github.iamth3doctor.searchlight.ui.FrostedDrawable
 import io.github.iamth3doctor.searchlight.ui.GlassTint
 import io.github.iamth3doctor.searchlight.ui.Posture
 import io.github.iamth3doctor.searchlight.ui.ResultsAdapter
+import io.github.iamth3doctor.searchlight.ui.SearchSwitch
 import io.github.iamth3doctor.searchlight.ui.Swipe
 import io.github.iamth3doctor.searchlight.ui.SwipeTracker
 import io.github.iamth3doctor.searchlight.gestures.GestureAction
@@ -206,6 +207,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         rebuildCardsIfChanged()
         startCards()
         widgets.start()
+        searchSwitch.start()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -265,6 +267,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         super.onStop()
         stopCards()
         widgets.stop()
+        searchSwitch.stop()
         dismissPopups()
         // Coming back after opening something should start fresh.
         if (launchedSomething) {
@@ -598,7 +601,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         input.setOnEditorActionListener { _, actionId, event ->
             val enter = actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            if (enter) {
+            if (enter && searchSwitch.runCommand(query())) {
+                // "torch on", "wifi off" …: the switch does it; results stay as they are.
+            } else if (enter) {
                 // The highlighted result, or the web search when nothing else matched.
                 val result = adapter.selectedResult() ?: SearchResult.Web(query().trim(), prefs.webTarget)
                 onClick(result, binding.results.findViewHolderForAdapterPosition(adapter.selectedPosition())?.itemView ?: input)
@@ -607,6 +612,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         }
         input.setOnKeyListener { _, keyCode, event -> event.action == KeyEvent.ACTION_DOWN && navigateResults(keyCode, event) }
         binding.clearButton.setOnClickListener { binding.searchInput.text = null }
+        searchSwitch = SearchSwitch(this, binding.searchSwitch, binding.searchSwitchCircle, binding.searchSwitchIcon)
         binding.settingsButton.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         binding.searchIcon.setOnClickListener { showKeyboard() }
         // Hold the magnifier for the favorites: 250ms, quicker than the system long-press.
@@ -1335,6 +1341,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     private fun query() = binding.searchInput.text?.toString().orEmpty()
 
+    /** The search bar's end button as a Wi-Fi / Bluetooth / torch switch. */
+    private lateinit var searchSwitch: SearchSwitch
+
     private fun onQueryChanged() {
         slowResults = emptyList()
         refreshResults()
@@ -1345,7 +1354,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         val q = query()
         val searching = q.isNotBlank()
         updateSearchRow()
-        binding.clearButton.isVisible = q.isNotEmpty()
+        // "wifi", "bluetooth", "torch": the end button is that switch (instead of clear).
+        val switchShown = searchSwitch.update(q)
+        binding.clearButton.isVisible = q.isNotEmpty() && !switchShown
         binding.settingsButton.isVisible = q.isEmpty()
         // Focus: no tiles (search and the favorites are all home shows).
         binding.cardArea.isVisible = !searching && cards.isNotEmpty() && (!prefs.focusMode || hasFocusButton())

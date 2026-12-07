@@ -239,6 +239,31 @@
                     android:src="@drawable/ic_close"
                     android:visibility="gone" />
 
+                <!-- "wifi", "bluetooth", "torch": the end button becomes that setting's switch. -->
+                <FrameLayout
+                    android:id="@+id/searchSwitch"
+                    android:layout_width="@dimen/size_touch"
+                    android:layout_height="@dimen/size_touch"
+                    android:visibility="gone">
+
+                    <FrameLayout
+                        android:id="@+id/searchSwitchCircle"
+                        android:layout_width="@dimen/size_avatar"
+                        android:layout_height="@dimen/size_avatar"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_circle"
+                        android:duplicateParentState="true"
+                        android:foreground="?android:attr/selectableItemBackgroundBorderless">
+
+                        <ImageView
+                            android:id="@+id/searchSwitchIcon"
+                            android:layout_width="@dimen/size_icon"
+                            android:layout_height="@dimen/size_icon"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no" />
+                    </FrameLayout>
+                </FrameLayout>
+
                 <ImageButton
                     android:id="@+id/settingsButton"
                     android:layout_width="@dimen/size_touch"

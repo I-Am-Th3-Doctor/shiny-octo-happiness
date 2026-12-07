@@ -524,6 +524,9 @@
     <string name="focus_dnd_unavailable">Do Not Disturb is unavailable in Focus until access is granted</string>
     <string name="state_on">On</string>
     <string name="state_off">Off</string>
+    <!-- The search bar as a quick-settings switch ("wifi", "torch on"). -->
+    <string name="switch_desc">%1$s, %2$s</string>
+    <string name="switch_already">%1$s is already %2$s</string>
     <string name="settings_focus">Focus mode</string>
     <string name="settings_focus_help">Home shows only search, your allowed favorites and the Focus button: no tiles, no widgets, and Do Not Disturb on. Leave it with the same Focus button (in Quick Actions), a two-finger tap on home, or here: everything comes back as it was.</string>
     <string name="lock_ask_title">Double-tap to lock</string>
