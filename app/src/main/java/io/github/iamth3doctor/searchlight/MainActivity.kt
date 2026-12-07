@@ -619,7 +619,6 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         }
         input.setOnKeyListener { _, keyCode, event -> event.action == KeyEvent.ACTION_DOWN && navigateResults(keyCode, event) }
         binding.clearButton.setOnClickListener { binding.searchInput.text = null }
-        searchSwitch = SearchSwitch(this, binding.searchSwitch, binding.searchSwitchCircle, binding.searchSwitchIcon)
         binding.settingsButton.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         binding.searchIcon.setOnClickListener { showKeyboard() }
         // Hold the magnifier for the favorites: 250ms, quicker than the system long-press.
@@ -1348,8 +1347,13 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     private fun query() = binding.searchInput.text?.toString().orEmpty()
 
-    /** The search bar's end button as a Wi-Fi / Bluetooth / torch switch. */
-    private lateinit var searchSwitch: SearchSwitch
+    /**
+     * The search bar's end button as a Wi-Fi / Bluetooth / torch switch. Made on first use: the
+     * results can refresh in onCreate (building the tiles) before the search row is set up.
+     */
+    private val searchSwitch by lazy {
+        SearchSwitch(this, binding.searchSwitch, binding.searchSwitchCircle, binding.searchSwitchIcon)
+    }
 
     private fun onQueryChanged() {
         slowResults = emptyList()
