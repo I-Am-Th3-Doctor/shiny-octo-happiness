@@ -32,6 +32,8 @@ WHITE = ((246, 246, 244), (150, 152, 160))
 VIOLET = ((156, 124, 246), (96, 62, 200))
 BLUE = ((88, 168, 255), (26, 84, 200))
 FOG = ((226, 228, 236), (140, 144, 158))
+# The day cloud: slate blue-gray, lighter than the night cloud, with deep pores of the same hue.
+SLATE = ((214, 222, 238), (96, 108, 138))
 
 
 def px(v):
@@ -74,8 +76,11 @@ def pores(seed, spacing, radius, depth, shape):
     return pit.reshape(shape)
 
 
-def render_object(mask, colors, seed, edge=0.16):
-    """One sponge object: RGBA float arrays (premultiplied colour, alpha)."""
+def render_object(mask, colors, seed, edge=0.16, look=None):
+    """One sponge object: RGBA float arrays (premultiplied colour, alpha).
+
+    look (optional) models the form more strongly: soft light from above, the top lighter and
+    the underside darker, and pores shaded deep in the object's own hue."""
     d = sdf(mask)
     size = max(1.0, -d.min())                  # the object's half-thickness, in pixels
     rr = min(size, N * edge * 0.5)             # the rounded edge's radius
@@ -102,7 +107,7 @@ def render_object(mask, colors, seed, edge=0.16):
         gy, gx = np.gradient(hh)
         nrm = np.sqrt(gx * gx + gy * gy + 1)
         nx, ny, nz = -gx / nrm, -gy / nrm, 1 / nrm
-        L = np.array([-0.45, -0.55, 0.70]); L = L / np.linalg.norm(L)
+        L = np.array(look["light"] if look else [-0.45, -0.55, 0.70]); L = L / np.linalg.norm(L)
         diff = np.clip(nx * L[0] + ny * L[1] + nz * L[2], 0, 1)
         Hv = L + np.array([0, 0, 1.0]); Hv = Hv / np.linalg.norm(Hv)
         spec = np.clip(nx * Hv[0] + ny * Hv[1] + nz * Hv[2], 0, 1) ** 30
@@ -114,13 +119,28 @@ def render_object(mask, colors, seed, edge=0.16):
 
     face = np.array(colors[0], np.float32) / 255
     deep = np.array(colors[1], np.float32) / 255
-    t = np.clip(pit * 1.3, 0, 1)[..., None]
-    base = face * (1 - t) + deep * t
-    # Deep in a pore it's dark (but still its colour); on the walls it's the object's own bright colour.
-    ao = 1 - 0.55 * pit ** 2
-    form = 0.48 + 0.70 * diff
-    light = form * ao * (1 + 0.45 * rim * np.clip(pit * 3, 0, 1))
-    rgb = np.clip(base * light[..., None] + (0.22 * spec * (1 - pit))[..., None], 0, 1)
+    if look is None:
+        t = np.clip(pit * 1.3, 0, 1)[..., None]
+        base = face * (1 - t) + deep * t
+        # Deep in a pore it's dark (but still its colour); on the walls it's the object's own bright colour.
+        ao = 1 - 0.55 * pit ** 2
+        form = 0.48 + 0.70 * diff
+        light = form * ao * (1 + 0.45 * rim * np.clip(pit * 3, 0, 1))
+        rgb = np.clip(base * light[..., None] + (0.22 * spec * (1 - pit))[..., None], 0, 1)
+    else:
+        # Pores go down in tones of the same hue, darkest at the bottom.
+        t = np.clip(pit * 1.15, 0, 1) ** 0.8
+        base = face * (1 - t[..., None]) + deep * t[..., None]
+        ao = 1 - 0.35 * pit ** 1.5
+        # Top to bottom across the whole object: lighter on top, darker underneath.
+        ys = np.where(mask.any(1))[0]
+        yy = np.arange(N, dtype=np.float32)[:, None]
+        v = np.clip((yy - ys.min()) / max(1, ys.max() - ys.min()), 0, 1)
+        grad = look["top"] * (1 - v) + look["bottom"] * v
+        # Soft, wide shading on the form: an ambient floor plus the light.
+        form = look["ambient"] + look["diffuse"] * diff
+        light = form * grad * ao * (1 + 0.35 * rim * np.clip(pit * 3, 0, 1))
+        rgb = np.clip(base * light[..., None] + (look["spec"] * spec * (1 - pit))[..., None], 0, 1)
 
     # Anti-aliased alpha from the distance field.
     alpha = np.clip(0.5 - d / (1.0 * SS), 0, 1)
@@ -241,9 +261,12 @@ def bars(cx, cy, s):
 def scenes():
     seed = [100]
 
-    def obj(mask, colors):
+    def obj(mask, colors, look=None):
         seed[0] += 10
-        return render_object(mask, colors, seed[0])
+        return render_object(mask, colors, seed[0], look=look)
+
+    # The day cloud as a solid 3D sponge: light from above, top lighter, underside darker.
+    solid = {"light": [-0.15, -0.80, 0.58], "ambient": 0.55, "diffuse": 0.62, "top": 1.08, "bottom": 0.74, "spec": 0.10}
 
     # Night: the moon with a violet cloud. Rain, snow, thunder and fog: the white cloud, day or night.
     def rain():
@@ -269,7 +292,7 @@ def scenes():
         "clear_night": lambda: [obj(moon(0.0, 0.0, 1.25), YELLOW)],
         "partly_day": lambda: [obj(sun(-0.24, -0.26, 0.72), YELLOW), obj(cloud(0.14, 0.28, 1.15), WHITE)],
         "partly_night": lambda: [obj(moon(-0.22, -0.20, 0.95), YELLOW), obj(cloud(0.14, 0.30, 1.15), VIOLET)],
-        "cloudy_day": lambda: [obj(cloud(0.0, 0.05, 1.32), WHITE)],
+        "cloudy_day": lambda: [obj(cloud(0.0, 0.05, 1.32), SLATE, solid)],
         # More cloud than partly: the moon beside a bigger violet cloud.
         "cloudy_night": lambda: [obj(moon(-0.20, -0.36, 0.84), YELLOW), obj(cloud(0.06, 0.24, 1.28), VIOLET)],
         "rain": rain,
