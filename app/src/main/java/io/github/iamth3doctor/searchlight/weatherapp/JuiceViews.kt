@@ -306,6 +306,9 @@ class JuiceNav(context: Context, private val skin: FlatSkin, val active: Int) : 
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setBackgroundColor(skin.paper)
+        // Clear of the screen's edges: no label touches them.
+        val side = f.dp(16f).toInt()
+        setPadding(side, 0, side, 0)
         val labels = listOf(R.string.weather_juice_weather, R.string.weather_juice_alerts, R.string.weather_juice_cities, R.string.weather_juice_style)
         labels.forEachIndexed { i, res ->
             val on = i == active
@@ -320,7 +323,11 @@ class JuiceNav(context: Context, private val skin: FlatSkin, val active: Int) : 
             val g = JuiceGlyph(context, i).apply { color = if (on) skin.ink else skin.inkDim }
             glyphs += g
             item.addView(g, LayoutParams(f.dp(28f).toInt(), f.dp(28f).toInt()))
-            item.addView(f.text(12f, if (on) FlatType.BOLD else FlatType.MEDIUM, dim = !on).apply { text = context.getString(res) })
+            item.addView(f.text(12f, if (on) FlatType.BOLD else FlatType.MEDIUM, dim = !on).apply {
+                text = context.getString(res)
+                maxLines = 1
+                gravity = Gravity.CENTER
+            })
             addView(item, LayoutParams(0, f.dp(60f).toInt(), 1f))
         }
     }

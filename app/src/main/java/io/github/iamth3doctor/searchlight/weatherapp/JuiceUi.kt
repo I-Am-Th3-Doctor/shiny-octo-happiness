@@ -191,6 +191,13 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         setPadding(p, p, p, p)
     }
 
+    /** One line of centered type that shrinks to fit rather than wrap. */
+    private fun oneLine(size: Float, weight: Int, dim: Boolean = false) = f.text(size, weight, dim).apply {
+        gravity = Gravity.CENTER
+        maxLines = 1
+        setAutoSizeTextTypeUniformWithConfiguration(11, size.toInt(), 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+    }
+
     private fun deg(c: Double) = "${WeatherText.f(c)}°"
     private fun zone(data: WeatherData) = ZoneOffset.ofTotalSeconds(data.detail?.utcOffsetSec ?: 0)
     private fun hour(data: WeatherData, t: Long) = readings.hour(data, t)
@@ -220,8 +227,15 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         }
         box.addView(JuiceIcon(a).apply { this.tone = tone; color = ink }, LinearLayout.LayoutParams(dp(30f), dp(30f)))
         box.addView(f.text(22f, FlatType.MEDIUM).apply { text = deg(tempC); setTextColor(ink) }, wrap(dp(8f)))
-        box.addView(f.text(13f, FlatType.BOLD).apply {
-            text = if (now) a.getString(R.string.weather_gestalt_now).lowercase() else hour(data, time).lowercase().replace(" ", "")
+        box.addView(if (now) f.text(12f, FlatType.BOLD).apply {
+            // The current hour: a black tag, so a white (dry) card reads as now, not as a gap.
+            text = a.getString(R.string.weather_gestalt_now)
+            setTextColor(card)
+            background = rounded(skin.ink, 999f)
+            setPadding(dp(10f), dp(2f), dp(10f), dp(3f))
+            tag = "weather_juice_hour_now"
+        } else f.text(13f, FlatType.BOLD).apply {
+            text = hour(data, time).lowercase().replace(" ", "")
             setTextColor(ink); alpha = 0.7f
         }, wrap(dp(4f)))
         val wet = (mm ?: 0.0) > 0.0 || (chance ?: 0) >= 30
@@ -275,17 +289,15 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         return scroller(row, "weather_juice_daily_cards")
     }
 
-    private val savedX = HashMap<String, Int>()
-
-    /** A sideways row that keeps where it was scrolled to across redraws. */
-    private fun scroller(row: View, key: String) = HorizontalScrollView(a).apply {
+    /** A sideways row of cards, opening at its first card (now, or today), fully in view. */
+    private fun scroller(row: LinearLayout, key: String) = HorizontalScrollView(a).apply {
         isHorizontalScrollBarEnabled = false
-        clipToPadding = false
+        isFillViewport = false
         tag = key
-        addView(row)
-        val x = savedX[key] ?: 0
-        if (x > 0) post { scrollTo(x, 0) }
-        setOnScrollChangeListener { _, sx, _, _, _ -> savedX[key] = sx }
+        row.isBaselineAligned = false
+        row.gravity = Gravity.TOP
+        addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        post { scrollTo(0, 0) }
     }
 
     private fun dayName(data: WeatherData, day: DayPoint, i: Int, short: Boolean): String {
@@ -294,9 +306,8 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         else Instant.ofEpochMilli(day.date).atOffset(zone(data)).dayOfWeek.getDisplayName(if (short) TextStyle.SHORT else TextStyle.FULL, locale)
     }
 
-    /** One day's row: its tile, its name and date (with any rain), its high and low. */
+    /** One day's row: its tile, its name and condition, its rain on a line of its own, its high and low. */
     private fun dayRow(data: WeatherData, day: DayPoint, i: Int, onTap: () -> Unit): View {
-        val locale = a.resources.configuration.locales[0]
         val tone = JuiceArt.tone(day.code, true)
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -312,12 +323,16 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         row.addView(tile, LinearLayout.LayoutParams(dp(50f), dp(50f)))
         val col = column()
         col.addView(f.text(18f, FlatType.BOLD).apply { text = dayName(data, day, i, short = false) })
-        val date = DateTimeFormatter.ofPattern(if (i == 0) "EEE, MMM d" else "MMM d", locale).format(Instant.ofEpochMilli(day.date).atOffset(zone(data)))
-        val rain = listOfNotNull(day.precipPct?.takeIf { it > 0 }?.let { "$it%" }, day.precipMm?.takeIf { it > 0 }?.let { inches(it) })
         col.addView(f.text(14f, FlatType.MEDIUM, dim = true).apply {
-            text = listOf(date, WeatherCodes.describe(day.code)).plus(if (rain.isEmpty()) emptyList() else listOf(rain.joinToString(" "))).joinToString(" · ")
+            text = WeatherCodes.describe(day.code)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
+            tag = "weather_juice_day_condition"
+        })
+        val rain = listOfNotNull(day.precipPct?.takeIf { it > 0 }?.let { "$it%" }, day.precipMm?.takeIf { it > 0 }?.let { inches(it) })
+        if (rain.isNotEmpty()) col.addView(f.text(14f, FlatType.BOLD).apply {
+            text = rain.joinToString(" · ")
+            tag = "weather_juice_day_precip"
         })
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14f) })
         row.addView(f.text(22f, FlatType.MEDIUM).apply { text = deg(day.highC); gravity = Gravity.END },
@@ -419,20 +434,26 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         if (data != null) {
             val d = data.detail
             val feels = if (c.live) d?.feelsLikeC?.let { deg(it) } ?: "${HeroReadings.approxFeelsF(c)}°" else "${HeroReadings.approxFeelsF(c)}°"
-            val wind = if (c.windMph < 0.5) a.getString(R.string.weather_metric_calm)
-                else a.getString(R.string.weather_juice_wind, "${c.windMph.roundToInt()} mph")
+            val wind = a.getString(R.string.weather_juice_wind_calm)
             val condition = WeatherCodes.describe(c.code)
             val line = SpannableStringBuilder(condition)
             line.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, condition.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            val rest = " · " + a.getString(R.string.weather_widget_feels, feels) + " · " + wind
-            line.append(rest)
+            line.append(" · " + a.getString(R.string.weather_widget_feels, feels))
             line.setSpan(ForegroundColorSpan(skin.inkDim), condition.length, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            heroBody.addView(f.text(18f, FlatType.MEDIUM).apply {
+            // Two deliberate lines, each kept whole: it shrinks rather than wrap a word onto its own line.
+            heroBody.addView(oneLine(18f, FlatType.MEDIUM).apply {
                 text = line
-                gravity = Gravity.CENTER
                 tag = "weather_juice_condition"
                 setOnClickListener { a.openDetails() }
             }, lp(dp(14f)))
+            heroBody.addView(oneLine(16f, FlatType.MEDIUM, dim = true).apply {
+                text = if (c.windMph < 0.5) wind else a.getString(R.string.weather_juice_wind, "${c.windMph.roundToInt()} mph")
+                tag = "weather_juice_wind"
+                setOnClickListener { a.openDetails() }
+            }, lp(dp(2f)))
+            readings.rainNote(data, now, dryToo = false)?.let { note ->
+                heroBody.addView(oneLine(14f, FlatType.BOLD).apply { text = note; tag = "weather_juice_rain_onset" }, lp(dp(6f)))
+            }
             val today = d?.daily?.firstOrNull()
             heroBody.addView(f.text(15f, FlatType.MEDIUM, dim = true).apply {
                 text = a.getString(R.string.weather_gestalt_high, deg(today?.highC ?: data.highC)) + "  ·  " +
@@ -455,18 +476,15 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
                 setOnClickListener { if (daily != isDaily) { daily = isDaily; a.render() } }
             }
             t.addView(f.text(18f, if (on) FlatType.BOLD else FlatType.MEDIUM, dim = !on).apply {
-                text = a.getString(res); setPadding(dp(4f), dp(8f), dp(4f), dp(10f))
+                text = a.getString(res); setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
             })
             t.addView(View(a).apply { setBackgroundColor(if (on) skin.ink else 0) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3.5f)))
             tabs.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(40f) })
         }
-        heroBody.addView(tabs, lp(dp(28f)))
-        heroBody.addRule(top = 0)
+        heroBody.addView(tabs, lp(dp(24f)))
+        heroBody.addRule(JuiceColors.HAIRLINE, 1f)
         if (data != null) {
-            heroBody.addView(if (daily) dayCards(data) else hourCards(data, c, now), lp(dp(18f)))
-            readings.rainNote(data, now, dryToo = false)?.let { note ->
-                heroBody.addView(f.text(15f, FlatType.BOLD).apply { text = note; tag = "weather_juice_rain_onset" }, lp(dp(12f)))
-            }
+            heroBody.addView(if (daily) dayCards(data) else hourCards(data, c, now), lp(dp(12f)))
             // The 7 days.
             val days = data.detail?.daily.orEmpty().take(7)
             if (days.isNotEmpty()) {

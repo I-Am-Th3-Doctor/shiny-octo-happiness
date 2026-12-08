@@ -674,6 +674,7 @@
     <string name="weather_juice_daily">Daily</string>
     <string name="weather_juice_high_low">High / Low</string>
     <string name="weather_juice_wind">Wind %1$s</string>
+    <string name="weather_juice_wind_calm">Wind calm</string>
     <string name="weather_juice_no_alerts">No weather alerts in effect</string>
     <string name="weather_juice_rain_pill">Rain %1$s</string>
     <string name="weather_juice_snow_pill">Snow %1$s</string>
