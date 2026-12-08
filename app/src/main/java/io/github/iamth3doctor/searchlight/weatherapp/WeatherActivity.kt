@@ -34,6 +34,7 @@ import io.github.iamth3doctor.searchlight.ui.px
 import io.github.iamth3doctor.searchlight.ui.pxF
 import io.github.iamth3doctor.searchlight.ui.type
 import io.github.iamth3doctor.searchlight.weather.DayBar
+import io.github.iamth3doctor.searchlight.weather.GestaltArt
 import io.github.iamth3doctor.searchlight.weather.HeroReadings
 import io.github.iamth3doctor.searchlight.weather.WeatherSkin
 import io.github.iamth3doctor.searchlight.weather.NwsAlerts
@@ -102,6 +103,17 @@ class WeatherActivity : Activity() {
     /** The scene and everything on it (the "hero" screen). */
     lateinit var heroScreen: SwipeFrame
         private set
+    /** The living scene's top-to-bottom column (hidden while the Gestalt front page shows). */
+    private lateinit var heroColumn: LinearLayout
+    /** The Gestalt front page: the alternative to the living scene (Locations, "Front page"). */
+    lateinit var gestalt: GestaltHeroView
+        private set
+    /** The Gestalt front page is the one showing. */
+    val gestaltShown: Boolean get() = searchlight.prefs.weatherHero == HERO_GESTALT
+    /** What the Gestalt page's dial shows. */
+    var dial: GestaltArt.Dial
+        get() = GestaltArt.Dial.of(searchlight.prefs.weatherDial)
+        set(value) { searchlight.prefs.weatherDial = value.key }
     lateinit var weekScreen: SwipeFrame
         private set
     lateinit var dataScreen: SwipeFrame
@@ -304,7 +316,11 @@ class WeatherActivity : Activity() {
         alertList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         alertScreen = screen(title(getString(R.string.weather_alert_title)), null, alertList, "weather_screen_alert")
 
-        places = PlacesView(this, light, repo).apply { onPicked = { screens.pop(); render() } }
+        places = PlacesView(this, light, repo).apply {
+            onPicked = { screens.pop(); render() }
+            frontPage = { searchlight.prefs.weatherHero }
+            onFrontPage = { key -> searchlight.prefs.weatherHero = key; applyFrontPage(); render() }
+        }
         placesScreen = screen(title(getString(R.string.weather_places_title)), null, places.root, "weather_screen_places")
 
 
@@ -506,6 +522,29 @@ class WeatherActivity : Activity() {
         column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(R.dimen.size_weather_bar)))
         frame.addView(column, match())
         column.padForSystemBars()
+        heroColumn = column
+
+        // The Gestalt front page, over it all when it's the one chosen.
+        gestalt = GestaltHeroView(this).apply {
+            onTab = { t ->
+                when (t) {
+                    GestaltHeroView.Tab.TODAY -> tab = GestaltHeroView.Tab.TODAY
+                    GestaltHeroView.Tab.FORECAST -> openWeek()
+                    GestaltHeroView.Tab.DIALS -> {
+                        // Each tap: the next dial.
+                        this@WeatherActivity.dial = this@WeatherActivity.dial.next()
+                        tab = GestaltHeroView.Tab.DIALS
+                        render()
+                    }
+                }
+            }
+            onSearch = { openPlaces() }
+            onDetails = { openDetails() }
+            onAlert = { showAlerts() }
+        }
+        frame.addView(gestalt, match())
+        gestalt.padForSystemBars()
+        applyFrontPage()
 
         frame.onSwipeUp = { openWeek() }
         frame.canSwipeUp = { !quickShown || !quickScroll.canScrollVertically(1) }
@@ -513,6 +552,87 @@ class WeatherActivity : Activity() {
     }
 
     private var dragBase = DayBar.BEFORE_HOURS
+
+    /** The front page chosen: the living scene and all on it, or the Gestalt page in its place. */
+    fun applyFrontPage() {
+        val g = gestaltShown
+        if (g && quickShown) setQuick(false)
+        gestalt.visibility = if (g) View.VISIBLE else View.GONE
+        for (v in listOf(scene, leaders, heroColumn)) v.visibility = if (g) View.GONE else View.VISIBLE
+        if (g) scrim.visibility = View.GONE
+    }
+
+    /** The Gestalt page for the moment showing. */
+    private fun renderGestalt(data: WeatherData?, c: SceneConditions, place: String, now: Long) {
+        val detail = data?.detail
+        val off = detail?.utcOffsetSec ?: 0
+        val zone = java.time.ZoneOffset.ofTotalSeconds(off)
+        val tf = WeatherFormat.time(this)
+        val hf = WeatherFormat.hour(this)
+        fun at(ms: Long) = tf.format(java.time.Instant.ofEpochMilli(ms).atOffset(zone))
+        val dayMs = 86_400_000L
+        val today = Math.floorDiv(c.timeMs + off * 1000L, dayMs)
+        val days = detail?.daily.orEmpty()
+        val todayI = days.indexOfFirst { Math.floorDiv(it.date + off * 1000L, dayMs) == today }
+        val day = days.getOrNull(todayI)
+        val hi = day?.highC ?: data?.highC
+        val lo = day?.lowC ?: data?.lowC
+        val d = dial
+        var angle: Double? = null
+        var fill: Double? = null
+        val caption: String
+        when (d) {
+            GestaltArt.Dial.WIND -> {
+                val mph = Math.round(c.windMph)
+                if (data != null && mph >= 1) {
+                    angle = GestaltArt.windAngle(c.windFromDeg)
+                    caption = getString(R.string.weather_gestalt_dial_wind, "$mph mph ${WeatherText.compass(c.windFromDeg)}")
+                } else caption = getString(R.string.weather_gestalt_dial_wind, if (data != null) "calm" else "—")
+            }
+            GestaltArt.Dial.SUN -> {
+                val rise = day?.sunrise
+                val set = day?.sunset
+                if (rise != null && set != null) {
+                    val next = days.getOrNull(todayI + 1)?.sunrise
+                    angle = GestaltArt.sunAngle(c.timeMs, rise, set, next)
+                    caption = when {
+                        c.timeMs < rise -> getString(R.string.weather_gestalt_dial_sun_rise, at(rise))
+                        c.timeMs <= set -> getString(R.string.weather_gestalt_dial_sun_set, at(set))
+                        next != null -> getString(R.string.weather_gestalt_dial_sun_rise, at(next))
+                        else -> getString(R.string.weather_gestalt_dial_sun_set, at(set))
+                    }
+                } else caption = getString(R.string.weather_gestalt_dial_none, getString(R.string.weather_gestalt_dial_sun))
+            }
+            GestaltArt.Dial.HUMIDITY -> {
+                val pct = detail?.humidity
+                if (pct != null) {
+                    angle = GestaltArt.humidityAngle(pct)
+                    fill = angle
+                    caption = getString(R.string.weather_gestalt_dial_humidity, pct)
+                } else caption = getString(R.string.weather_gestalt_dial_none, getString(R.string.weather_gestalt_dial_humidity_name))
+            }
+        }
+        val bars = if (data != null) GestaltArt.strip(detail?.hourly.orEmpty(), c.timeMs, c.tempC, off) else emptyList()
+        val labels = GestaltHeroView.labelsFor(bars, getString(R.string.weather_gestalt_now)) {
+            hf.format(java.time.Instant.ofEpochMilli(it).atOffset(zone))
+        }
+        val alerts = NwsAlerts.active(data?.alerts, now)
+        gestalt.show(GestaltHeroView.Model(
+            city = place,
+            condition = if (data != null) WeatherCodes.describe(c.code) else getString(R.string.weather_loading),
+            temp = if (data != null) "${WeatherText.f(c.tempC)}°" else "--°",
+            high = if (data != null) hi?.let { "${WeatherText.f(it)}°" } else null,
+            low = if (data != null) lo?.let { "${WeatherText.f(it)}°" } else null,
+            cover = if (data != null) c.cloudCover else 0.0,
+            dial = d,
+            dialAngle = angle,
+            dialFill = fill,
+            dialCaption = caption,
+            bars = bars,
+            labels = labels,
+            alert = alerts.firstOrNull()?.let { NwsAlerts.pill(it) + if (alerts.size > 1) "  +${alerts.size - 1}" else "" },
+        ))
+    }
 
     private fun glass() = if (skinned) skin.glass else color(if (light) R.color.settings_glass_light else R.color.settings_glass_dark)
 
@@ -1033,6 +1153,7 @@ class WeatherActivity : Activity() {
         leaders.invalidate()
         val place = data?.locationName ?: repo.city?.name ?: repo.homeName() ?: getString(R.string.weather_places_home_unknown)
         placeButton.text = "$place  ▾"
+        if (gestaltShown) renderGestalt(data, c, place, now)
         placeButton.contentDescription = getString(R.string.weather_places_desc, place)
 
         // Alerts: a pill only while one is in effect; nothing at all otherwise.
@@ -1346,6 +1467,9 @@ class WeatherActivity : Activity() {
 
         /** The fade between the details' day and night themes. */
         const val THEME_FADE_MS = 1200L
+
+        /** The Gestalt front page's key ([io.github.iamth3doctor.searchlight.data.Prefs.weatherHero]). */
+        const val HERO_GESTALT = "gestalt"
 
         /** Opens straight to the severe-weather alert's details. */
         const val EXTRA_ALERT = "alert"

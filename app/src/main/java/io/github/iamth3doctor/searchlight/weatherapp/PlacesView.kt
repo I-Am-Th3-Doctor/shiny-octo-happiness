@@ -38,6 +38,11 @@ class PlacesView(private val context: Context, private val light: Boolean, priva
     /** A place was picked (null: home): the screen closes. */
     var onPicked: (() -> Unit)? = null
 
+    /** The front page showing ("scene" or "gestalt"), and a new one picked. */
+    var frontPage: () -> String = { "scene" }
+    var onFrontPage: ((String) -> Unit)? = null
+    private val front = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
     private fun px(t: Int) = context.px(t)
     private val fg = if (light) 0xFF1C1C21.toInt() else context.color(R.color.on_surface)
     private val dim = if (light) 0xA61C1C21.toInt() else context.color(R.color.on_surface_dim)
@@ -71,6 +76,10 @@ class PlacesView(private val context: Context, private val light: Boolean, priva
         root.addView(label(R.string.weather_places_saved), lp(px(R.dimen.space_m)))
         saved.background = GradientDrawable().apply { cornerRadius = context.pxF(R.dimen.radius_card) / 2; setColor(inset) }
         root.addView(saved, lp(px(R.dimen.space_xs)))
+        // Which front page the weather opens on: the living scene (the default) or Gestalt.
+        root.addView(label(R.string.weather_front_page), lp(px(R.dimen.space_l)))
+        front.background = GradientDrawable().apply { cornerRadius = context.pxF(R.dimen.radius_card) / 2; setColor(inset) }
+        root.addView(front, lp(px(R.dimen.space_xs)))
     }
 
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = top }
@@ -95,6 +104,18 @@ class PlacesView(private val context: Context, private val light: Boolean, priva
         for (p in repo.savedCities) {
             val sel = current != null && WeatherRepository.cityKey(current) == WeatherRepository.cityKey(p)
             saved.addView(row(p.name, p.label.takeIf { it != p.name }, sel, "weather_place_saved", remove = { repo.removeCity(p); render() }) { pick(p) })
+        }
+        front.removeAllViews()
+        val showing = frontPage()
+        for ((key, title, sub) in listOf(
+            Triple("scene", R.string.weather_front_scene, null),
+            Triple("gestalt", R.string.weather_front_gestalt, R.string.weather_front_gestalt_sub),
+        )) {
+            front.addView(row(context.getString(title), sub?.let { context.getString(it) }, selected = showing == key,
+                tag = "weather_front_$key", remove = null) {
+                onFrontPage?.invoke(key)
+                render()
+            })
         }
     }
 

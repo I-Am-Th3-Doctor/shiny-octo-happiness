@@ -230,6 +230,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_WEATHER_SOUND, true)
         set(value) = sp.edit().putBoolean(KEY_WEATHER_SOUND, value).apply()
 
+    /** The weather app's front page: "scene" (the living scene, the default) or "gestalt". */
+    var weatherHero: String
+        get() = sp.getString(KEY_WEATHER_HERO, null) ?: "scene"
+        set(value) = sp.edit().putString(KEY_WEATHER_HERO, value).apply()
+
+    /** What the Gestalt front page's dial shows ([io.github.iamth3doctor.searchlight.weather.GestaltArt.Dial] key). */
+    var weatherDial: String?
+        get() = sp.getString(KEY_WEATHER_DIAL, null)
+        set(value) = sp.edit().putString(KEY_WEATHER_DIAL, value).apply()
+
     /** The weather app's skin ([io.github.iamth3doctor.searchlight.weather.WeatherSkin] key; null: the default). */
     var weatherSkin: String?
         get() = sp.getString(KEY_WEATHER_SKIN, null)
@@ -583,6 +593,8 @@ class Prefs(context: Context) {
         private const val KEY_WIDGET_GRID_UNFOLDED = "widget_grid_unfolded"
         private const val KEY_BUILTIN_TYPES = "builtin_widget_types"
         private const val KEY_WEATHER_SOUND = "weather_sound"
+        private const val KEY_WEATHER_HERO = "weather_hero"
+        private const val KEY_WEATHER_DIAL = "weather_dial"
         private const val KEY_WEATHER_SKIN = "weather_skin"
         private const val KEY_CALENDAR_PERMISSION_ASKED = "calendar_permission_asked"
         private const val KEY_CALENDAR_TARGET = "calendar_target"
