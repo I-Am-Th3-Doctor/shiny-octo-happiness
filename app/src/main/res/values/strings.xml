@@ -677,6 +677,11 @@
     <string name="weather_juice_wind_calm">Wind calm</string>
     <string name="weather_juice_section_air">Air</string>
     <string name="weather_juice_section_sky">Sky</string>
+    <string name="weather_juice_feels_wind">Wind makes it feel colder than the air</string>
+    <string name="weather_juice_feels_colder">Feels colder than the air</string>
+    <string name="weather_juice_feels_humid">Humidity makes it feel warmer than the air</string>
+    <string name="weather_juice_feels_warmer">Feels warmer than the air</string>
+    <string name="weather_juice_feels_same">About the same as the air</string>
     <string name="weather_juice_no_alerts">No weather alerts in effect</string>
     <string name="weather_juice_rain_pill">Rain %1$s</string>
     <string name="weather_juice_snow_pill">Snow %1$s</string>

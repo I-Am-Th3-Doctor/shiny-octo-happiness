@@ -21,6 +21,7 @@ import io.github.iamth3doctor.searchlight.ui.padForSystemBars
 import io.github.iamth3doctor.searchlight.weather.Daylight
 import io.github.iamth3doctor.searchlight.weather.DayPoint
 import io.github.iamth3doctor.searchlight.weather.HeroReadings
+import io.github.iamth3doctor.searchlight.weather.Moon
 import io.github.iamth3doctor.searchlight.weather.HourPoint
 import io.github.iamth3doctor.searchlight.weather.JuiceArt
 import io.github.iamth3doctor.searchlight.weather.NwsAlerts
@@ -674,12 +675,12 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         // (The plain precipitation card would only repeat this one.)
         metrics["feels"]?.let { m ->
             // The temperature is the header's; the card keeps feels like and its explainer.
-            add(ThemeMetric(m.key, m.label, m.value, null, m.angle, m.fill, m.note), MetricGlyph.THERMO)
+            add(ThemeMetric(m.key, m.label, m.value, feelsWhy(data, c), m.angle, m.fill, m.note), MetricGlyph.THERMO)
         }
         metrics["wind"]?.let { m ->
             val from = d?.windFromDeg
             add(m, MetricGlyph.WIND, side = if (from != null && (d?.windMph ?: 0.0) >= 0.5)
-                WindCompassView(a, from, skin.ink, skin.inkDim).apply { tag = "weather_juice_compass" } to dp(52f) else null)
+                WindCompassView(a, from, skin.ink, skin.inkDim).apply { tag = "weather_juice_compass" } to dp(46f) else null)
         }
 
         // Air: humidity, pressure, cloud cover, visibility, air quality.
@@ -703,7 +704,7 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
             } else null
             add(m, MetricGlyph.SUN, side = arc)
         }
-        metrics["moon"]?.let { add(it, MetricGlyph.MOON) }
+        metrics["moon"]?.let { add(it, MetricGlyph.MOON, moonAge = Moon.age(now)) }
         metrics["uv"]?.let { add(it, MetricGlyph.SUN, dot = d?.uvIndex?.let { u -> rating(WeatherText.uvRating(u)) }) }
     }
 
@@ -713,8 +714,21 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
             lp(dp(if (conditionsBody.childCount <= 1) 22f else 26f)).apply { marginStart = dp(4f) })
     }
 
-    private fun add(m: ThemeMetric, glyph: Int, side: Pair<View, Int>? = null, below: View? = null, dot: Int? = null) =
-        conditionsBody.addView(metricCard(m, glyph, side, below, dot), lp(dp(10f)))
+    private fun add(m: ThemeMetric, glyph: Int, side: Pair<View, Int>? = null, below: View? = null, dot: Int? = null, moonAge: Double? = null) =
+        conditionsBody.addView(metricCard(m, glyph, side, below, dot, moonAge), lp(dp(10f)))
+
+    /** Why it feels as it does, in a line: the wind's chill, the damp's warmth, or about the air. */
+    private fun feelsWhy(data: WeatherData, c: SceneConditions): String {
+        val d = data.detail
+        val air = WeatherText.f(data.temperatureC)
+        val feels = d?.feelsLikeC?.let { WeatherText.f(it) } ?: HeroReadings.approxFeelsF(c)
+        val windy = (d?.windMph ?: c.windMph) >= 4
+        return a.getString(when {
+            feels <= air - 2 -> if (windy) R.string.weather_juice_feels_wind else R.string.weather_juice_feels_colder
+            feels >= air + 2 -> if ((d?.humidity ?: 0) >= 60) R.string.weather_juice_feels_humid else R.string.weather_juice_feels_warmer
+            else -> R.string.weather_juice_feels_same
+        })
+    }
 
     /** A rating's color: green for good or low, then yellow, red, purple. */
     private fun rating(word: String): Int = when (word) {
@@ -726,18 +740,18 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
     }
 
     /** A card's label with its teal icon. */
-    private fun labelRow(glyph: Int, label: String) = LinearLayout(a).apply {
+    private fun labelRow(glyph: Int, label: String, moonAge: Double? = null) = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        addView(MetricGlyph(a, glyph).apply { tag = "weather_juice_metric_icon" }, LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { marginEnd = dp(8f) })
+        addView(MetricGlyph(a, glyph).apply { tag = "weather_juice_metric_icon"; this.moonAge = moonAge }, LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { marginEnd = dp(8f) })
         addView(f.text(14f, FlatType.MEDIUM, dim = true).apply { text = label })
     }
 
-    private fun metricCard(m: ThemeMetric, glyph: Int, side: Pair<View, Int>?, below: View?, dot: Int?): View {
+    private fun metricCard(m: ThemeMetric, glyph: Int, side: Pair<View, Int>?, below: View?, dot: Int?, moonAge: Double?): View {
         val box = cardBox().apply { tag = "weather_juice_metric_${m.key}"; isClickable = true }
         val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val col = column()
-        col.addView(labelRow(glyph, m.label))
+        col.addView(labelRow(glyph, m.label, moonAge))
         col.addView(f.text(24f, FlatType.BOLD).apply { text = m.value; maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, lp(dp(4f)))
         if (!m.sub.isNullOrBlank()) {
             val subRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -750,7 +764,7 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         }
         head.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         side?.let { (v, w) ->
-            head.addView(v, LinearLayout.LayoutParams(w, if (w > dp(80f)) dp(56f) else w).apply { marginStart = dp(8f); marginEnd = dp(6f) })
+            head.addView(v, LinearLayout.LayoutParams(w, if (w > dp(80f)) dp(56f) else w).apply { marginStart = dp(8f); marginEnd = dp(18f) })
         }
         val chevron = f.text(22f, FlatType.BOLD, dim = true).apply { text = "›"; rotation = if (expanded == m.key) 90f else 0f }
         head.addView(chevron)

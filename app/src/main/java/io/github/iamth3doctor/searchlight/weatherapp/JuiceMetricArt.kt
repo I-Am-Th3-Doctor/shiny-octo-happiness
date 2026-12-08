@@ -21,6 +21,10 @@ class MetricGlyph(context: Context, private val kind: Int) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val path = Path()
 
+    /** For the moon: its age through the cycle (0 new, 0.5 full); drawn lit and dark as it is tonight. */
+    var moonAge: Double? = null
+        set(value) { field = value; invalidate() }
+
     override fun onDraw(canvas: Canvas) {
         val s = min(width, height) / 24f
         canvas.save()
@@ -71,7 +75,7 @@ class MetricGlyph(context: Context, private val kind: Int) : View(context) {
                         12f + 9.5f * cos(a).toFloat(), 12f + 9.5f * sin(a).toFloat(), p)
                 }
             }
-            MOON -> {
+            MOON -> moonAge?.let { age -> drawPhase(canvas, age) } ?: run {
                 val disc = Path().apply { addCircle(12f, 12f, 8.5f, Path.Direction.CW) }
                 val bite = Path().apply { addCircle(17f, 8.5f, 7.5f, Path.Direction.CW) }
                 disc.op(bite, Path.Op.DIFFERENCE)
@@ -102,7 +106,45 @@ class MetricGlyph(context: Context, private val kind: Int) : View(context) {
         canvas.restore()
     }
 
+    /**
+     * The moon as it looks: a dark disc, the lit part filled on the side the sun is (right while
+     * waxing, left while waning), its terminator an ellipse; the rim in the icon color.
+     */
+    private fun drawPhase(canvas: Canvas, age: Double) {
+        val r = 8.5f
+        val disc = RectF(12f - r, 12f - r, 12f + r, 12f + r)
+        p.style = Paint.Style.FILL
+        p.color = MOON_DARK
+        canvas.drawOval(disc, p)
+        val theta = 2 * Math.PI * (((age % 1.0) + 1.0) % 1.0)
+        val lit = (1 - cos(theta)) / 2
+        if (lit > 0.02) {
+            val waxing = theta < Math.PI
+            val crescent = lit < 0.5
+            val rx = (r * kotlin.math.abs(cos(theta))).toFloat()
+            path.reset()
+            path.arcTo(disc, -90f, if (waxing) 180f else -180f, true)
+            val term = RectF(12f - rx, 12f - r, 12f + rx, 12f + r)
+            val sweep = when {
+                waxing && crescent -> -180f
+                waxing -> 180f
+                crescent -> 180f
+                else -> -180f
+            }
+            if (rx > 0.05f) path.arcTo(term, 90f, sweep, false) else path.lineTo(12f, 12f - r)
+            path.close()
+            p.color = MOON_LIT
+            canvas.drawPath(path, p)
+        }
+        p.style = Paint.Style.STROKE
+        p.color = color
+        p.strokeWidth = 1.6f
+        canvas.drawOval(disc, p)
+    }
+
     companion object {
+        const val MOON_DARK = 0xFF34343C.toInt()
+        const val MOON_LIT = 0xFFFFEDB8.toInt()
         const val DROP = 0
         const val WIND = 1
         const val GAUGE = 2
