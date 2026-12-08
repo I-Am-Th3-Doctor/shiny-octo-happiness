@@ -53,7 +53,8 @@ class CalloutView(context: Context, val key: String) : LinearLayout(context) {
         for (t in lines) {
             t.type(Type.BODY)
             t.typeface = Typeface.create(t.typeface, 700, false)
-            t.isSingleLine = true
+            t.isSingleLine = false
+            t.maxLines = 2
             t.ellipsize = TextUtils.TruncateAt.END
             t.includeFontPadding = false
             addView(t, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = p / 4 })
@@ -63,8 +64,31 @@ class CalloutView(context: Context, val key: String) : LinearLayout(context) {
     /** How wide the label is, letter spacing and all. */
     val labelWidth: Int get() = kotlin.math.ceil(labelView.paint.measureText(labelView.text.toString())).toInt()
 
+    /** Each line as given, before any break. */
+    private val raw = arrayOfNulls<String>(3)
+
+    /**
+     * A line too wide for the callout breaks at its separator ("↑ 7:43 AM  ↓ 4:17 PM", "Hum 93% ·
+     * Dew 47°") onto a second line, rather than being cut off.
+     */
+    private fun fit(s: String, t: TextView, room: Int): String {
+        if (room <= 0 || t.paint.measureText(s) <= room) return s
+        for (sep in listOf("  ", " · ")) {
+            val k = s.indexOf(sep)
+            if (k > 0) return s.substring(0, k) + "\n" + s.substring(k + sep.length).trim()
+        }
+        return s
+    }
+
     // At least as wide as the label: short lines ("Rain None") mustn't leave it cut off ("CLOUDS & RAI").
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val room = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) 0
+            else MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+        lines.forEachIndexed { i, t ->
+            val s = raw[i] ?: return@forEachIndexed
+            val want = fit(s, t, room)
+            if (t.text.toString() != want) t.text = want
+        }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         val need = labelWidth + labelView.paddingLeft + labelView.paddingRight + paddingLeft + paddingRight
         if (need <= measuredWidth) return
@@ -77,6 +101,7 @@ class CalloutView(context: Context, val key: String) : LinearLayout(context) {
         labelView.text = c.label
         lines.forEachIndexed { i, t ->
             val v = c.lines.getOrNull(i)
+            raw[i] = v
             t.text = v ?: ""
             t.visibility = if (v == null) GONE else VISIBLE
         }

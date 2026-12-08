@@ -138,8 +138,8 @@ class QuickDataView(private val context: Context) {
         values["feels"]?.text = if (c.live) d?.feelsLikeC?.let(::deg) ?: approxFeels(c) else approxFeels(c)
         values["cloud"]?.text = "${(c.cloudCover * 100).roundToInt()}%"
         values["precip"]?.text = c.precipProb?.let { "$it%" } ?: none
-        values["wind"]?.text = "${c.windMph.roundToInt()} mph ${WeatherText.compass(c.windFromDeg)}"
-        windArrow.set(c.windTowardDeg, c.windMph)
+        values["wind"]?.text = "${c.reportedWindMph.roundToInt()} mph ${WeatherText.compass(c.windFromDeg)}"
+        windArrow.set(c.windTowardDeg, c.reportedWindMph)
         values["humidity"]?.text = d?.humidity?.let { "$it%" } ?: none
         values["dew"]?.text = d?.dewPointC?.let(::deg) ?: none
         val zone = ZoneOffset.ofTotalSeconds(d?.utcOffsetSec ?: 0)

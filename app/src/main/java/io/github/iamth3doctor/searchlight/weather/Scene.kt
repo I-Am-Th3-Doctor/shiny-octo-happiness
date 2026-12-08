@@ -45,6 +45,11 @@ data class SceneConditions(
     val sky: SceneModel.Sky = SceneModel.Sky.CLOUD,
     /** Between sunrise and sunset ([Daylight]): the sun is never drawn outside it. */
     val day: Boolean = true,
+    /**
+     * The wind as reported, mph: what the screen says. [windMph] is what the scene draws, which a
+     * wind alert raises (at least 30 mph) so the picture looks it; the words never show that.
+     */
+    val reportedWindMph: Double = windMph,
 ) {
     /** Where the wind blows to (0 north, 90 east): the way the scene's arrow points. */
     val windTowardDeg: Double get() = (windFromDeg + 180) % 360
@@ -212,6 +217,7 @@ object SceneModel {
             thunder = thunder,
             fog = fogOut,
             windMph = windOut,
+            reportedWindMph = windMph,
             windFromDeg = windFrom,
             sunAltDeg = sAlt * 180 / PI,
             sunAz = sAz,

@@ -52,6 +52,16 @@ class HeroReadingsTest {
         assertTrue(out.getValue("wind").lines.single().contains("12 mph"))
     }
 
+    @Test fun aWindAlertDrawsHarderWindButTheCalloutSaysTheReading() {
+        val advisory = WeatherAlert("w", "Wind Advisory", "", "Moderate", now - hour, now + 6 * hour, "", "", "NWS")
+        val windy = data.copy(alerts = listOf(advisory))
+        val c = SceneModel.at(windy, now, live = true)
+        assertTrue("the scene blows harder", c.windMph >= 30.0)
+        assertEquals(6.0, c.reportedWindMph, 0.01)
+        val wind = HeroReadings.callouts(windy, c, ::time).first { it.key == "wind" }.lines.single()
+        assertTrue(wind, wind.contains("6 mph") && !wind.contains("30"))
+    }
+
     @Test fun noReadingDashes() {
         val c = SceneModel.at(data, now, live = true)
         assertTrue(HeroReadings.callouts(null, c, ::time).all { it.lines == listOf("—") })

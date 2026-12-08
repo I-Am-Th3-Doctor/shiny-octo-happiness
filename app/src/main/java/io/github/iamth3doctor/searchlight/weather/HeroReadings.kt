@@ -78,7 +78,8 @@ object HeroReadings {
         val hour = d?.hourly?.let { hourAt(it, c.timeMs) }
         val feels = if (c.live) d?.feelsLikeC?.let { deg(it) } ?: "${approxFeelsF(c)}°" else "${approxFeelsF(c)}°"
         val pres = (if (c.live) d?.pressureHpa else hour?.pressureHpa ?: d?.pressureHpa)?.let { pressure(it) } ?: NONE
-        val wind = if (c.windMph < 0.5) "Calm" else "${arrow(c.windTowardDeg)} ${c.windMph.roundToInt()} mph ${WeatherText.compass(c.windFromDeg)}"
+        // The reported wind (an alert's stronger drawn wind is the picture's, not a reading).
+        val wind = if (c.reportedWindMph < 0.5) "Calm" else "${arrow(c.windTowardDeg)} ${c.reportedWindMph.roundToInt()} mph ${WeatherText.compass(c.windFromDeg)}"
         val uv = (if (c.live) d?.uvIndex?.let { maxOf(it, day?.uvMax ?: it) } ?: day?.uvMax else day?.uvMax ?: d?.uvIndex)
         return listOf(
             Callout(WIND, label(WIND), listOf(wind)),
