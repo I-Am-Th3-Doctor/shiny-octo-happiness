@@ -1400,6 +1400,7 @@ class WeatherSceneDeviceTest {
             assertNull(v.floating.background)
         }
         assertEquals("no text", emptyList<String>(), texts(v).map { it.text.toString() })
+        assertTrue("the temperature, drawn faint behind the visual", on(h) { v.floating.temperatureText }!!.endsWith("°"))
         assertFalse("no glyphs", on(h) { v.offlineShown || v.alertShown })
         val b = on(h) { android.graphics.RectF(v.floating.visualBounds).apply { offset(v.floating.left.toFloat(), v.floating.top.toFloat()) } }
         val (w, ht) = on(h) { v.width to v.height }

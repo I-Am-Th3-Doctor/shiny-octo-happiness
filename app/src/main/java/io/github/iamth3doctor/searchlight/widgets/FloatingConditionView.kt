@@ -64,8 +64,9 @@ object FloatingCondition {
  * sunset); the moon the same clay in pale white, by its real phase; rain a few plump blue
  * clay drops held still under the cloud; snow small white clay balls; a chunky yellow bolt; pale
  * clay fog bars. It moves the way the weather screen moves: the cloud drifting, snow falling, a
- * bolt now and then, and everything floating gently (the rain drops stay put). No sky, no
- * hills, no text: everything else is transparent.
+ * bolt now and then, and everything floating gently (the rain drops stay put). Behind it all,
+ * the temperature as one large, faint numeral. No sky, no hills, no other text: everything else
+ * is transparent.
  *
  * Which visual: the same rules as the weather screen ([SpongeArt.name]) — drops only when rain is
  * really falling, the moon by the real sunrise and sunset. It animates only while it can be seen,
@@ -272,6 +273,7 @@ class FloatingConditionView(context: Context) : View(context) {
         if (s <= 0f) return
         if (!animating && frames == 0L) step(0.0)
         visualBounds.setEmpty()
+        drawTemperature(canvas, c)
         when (k) {
             Kind.SUN -> drawSun(canvas, c, ox + s * 0.5f, oy + s * 0.5f + bob(), s * 0.30f)
             Kind.MOON -> drawMoon(canvas, c, ox + s * 0.5f, oy + s * 0.5f + bob(), s * 0.31f)
@@ -285,6 +287,34 @@ class FloatingConditionView(context: Context) : View(context) {
             Kind.SNOW -> { drawSnow(canvas); drawCloud(canvas, k) }
             Kind.FOG -> { drawCloud(canvas, k); drawFog(canvas) }
         }
+    }
+
+    /** The temperature behind the visual: big, faint white, a soft shadow so it reads on any wallpaper. */
+    private val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = TEMP_COLOR
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    }
+
+    /** What the background numeral says now ("48°"; tests). */
+    val temperatureText: String?
+        get() = conditions?.let { "${Math.round(it.tempC * 9 / 5 + 32)}°" }
+
+    /**
+     * The current temperature in °F as one large numeral centred in the square, drawn first so the
+     * cloud, sun, moon and rain sit on top of it and it shows around them.
+     */
+    private fun drawTemperature(canvas: Canvas, c: SceneConditions) {
+        val text = "${Math.round(c.tempC * 9 / 5 + 32)}°"
+        val s = side
+        // As big as fits: about two thirds of the square tall, never wider than it.
+        tempPaint.textSize = s * 0.62f
+        val w = tempPaint.measureText(text)
+        if (w > s * 0.94f) tempPaint.textSize *= s * 0.94f / w
+        tempPaint.setShadowLayer(s * 0.025f, 0f, s * 0.008f, TEMP_SHADOW)
+        val fm = tempPaint.fontMetrics
+        val baseline = oy + s * 0.5f - (fm.ascent + fm.descent) / 2
+        canvas.drawText(text, ox + s * 0.5f, baseline, tempPaint)
     }
 
     /** A soft clay shadow under a shape: the shape, blurred, a little lower. */
@@ -585,6 +615,10 @@ class FloatingConditionView(context: Context) : View(context) {
         private val CLOUD_BLACK = Triple(0x5A8A8C96, 0xFF2A2B30.toInt(), 0xFF0E0E11.toInt())
         private val SNOW = Triple(0xFFFFFFFF.toInt(), 0xFFF1F3F8.toInt(), 0xFFB9BFCC.toInt())
         private val FOG = Triple(0xFFF2F3F6.toInt(), 0xFFD6D8DE.toInt(), 0xFFA9ADB8.toInt())
+        /** The background temperature: semi-transparent white, and its soft shadow. */
+        private const val TEMP_COLOR = 0x59FFFFFF
+        private const val TEMP_SHADOW = 0x38000000
+
         /** Rain drops: the same blue, in clay (lit, body, shade), and the soft shine on each. */
         private val RAIN_CLAY = Triple(0xFF8EC2FF.toInt(), 0xFF3C7FD6.toInt(), 0xFF1E4C96.toInt())
         private const val DROP_SHINE = 0xA6FFFFFF.toInt()
