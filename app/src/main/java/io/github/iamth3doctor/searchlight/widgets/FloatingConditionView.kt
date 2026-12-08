@@ -61,10 +61,11 @@ object FloatingCondition {
  * clay (claymorphism): matte, puffy shapes that look molded, lit softly from the upper left, with
  * a soft shadow under each and almost no fine detail. The cloud is smooth merged spheres on a
  * rounded base in matte black; the sun a flat, bold disc in yellow (red low at sunrise and
- * sunset); the moon the same clay in pale white, by its real phase; rain short, thick blue
- * streaks; snow small white clay balls; a chunky yellow bolt; pale clay fog bars. It moves the way
- * the weather screen moves: the cloud drifting, rain and snow falling, a bolt now and then, and
- * everything floating gently. No sky, no hills, no text: everything else is transparent.
+ * sunset); the moon the same clay in pale white, by its real phase; rain a few plump blue
+ * clay drops held still under the cloud; snow small white clay balls; a chunky yellow bolt; pale
+ * clay fog bars. It moves the way the weather screen moves: the cloud drifting, snow falling, a
+ * bolt now and then, and everything floating gently (the rain drops stay put). No sky, no
+ * hills, no text: everything else is transparent.
  *
  * Which visual: the same rules as the weather screen ([SpongeArt.name]) — drops only when rain is
  * really falling, the moon by the real sunrise and sunset. It animates only while it can be seen,
@@ -92,8 +93,8 @@ class FloatingConditionView(context: Context) : View(context) {
         private set
     var frames = 0L
         private set
-    /** Rain streaks falling now (tests). */
-    val dropCount: Int get() = if (kind == Kind.RAIN || kind == Kind.STORM) drops else 0
+    /** Rain drops drawn (tests): a fixed few, under the cloud. */
+    val dropCount: Int get() = if (kind == Kind.RAIN || kind == Kind.STORM) RAIN_DROPS.size / 3 else 0
     /** Where the visual is drawn, in this view (tests). */
     val visualBounds = RectF()
 
@@ -170,7 +171,6 @@ class FloatingConditionView(context: Context) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        drops = 0
         flakes = 0
         updateRunning()
     }
@@ -202,47 +202,15 @@ class FloatingConditionView(context: Context) : View(context) {
         val amount = (abs(wind) / 35).coerceIn(0.0, 0.5)
         gust = 1 + amount * (0.6 * sin(time * 0.9) + 0.4 * sin(time * 0.37 + 1.7))
         when (kind) {
-            Kind.RAIN, Kind.STORM -> stepRain(dt, c)
             Kind.SNOW -> stepSnow(dt, c)
             else -> {}
         }
         if (kind == Kind.STORM) stepLightning(dt)
     }
 
-    // Rain: streaks from the cloud's underside down to the bottom, slanted by the wind.
-    private val rx = FloatArray(DROP_CAP)
-    private val ry = FloatArray(DROP_CAP)
-    private val rs = FloatArray(DROP_CAP)
-    private var drops = 0
-    private val lines = FloatArray(DROP_CAP * 4)
-
-    private fun rainVelocity(c: SceneConditions): Pair<Float, Float> {
-        val d = resources.displayMetrics.density
-        val vy = (ScenePhysics.fallSpeed(c.rain) * d * 0.55).toFloat()
-        val vx = (ScenePhysics.drift(wind) * gust * d * 0.55).toFloat()
-        return vx to vy
-    }
-
     private fun rainTop(): Float { val (_, cy, cw) = cloudBox(kind ?: Kind.RAIN); return oy + side * (cy + cw * 0.14f) }
 
     private fun dropX(): Float { val (cx, _, cw) = cloudBox(kind ?: Kind.RAIN); return ox + side * (cx + (rnd.nextFloat() - 0.5f) * cw * 0.78f) }
-
-    private fun stepRain(dt: Double, c: SceneConditions) {
-        val want = (18 + 34 * c.rain.coerceIn(0.0, 1.0)).toInt().coerceAtMost(DROP_CAP)
-        val top = rainTop()
-        val bottom = oy + side
-        while (drops < want) {
-            rx[drops] = dropX(); ry[drops] = top + rnd.nextFloat() * (bottom - top); rs[drops] = 0.8f + rnd.nextFloat() * 0.45f
-            drops++
-        }
-        if (drops > want) drops = want
-        val (vx, vy) = rainVelocity(c)
-        for (i in 0 until drops) {
-            ry[i] += vy * rs[i] * dt.toFloat()
-            rx[i] += vx * rs[i] * dt.toFloat()
-            if (ry[i] > bottom) { ry[i] = top; rx[i] = dropX() }
-        }
-    }
 
     // Snow: soft flakes falling from the cloud, swaying.
     private val sx = FloatArray(FLAKE_CAP)
@@ -289,7 +257,6 @@ class FloatingConditionView(context: Context) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val streakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
     private val moonPath = Path()
@@ -313,8 +280,8 @@ class FloatingConditionView(context: Context) : View(context) {
             Kind.CLOUD -> drawCloud(canvas, k)
             Kind.OVERCAST -> drawDeck(canvas)
             Kind.CLOUDY_MOON -> { drawMoon(canvas, c, ox + s * 0.36f, oy + s * 0.32f + bob(1.3), s * 0.22f); drawCloud(canvas, k) }
-            Kind.RAIN -> { drawRain(canvas, c); drawCloud(canvas, k) }
-            Kind.STORM -> { drawRain(canvas, c); drawBolt(canvas); drawCloud(canvas, k) }
+            Kind.RAIN -> { drawRain(canvas); drawCloud(canvas, k) }
+            Kind.STORM -> { drawRain(canvas); drawBolt(canvas); drawCloud(canvas, k) }
             Kind.SNOW -> { drawSnow(canvas); drawCloud(canvas, k) }
             Kind.FOG -> { drawCloud(canvas, k); drawFog(canvas) }
         }
@@ -510,28 +477,40 @@ class FloatingConditionView(context: Context) : View(context) {
         visualBounds.union(cx - 0.98f * hw, cy - 0.48f * hw, cx + 0.98f * hw, cy + 0.44f * hw)
     }
 
-    /** Rain: short, thick, rounded clay streaks in blue, a lighter edge on each. */
-    private fun drawRain(canvas: Canvas, c: SceneConditions) {
-        if (drops == 0) return
-        val (vx, vy) = rainVelocity(c)
-        val len = 0.045f
-        for (i in 0 until drops) {
-            val j = i * 4
-            lines[j] = rx[i]; lines[j + 1] = ry[i]
-            lines[j + 2] = rx[i] - vx * rs[i] * len; lines[j + 3] = ry[i] - vy * rs[i] * len
+    /** A raindrop of radius 1: a round bead, drawn up to a soft point 1.9 above its centre. */
+    private val unitDrop = Path().apply {
+        moveTo(0f, -1.9f)
+        cubicTo(0.35f, -1.35f, 1f, -0.75f, 1f, 0f)
+        arcTo(RectF(-1f, -1f, 1f, 1f), 0f, 180f, false)
+        cubicTo(-1f, -0.75f, -0.35f, -1.35f, 0f, -1.9f)
+        close()
+    }
+    private val dropPath = Path()
+    private val dropMatrix = android.graphics.Matrix()
+
+    /**
+     * Rain: a few plump clay drops in blue, fixed under the cloud (they don't fall): each lit from
+     * the upper left and darker underneath like the cloud, with a soft highlight and shadow.
+     */
+    private fun drawRain(canvas: Canvas) {
+        val s = side
+        val (light, base, dark) = RAIN_CLAY
+        paint.style = Paint.Style.FILL
+        for (i in RAIN_DROPS.indices step 3) {
+            val x = ox + s * RAIN_DROPS[i]
+            val y = oy + s * RAIN_DROPS[i + 1]
+            val r = s * DROP_R * RAIN_DROPS[i + 2]
+            dropMatrix.setScale(r, r)
+            dropMatrix.postTranslate(x, y)
+            unitDrop.transform(dropMatrix, dropPath)
+            dropShadow(canvas, dropPath, r * 2.2f, 70)
+            paint.shader = clayShader(x, y - r * 0.3f, r * 1.15f, light, base, dark)
+            canvas.drawPath(dropPath, paint)
+            paint.shader = RadialGradient(x - r * 0.38f, y - r * 0.42f, r * 0.42f, intArrayOf(DROP_SHINE, DROP_SHINE and 0x00FFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawCircle(x - r * 0.38f, y - r * 0.42f, r * 0.42f, paint)
+            visualBounds.union(x - r, y - 1.9f * r, x + r, y + r)
         }
-        val d = resources.displayMetrics.density
-        canvas.save()
-        canvas.clipRect(ox, rainTop(), ox + side, oy + side)
-        streakPaint.strokeWidth = 4.2f * d
-        streakPaint.color = RAIN_DARK
-        canvas.drawLines(lines, 0, drops * 4, streakPaint)
-        canvas.translate(-0.8f * d, -0.8f * d)
-        streakPaint.strokeWidth = 2.4f * d
-        streakPaint.color = RAIN_LIGHT
-        canvas.drawLines(lines, 0, drops * 4, streakPaint)
-        canvas.restore()
-        visualBounds.union(ox + side * 0.1f, rainTop(), ox + side * 0.9f, oy + side)
+        paint.shader = null
     }
 
     /** One small white clay ball, drawn for every flake. */
@@ -596,7 +575,6 @@ class FloatingConditionView(context: Context) : View(context) {
 
     companion object {
         private const val FRAME_MS = 1000L / 24
-        private const val DROP_CAP = 64
         private const val FLAKE_CAP = 40
 
         // Clay colours: (lit, body, shade).
@@ -607,8 +585,20 @@ class FloatingConditionView(context: Context) : View(context) {
         private val CLOUD_BLACK = Triple(0x5A8A8C96, 0xFF2A2B30.toInt(), 0xFF0E0E11.toInt())
         private val SNOW = Triple(0xFFFFFFFF.toInt(), 0xFFF1F3F8.toInt(), 0xFFB9BFCC.toInt())
         private val FOG = Triple(0xFFF2F3F6.toInt(), 0xFFD6D8DE.toInt(), 0xFFA9ADB8.toInt())
-        private const val RAIN_DARK = 0xFF3C7FD6.toInt()
-        private const val RAIN_LIGHT = 0xFF8EC2FF.toInt()
+        /** Rain drops: the same blue, in clay (lit, body, shade), and the soft shine on each. */
+        private val RAIN_CLAY = Triple(0xFF8EC2FF.toInt(), 0xFF3C7FD6.toInt(), 0xFF1E4C96.toInt())
+        private const val DROP_SHINE = 0xA6FFFFFF.toInt()
+        /** A drop's radius at size 1, as a fraction of the square. */
+        private const val DROP_R = 0.045f
+        /** The drops: (x, y, size), x and y fractions of the square; two staggered rows under the cloud. */
+        private val RAIN_DROPS = floatArrayOf(
+            0.26f, 0.71f, 1.00f,
+            0.44f, 0.80f, 0.85f,
+            0.61f, 0.71f, 1.10f,
+            0.78f, 0.81f, 0.90f,
+            0.34f, 0.92f, 0.80f,
+            0.69f, 0.92f, 0.95f,
+        )
 
         /** The cloud's spheres: (dx, dy, r) as fractions of its half-width, over a rounded base. */
         private val SPHERES = floatArrayOf(

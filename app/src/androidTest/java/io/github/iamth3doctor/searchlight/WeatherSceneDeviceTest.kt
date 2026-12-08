@@ -1421,7 +1421,7 @@ class WeatherSceneDeviceTest {
         val f0 = frames(h, v)
         Thread.sleep(1000)
         assertTrue("frames advance on home", frames(h, v) > f0 + 10)
-        waitFor("rain falling") { on(h) { v.floating.dropCount > 10 } }
+        waitFor("the rain drops under the cloud") { on(h) { v.floating.dropCount > 0 } }
         // Same reading as the Weather tile.
         val tile = tileLine(h)
         assertTrue("tile: $tile", tile.contains("52°F"))
