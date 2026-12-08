@@ -491,12 +491,13 @@ class FloatingConditionView(context: Context) : View(context) {
         val s = side
         val (fx, fy, fw) = cloudBox(Kind.OVERCAST)
         val dir = if (wind < -3) -1f else 1f
-        // Behind: higher up and a little narrower, drifting slower and out of step.
-        val bhw = s * 0.88f / 2
+        // Behind: well above the front and clearly narrower, so most of it shows over the deck and
+        // its ends stand clear of the front's outline; drifting slower and out of step.
+        val bhw = s * 0.72f / 2
         buildLayer(deckBack, bhw, DECK_BACK, 0.30f, DECK_BACK_CLAY)
         val bSway = (sin(time * 0.16 + 2.0) * 0.03 + sin(time * 0.41) * 0.008).toFloat() * s * dir
         val bx = ox + s * 0.5f + bSway
-        val by = oy + s * 0.40f + bob(3.0)
+        val by = oy + s * 0.34f + bob(3.0)
         drawLayer(canvas, deckBack, bx, by, bhw, 70)
         // In front: the ceiling, drifting and floating as the cloud does.
         val hw = s * fw / 2
@@ -618,8 +619,8 @@ class FloatingConditionView(context: Context) : View(context) {
 
         /** The overcast deck in front: deeper near-black underneath, a fainter highlight on top. */
         private val DECK_CLAY = Triple(0x2E8A8C96, 0xFF232428.toInt(), 0xFF060608.toInt())
-        /** The layer behind it: a shade paler, so the two read apart. */
-        private val DECK_BACK_CLAY = Triple(0x248A8C96, 0xFF3A3B41.toInt(), 0xFF1A1B1F.toInt())
+        /** The layer behind it: a clear step paler (slate grey), so the two read as two layers. */
+        private val DECK_BACK_CLAY = Triple(0x4AB4B7C0, 0xFF5C5E66.toInt(), 0xFF3A3C43.toInt())
         /** The deck's front: low, broad spheres, a flat top (half-widths, as [SPHERES]). */
         private val DECK_FRONT = floatArrayOf(
             -0.64f, 0.02f, 0.30f,
