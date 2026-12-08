@@ -64,9 +64,9 @@ object FloatingCondition {
  * sunset); the moon the same clay in pale white, by its real phase; rain a few plump blue
  * clay drops held still under the cloud; snow small white clay balls; a chunky yellow bolt; pale
  * clay fog bars. It moves the way the weather screen moves: the cloud drifting, snow falling, a
- * bolt now and then, and everything floating gently (the rain drops stay put). Behind it all,
- * the temperature as one large, faint numeral. No sky, no hills, no other text: everything else
- * is transparent.
+ * bolt now and then, and everything floating gently (the rain drops stay put). Behind it, across
+ * the top, the temperature: one big, bold blue numeral, the visual lower in front of its bottom
+ * tips. No sky, no hills, no other text: everything else is transparent.
  *
  * Which visual: the same rules as the weather screen ([SpongeArt.name]) — drops only when rain is
  * really falling, the moon by the real sunrise and sunset. It animates only while it can be seen,
@@ -273,7 +273,19 @@ class FloatingConditionView(context: Context) : View(context) {
         if (s <= 0f) return
         if (!animating && frames == 0L) step(0.0)
         visualBounds.setEmpty()
-        drawTemperature(canvas, c)
+        val digitsBottom = drawTemperature(canvas, c)
+        // The visual sits lower, in front of the digits' bottom tips: its top just above where they
+        // end, its bottom near the square's. Moved down as it is; made smaller only when it's too
+        // tall to fit there (rain and snow, with what falls beneath the cloud).
+        val (top, bottom) = extentOf(k)
+        val to = digitsBottom - VISUAL_OVERLAP
+        val scale = min(1f, (VISUAL_BOTTOM - to) / (bottom - top))
+        val cx = ox + s * 0.5f
+        visualMatrix.setTranslate(-cx, -(oy + s * top))
+        visualMatrix.postScale(scale, scale)
+        visualMatrix.postTranslate(cx, oy + s * to)
+        canvas.save()
+        canvas.concat(visualMatrix)
         when (k) {
             Kind.SUN -> drawSun(canvas, c, ox + s * 0.5f, oy + s * 0.5f + bob(), s * 0.30f)
             Kind.MOON -> drawMoon(canvas, c, ox + s * 0.5f, oy + s * 0.5f + bob(), s * 0.31f)
@@ -287,42 +299,54 @@ class FloatingConditionView(context: Context) : View(context) {
             Kind.SNOW -> { drawSnow(canvas); drawCloud(canvas, k) }
             Kind.FOG -> { drawCloud(canvas, k); drawFog(canvas) }
         }
+        canvas.restore()
+        visualMatrix.mapRect(visualBounds)
     }
 
-    /** The temperature behind the visual: big, faint white, a soft shadow so it reads on any wallpaper. */
+    private val visualMatrix = android.graphics.Matrix()
+
+    /** Where each visual reaches, top and bottom, as drawn (fractions of the square). */
+    private fun extentOf(k: Kind): Pair<Float, Float> = when (k) {
+        Kind.SUN -> 0.20f to 0.80f
+        Kind.MOON -> 0.19f to 0.81f
+        Kind.PARTLY_SUN, Kind.PARTLY_MOON -> 0.11f to 0.82f
+        Kind.CLOUD -> 0.22f to 0.75f
+        Kind.CLOUDY_MOON -> 0.10f to 0.75f
+        Kind.OVERCAST -> 0.20f to 0.84f
+        Kind.RAIN, Kind.STORM -> 0.06f to 0.97f
+        Kind.SNOW -> 0.06f to 1.0f
+        Kind.FOG -> 0.09f to 0.88f
+    }
+
+    /** The temperature across the top: big, bold, solid blue, a soft shadow like the clay shapes'. */
     private val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = TEMP_COLOR
         textAlign = Paint.Align.CENTER
-        // Condensed bold: tall digits for their width, so they reach above and below the cloud.
-        typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
     }
 
     private val tempBounds = android.graphics.Rect()
 
-    /** What the background numeral says now ("48°"; tests). */
+    /** What the numeral says now ("48°"; tests). */
     val temperatureText: String?
         get() = conditions?.let { "${Math.round(it.tempC * 9 / 5 + 32)}°" }
 
     /**
-     * The current temperature in °F as one large numeral centred in the square, drawn first so the
-     * cloud, sun, moon and rain sit on top of it. It's bigger than any of them: the digits stand
-     * from about 0.11 to 0.89 of the square (above the big cloud's top at 0.22 and below its
-     * underside at 0.74, and past the deck's), and run a little wider than the widget, so they frame
-     * the visual on every side; the widget's edges crop what runs over.
+     * The current temperature in °F, big, bold and solid blue, across the top of the square: as
+     * wide as fits, its digits' top near the square's. Drawn first, so the visual (moved lower) sits
+     * in front of the digits' bottom tips. Returns where the digits end (a fraction of the square).
      */
-    private fun drawTemperature(canvas: Canvas, c: SceneConditions) {
+    private fun drawTemperature(canvas: Canvas, c: SceneConditions): Float {
         val text = "${Math.round(c.tempC * 9 / 5 + 32)}°"
         val s = side
         tempPaint.textSize = s * TEMP_SIZE
-        // Narrowed (not shrunk) to just over the widget's width, so the height stays.
-        tempPaint.textScaleX = 1f
         val w = tempPaint.measureText(text)
-        val room = width * 1.1f
-        tempPaint.textScaleX = if (w > room) (room / w).coerceAtLeast(0.62f) else 1f
-        tempPaint.setShadowLayer(s * 0.025f, 0f, s * 0.008f, TEMP_SHADOW)
-        // The digits themselves centred (not the font's line box), so they reach equally up and down.
+        if (w > s * TEMP_WIDTH) tempPaint.textSize *= s * TEMP_WIDTH / w
+        tempPaint.setShadowLayer(s * 0.02f, 0f, s * 0.008f, TEMP_SHADOW)
         tempPaint.getTextBounds(text, 0, text.length, tempBounds)
-        canvas.drawText(text, ox + s * 0.5f, oy + s * 0.5f - tempBounds.exactCenterY(), tempPaint)
+        val baseline = oy + s * TEMP_TOP - tempBounds.top
+        canvas.drawText(text, ox + s * 0.5f, baseline, tempPaint)
+        return (baseline + tempBounds.bottom - oy) / s
     }
 
     /** A soft clay shadow under a shape: the shape, blurred, a little lower. */
@@ -623,10 +647,15 @@ class FloatingConditionView(context: Context) : View(context) {
         private val CLOUD_BLACK = Triple(0x5A8A8C96, 0xFF2A2B30.toInt(), 0xFF0E0E11.toInt())
         private val SNOW = Triple(0xFFFFFFFF.toInt(), 0xFFF1F3F8.toInt(), 0xFFB9BFCC.toInt())
         private val FOG = Triple(0xFFF2F3F6.toInt(), 0xFFD6D8DE.toInt(), 0xFFA9ADB8.toInt())
-        /** The background temperature: semi-transparent white, and its soft shadow. */
-        private const val TEMP_COLOR = 0x80FFFFFF.toInt()
-        /** The numeral's size, a fraction of the square: its digits about 0.78 of the square tall. */
-        private const val TEMP_SIZE = 1.1f
+        /** The temperature: solid medium blue, and its soft shadow. */
+        private const val TEMP_COLOR = 0xFF6F9FD0.toInt()
+        /** Its size (a fraction of the square) unless that's too wide, its widest, and its top. */
+        private const val TEMP_SIZE = 0.66f
+        private const val TEMP_WIDTH = 0.94f
+        private const val TEMP_TOP = 0.03f
+        /** The visual: how far it comes up over the digits, and where its bottom sits (of the square). */
+        private const val VISUAL_OVERLAP = 0.07f
+        private const val VISUAL_BOTTOM = 0.98f
         private const val TEMP_SHADOW = 0x38000000
 
         /** Rain drops: the same blue, in clay (lit, body, shade), and the soft shine on each. */
