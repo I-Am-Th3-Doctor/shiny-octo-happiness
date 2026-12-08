@@ -293,8 +293,11 @@ class FloatingConditionView(context: Context) : View(context) {
     private val tempPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = TEMP_COLOR
         textAlign = Paint.Align.CENTER
-        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        // Condensed bold: tall digits for their width, so they reach above and below the cloud.
+        typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
     }
+
+    private val tempBounds = android.graphics.Rect()
 
     /** What the background numeral says now ("48°"; tests). */
     val temperatureText: String?
@@ -302,19 +305,24 @@ class FloatingConditionView(context: Context) : View(context) {
 
     /**
      * The current temperature in °F as one large numeral centred in the square, drawn first so the
-     * cloud, sun, moon and rain sit on top of it and it shows around them.
+     * cloud, sun, moon and rain sit on top of it. It's bigger than any of them: the digits stand
+     * from about 0.11 to 0.89 of the square (above the big cloud's top at 0.22 and below its
+     * underside at 0.74, and past the deck's), and run a little wider than the widget, so they frame
+     * the visual on every side; the widget's edges crop what runs over.
      */
     private fun drawTemperature(canvas: Canvas, c: SceneConditions) {
         val text = "${Math.round(c.tempC * 9 / 5 + 32)}°"
         val s = side
-        // As big as fits: about two thirds of the square tall, never wider than it.
-        tempPaint.textSize = s * 0.62f
+        tempPaint.textSize = s * TEMP_SIZE
+        // Narrowed (not shrunk) to just over the widget's width, so the height stays.
+        tempPaint.textScaleX = 1f
         val w = tempPaint.measureText(text)
-        if (w > s * 0.94f) tempPaint.textSize *= s * 0.94f / w
+        val room = width * 1.1f
+        tempPaint.textScaleX = if (w > room) (room / w).coerceAtLeast(0.62f) else 1f
         tempPaint.setShadowLayer(s * 0.025f, 0f, s * 0.008f, TEMP_SHADOW)
-        val fm = tempPaint.fontMetrics
-        val baseline = oy + s * 0.5f - (fm.ascent + fm.descent) / 2
-        canvas.drawText(text, ox + s * 0.5f, baseline, tempPaint)
+        // The digits themselves centred (not the font's line box), so they reach equally up and down.
+        tempPaint.getTextBounds(text, 0, text.length, tempBounds)
+        canvas.drawText(text, ox + s * 0.5f, oy + s * 0.5f - tempBounds.exactCenterY(), tempPaint)
     }
 
     /** A soft clay shadow under a shape: the shape, blurred, a little lower. */
@@ -616,7 +624,9 @@ class FloatingConditionView(context: Context) : View(context) {
         private val SNOW = Triple(0xFFFFFFFF.toInt(), 0xFFF1F3F8.toInt(), 0xFFB9BFCC.toInt())
         private val FOG = Triple(0xFFF2F3F6.toInt(), 0xFFD6D8DE.toInt(), 0xFFA9ADB8.toInt())
         /** The background temperature: semi-transparent white, and its soft shadow. */
-        private const val TEMP_COLOR = 0x59FFFFFF
+        private const val TEMP_COLOR = 0x80FFFFFF.toInt()
+        /** The numeral's size, a fraction of the square: its digits about 0.78 of the square tall. */
+        private const val TEMP_SIZE = 1.1f
         private const val TEMP_SHADOW = 0x38000000
 
         /** Rain drops: the same blue, in clay (lit, body, shade), and the soft shine on each. */
