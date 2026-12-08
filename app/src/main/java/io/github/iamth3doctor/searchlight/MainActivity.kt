@@ -1406,7 +1406,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
      */
     private fun updateBarEnd() {
         val q = query()
-        barContact = if (q.isBlank()) null
+        // An exact switch word ("torch", "wifi on"...) wins the bar's end over any contact it loosely matches.
+        val exactSwitch = q.trim().lowercase() in EXACT_SWITCH_WORDS
+        barContact = if (q.isBlank() || exactSwitch) null
         else shownResults.firstNotNullOfOrNull { (it as? SearchResult.Contact)?.entry?.takeIf { e -> e.number != null } }
         val contact = barContact != null
         binding.barCall.isVisible = contact
@@ -1418,6 +1420,10 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         val switchShown = searchSwitch.update(if (contact) "" else q)
         binding.clearButton.isVisible = q.isNotEmpty() && !contact && !switchShown
     }
+
+    /** The switch words, and their on/off commands, that always get the switch at the bar's end. */
+    private val EXACT_SWITCH_WORDS = listOf("wifi", "bluetooth", "torch")
+        .flatMap { listOf(it, "$it on", "$it off") }.toSet()
 
     /** What the results panel shows now (device tests read it). */
     private var shownResults: List<SearchResult> = emptyList()
