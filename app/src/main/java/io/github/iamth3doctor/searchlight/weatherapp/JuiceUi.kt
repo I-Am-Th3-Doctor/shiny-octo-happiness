@@ -240,7 +240,8 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         }, wrap(dp(4f)))
         val wet = (mm ?: 0.0) > 0.0 || (chance ?: 0) >= 30
         if (wet) box.addView(f.text(11f, FlatType.BOLD).apply {
-            text = listOfNotNull((mm ?: 0.0).takeIf { it > 0 }?.let { inches(it) }, chance?.takeIf { it > 0 }?.let { "$it%" }).joinToString(" · ")
+            text = listOfNotNull(chance?.takeIf { it > 0 }?.let { "$it%" }, (mm ?: 0.0).takeIf { it > 0 }?.let { inches(it) }).joinToString("\n")
+            gravity = Gravity.CENTER
             setTextColor(ink)
             tag = "weather_juice_hour_rain"
         }, wrap(dp(4f)))
@@ -467,19 +468,23 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         }
 
         // Hourly / Daily, and the cards.
-        val tabs = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        // Each tab is one line of type, as wide as its word, its underline drawn under it (the
+        // active one); nothing in the row can stretch a tab or squeeze the other.
+        val tabs = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         for ((isDaily, res) in listOf(false to R.string.weather_juice_hourly, true to R.string.weather_juice_daily)) {
             val on = daily == isDaily
-            val t = column().apply {
+            tabs.addView(f.text(18f, if (on) FlatType.BOLD else FlatType.MEDIUM, dim = !on).apply {
+                text = a.getString(res)
+                maxLines = 1
+                setPadding(dp(4f), dp(6f), dp(4f), dp(10f))
+                if (on) background = android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(GradientDrawable().apply { setColor(skin.ink) })).apply {
+                    setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+                    setLayerHeight(0, dp(3.5f))
+                }
                 isClickable = true
                 tag = "weather_juice_tab_" + (if (isDaily) "daily" else "hourly")
                 setOnClickListener { if (daily != isDaily) { daily = isDaily; a.render() } }
-            }
-            t.addView(f.text(18f, if (on) FlatType.BOLD else FlatType.MEDIUM, dim = !on).apply {
-                text = a.getString(res); setPadding(dp(4f), dp(6f), dp(4f), dp(6f))
-            })
-            t.addView(View(a).apply { setBackgroundColor(if (on) skin.ink else 0) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3.5f)))
-            tabs.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(40f) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(32f) })
         }
         heroBody.addView(tabs, lp(dp(24f)))
         heroBody.addRule(JuiceColors.HAIRLINE, 1f)
