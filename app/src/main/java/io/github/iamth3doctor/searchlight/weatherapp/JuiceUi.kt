@@ -275,7 +275,7 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         return scroller(row, "weather_juice_daily_cards")
     }
 
-    private val scrollX = HashMap<String, Int>()
+    private val savedX = HashMap<String, Int>()
 
     /** A sideways row that keeps where it was scrolled to across redraws. */
     private fun scroller(row: View, key: String) = HorizontalScrollView(a).apply {
@@ -283,9 +283,9 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         clipToPadding = false
         tag = key
         addView(row)
-        val x = scrollX[key] ?: 0
+        val x = savedX[key] ?: 0
         if (x > 0) post { scrollTo(x, 0) }
-        setOnScrollChangeListener { _, sx, _, _, _ -> scrollX[key] = sx }
+        setOnScrollChangeListener { _, sx, _, _, _ -> savedX[key] = sx }
     }
 
     private fun dayName(data: WeatherData, day: DayPoint, i: Int, short: Boolean): String {
