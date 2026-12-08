@@ -31,9 +31,12 @@ import kotlin.math.sin
 
 /** Which one visual the 2x2 shows for the weather now: the weather screen's rules ([SpongeArt.name]). */
 object FloatingCondition {
-    enum class Kind { SUN, MOON, PARTLY_SUN, PARTLY_MOON, CLOUD, CLOUDY_MOON, RAIN, SNOW, STORM, FOG }
+    enum class Kind { SUN, MOON, PARTLY_SUN, PARTLY_MOON, CLOUD, CLOUDY_MOON, OVERCAST, RAIN, SNOW, STORM, FOG }
 
-    fun of(c: SceneConditions): Kind = when (SpongeArt.name(c.code, c.sky, c.thunder, c.day)) {
+    /** Overcast (code 3) from this cloud cover up: the heavier deck instead of the one cloud. */
+    const val OVERCAST_COVER = 0.9
+
+    fun of(c: SceneConditions): Kind = when (val name = SpongeArt.name(c.code, c.sky, c.thunder, c.day)) {
         "thunder" -> Kind.STORM
         "snow" -> Kind.SNOW
         "rain" -> Kind.RAIN
@@ -42,8 +45,13 @@ object FloatingCondition {
         "clear_night" -> Kind.MOON
         "partly_day" -> Kind.PARTLY_SUN
         "partly_night" -> Kind.PARTLY_MOON
-        // Overcast at night: the same big cloud, with the moon beside it (as the Sponge widget).
-        "cloudy_night" -> Kind.CLOUDY_MOON
+        "cloudy_day", "cloudy_night" -> when {
+            // Code 3 with the sky (nearly) all cloud: the deck, day or night (it hides the moon).
+            c.code == 3 && c.cloudCover >= OVERCAST_COVER -> Kind.OVERCAST
+            // Cloudy at night: the same big cloud, with the moon beside it (as the Sponge widget).
+            name == "cloudy_night" -> Kind.CLOUDY_MOON
+            else -> Kind.CLOUD
+        }
         else -> Kind.CLOUD
     }
 }
@@ -178,6 +186,7 @@ class FloatingConditionView(context: Context) : View(context) {
         Kind.CLOUD, Kind.CLOUDY_MOON -> Triple(0.5f, 0.56f, 0.92f)
         Kind.PARTLY_SUN, Kind.PARTLY_MOON -> Triple(0.58f, 0.66f, 0.76f)
         Kind.FOG -> Triple(0.5f, 0.40f, 0.84f)
+        Kind.OVERCAST -> Triple(0.5f, 0.62f, 0.98f) // the deck: wider and lower
         else -> Triple(0.5f, 0.40f, 0.92f) // rain, snow, storm: room underneath for what falls
     }
 
@@ -302,6 +311,7 @@ class FloatingConditionView(context: Context) : View(context) {
             Kind.PARTLY_SUN -> { drawSun(canvas, c, ox + s * 0.36f, oy + s * 0.34f + bob(1.3), s * 0.21f); drawCloud(canvas, k) }
             Kind.PARTLY_MOON -> { drawMoon(canvas, c, ox + s * 0.36f, oy + s * 0.32f + bob(1.3), s * 0.22f); drawCloud(canvas, k) }
             Kind.CLOUD -> drawCloud(canvas, k)
+            Kind.OVERCAST -> drawDeck(canvas)
             Kind.CLOUDY_MOON -> { drawMoon(canvas, c, ox + s * 0.36f, oy + s * 0.32f + bob(1.3), s * 0.22f); drawCloud(canvas, k) }
             Kind.RAIN -> { drawRain(canvas, c); drawCloud(canvas, k) }
             Kind.STORM -> { drawRain(canvas, c); drawBolt(canvas); drawCloud(canvas, k) }
@@ -420,6 +430,85 @@ class FloatingConditionView(context: Context) : View(context) {
         visualBounds.union(cx - 0.92f * hw, cy - 0.74f * hw, cx + 0.92f * hw, cy + 0.40f * hw)
     }
 
+    /** One layer of the overcast deck: its outline and shading, made once per size. */
+    private class Layer {
+        val path = Path()
+        var forHw = -1f
+        var shade: Shader? = null
+        var highlights: List<Shader> = emptyList()
+    }
+
+    private val deckBack = Layer()
+    private val deckFront = Layer()
+
+    /** A flat-topped clay layer: [spheres] (dx, dy, r, in half-widths) over a base [bottom] deep. */
+    private fun buildLayer(l: Layer, hw: Float, spheres: FloatArray, bottom: Float, colours: Triple<Int, Int, Int>) {
+        if (l.forHw == hw) return
+        l.forHw = hw
+        l.path.reset()
+        rect.set(-0.98f * hw, -0.03f * hw, 0.98f * hw, bottom * hw)
+        l.path.addRoundRect(rect, 0.2f * hw, 0.2f * hw, Path.Direction.CW)
+        var top = 0f
+        for (i in spheres.indices step 3) {
+            spherePath.reset()
+            spherePath.addCircle(spheres[i] * hw, spheres[i + 1] * hw, spheres[i + 2] * hw, Path.Direction.CW)
+            l.path.op(spherePath, Path.Op.UNION)
+            top = minOf(top, spheres[i + 1] - spheres[i + 2])
+        }
+        val (light, base, dark) = colours
+        // Body most of the way down, then a deep, near-black underside.
+        l.shade = LinearGradient(0f, top * hw, 0f, bottom * hw, intArrayOf(base, base, dark), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+        l.highlights = spheres.indices.step(3).map { i ->
+            val x = spheres[i] * hw
+            val y = spheres[i + 1] * hw
+            val r = spheres[i + 2] * hw
+            RadialGradient(x - r * 0.3f, y - r * 0.45f, r * 0.95f, intArrayOf(light, light and 0x00FFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        }
+    }
+
+    private fun drawLayer(canvas: Canvas, l: Layer, cx: Float, cy: Float, hw: Float, shadowAlpha: Int) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        dropShadow(canvas, l.path, hw * 1.4f, shadowAlpha)
+        paint.style = Paint.Style.FILL
+        paint.shader = l.shade
+        canvas.drawPath(l.path, paint)
+        canvas.clipPath(l.path)
+        for (sh in l.highlights) {
+            paint.shader = sh
+            canvas.drawPath(l.path, paint)
+        }
+        paint.shader = null
+        canvas.restore()
+    }
+
+    /**
+     * Overcast: a heavy deck, not one puff. A wide, low, flat-topped front layer like a ceiling,
+     * darker underneath and barely lit on top, over a flatter, slightly paler layer behind it that
+     * drifts at its own pace, so the square reads as a sky full of cloud.
+     */
+    private fun drawDeck(canvas: Canvas) {
+        val s = side
+        val (fx, fy, fw) = cloudBox(Kind.OVERCAST)
+        val dir = if (wind < -3) -1f else 1f
+        // Behind: higher up and a little narrower, drifting slower and out of step.
+        val bhw = s * 0.88f / 2
+        buildLayer(deckBack, bhw, DECK_BACK, 0.30f, DECK_BACK_CLAY)
+        val bSway = (sin(time * 0.16 + 2.0) * 0.03 + sin(time * 0.41) * 0.008).toFloat() * s * dir
+        val bx = ox + s * 0.5f + bSway
+        val by = oy + s * 0.40f + bob(3.0)
+        drawLayer(canvas, deckBack, bx, by, bhw, 70)
+        // In front: the ceiling, drifting and floating as the cloud does.
+        val hw = s * fw / 2
+        buildLayer(deckFront, hw, DECK_FRONT, 0.44f, DECK_CLAY)
+        val sway = (sin(time * 0.22) * 0.025 + sin(time * 0.53 + 1.1) * 0.01).toFloat() * s * dir
+        val cx = ox + s * fx + sway
+        val cy = oy + s * fy + bob(2.1)
+        drawLayer(canvas, deckFront, cx, cy, hw, 120)
+        visualBounds.union(bx - 0.98f * bhw, by - 0.40f * bhw, bx + 0.98f * bhw, by + 0.30f * bhw)
+        visualBounds.union(cx - 0.98f * hw, cy - 0.48f * hw, cx + 0.98f * hw, cy + 0.44f * hw)
+    }
+
     /** Rain: short, thick, rounded clay streaks in blue, a lighter edge on each. */
     private fun drawRain(canvas: Canvas, c: SceneConditions) {
         if (drops == 0) return
@@ -525,6 +614,24 @@ class FloatingConditionView(context: Context) : View(context) {
             -0.48f, 0.00f, 0.40f,
             0.00f, -0.22f, 0.52f,
             0.46f, -0.02f, 0.42f,
+        )
+
+        /** The overcast deck in front: deeper near-black underneath, a fainter highlight on top. */
+        private val DECK_CLAY = Triple(0x2E8A8C96, 0xFF232428.toInt(), 0xFF060608.toInt())
+        /** The layer behind it: a shade paler, so the two read apart. */
+        private val DECK_BACK_CLAY = Triple(0x248A8C96, 0xFF3A3B41.toInt(), 0xFF1A1B1F.toInt())
+        /** The deck's front: low, broad spheres, a flat top (half-widths, as [SPHERES]). */
+        private val DECK_FRONT = floatArrayOf(
+            -0.64f, 0.02f, 0.30f,
+            -0.22f, -0.08f, 0.38f,
+            0.22f, -0.10f, 0.38f,
+            0.64f, 0.00f, 0.32f,
+        )
+        /** The layer behind: flatter still. */
+        private val DECK_BACK = floatArrayOf(
+            -0.56f, 0.02f, 0.26f,
+            -0.10f, -0.06f, 0.32f,
+            0.40f, -0.02f, 0.30f,
         )
 
         /** The bolt: a chunky zigzag, (x, y) as fractions of the square, from under the cloud. */

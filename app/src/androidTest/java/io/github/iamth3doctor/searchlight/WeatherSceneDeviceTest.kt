@@ -1549,8 +1549,8 @@ class WeatherSceneDeviceTest {
             waitFor("the widget back") { widget().let { w -> on(h) { w.isAttachedToWindow && w.width > 0 } } }
             v = widget()
             // The 2x2 is just the visual: the last good one, still moving; no glyph, no text on it.
-            // Overcast: the cloud by day, with the moon beside it at night.
-            assertJustTheVisual(h, v, if (on(h) { v.floating.conditions!!.day }) FloatingCondition.Kind.CLOUD else FloatingCondition.Kind.CLOUDY_MOON)
+            // Code 3 under a full sky (the cover is checked just below): the overcast deck.
+            assertJustTheVisual(h, v, FloatingCondition.Kind.OVERCAST)
             assertTrue("the last good scene, still moving", on(h) { v.floating.conditions!!.cloudCover > 0.9 && v.floating.animating })
             shot("89-widget-offline")
             // Bigger, it's the window again, with the small glyph and the last known alert.
