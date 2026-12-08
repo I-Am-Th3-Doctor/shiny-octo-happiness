@@ -31,7 +31,7 @@ import kotlin.math.sin
 
 /** Which one visual the 2x2 shows for the weather now: the weather screen's rules ([SpongeArt.name]). */
 object FloatingCondition {
-    enum class Kind { SUN, MOON, PARTLY_SUN, PARTLY_MOON, CLOUD, RAIN, SNOW, STORM, FOG }
+    enum class Kind { SUN, MOON, PARTLY_SUN, PARTLY_MOON, CLOUD, CLOUDY_MOON, RAIN, SNOW, STORM, FOG }
 
     fun of(c: SceneConditions): Kind = when (SpongeArt.name(c.code, c.sky, c.thunder, c.day)) {
         "thunder" -> Kind.STORM
@@ -42,6 +42,8 @@ object FloatingCondition {
         "clear_night" -> Kind.MOON
         "partly_day" -> Kind.PARTLY_SUN
         "partly_night" -> Kind.PARTLY_MOON
+        // Overcast at night: the same big cloud, with the moon beside it (as the Sponge widget).
+        "cloudy_night" -> Kind.CLOUDY_MOON
         else -> Kind.CLOUD
     }
 }
@@ -173,7 +175,7 @@ class FloatingConditionView(context: Context) : View(context) {
 
     /** The cloud's centre and width (fractions of the square), by what's drawn. */
     private fun cloudBox(k: Kind): Triple<Float, Float, Float> = when (k) {
-        Kind.CLOUD -> Triple(0.5f, 0.56f, 0.92f)
+        Kind.CLOUD, Kind.CLOUDY_MOON -> Triple(0.5f, 0.56f, 0.92f)
         Kind.PARTLY_SUN, Kind.PARTLY_MOON -> Triple(0.58f, 0.66f, 0.76f)
         Kind.FOG -> Triple(0.5f, 0.40f, 0.84f)
         else -> Triple(0.5f, 0.40f, 0.92f) // rain, snow, storm: room underneath for what falls
@@ -300,6 +302,7 @@ class FloatingConditionView(context: Context) : View(context) {
             Kind.PARTLY_SUN -> { drawSun(canvas, c, ox + s * 0.36f, oy + s * 0.34f + bob(1.3), s * 0.21f); drawCloud(canvas, k) }
             Kind.PARTLY_MOON -> { drawMoon(canvas, c, ox + s * 0.36f, oy + s * 0.32f + bob(1.3), s * 0.22f); drawCloud(canvas, k) }
             Kind.CLOUD -> drawCloud(canvas, k)
+            Kind.CLOUDY_MOON -> { drawMoon(canvas, c, ox + s * 0.36f, oy + s * 0.32f + bob(1.3), s * 0.22f); drawCloud(canvas, k) }
             Kind.RAIN -> { drawRain(canvas, c); drawCloud(canvas, k) }
             Kind.STORM -> { drawRain(canvas, c); drawBolt(canvas); drawCloud(canvas, k) }
             Kind.SNOW -> { drawSnow(canvas); drawCloud(canvas, k) }

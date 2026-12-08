@@ -30,7 +30,7 @@ class FloatingConditionTest {
         assertEquals("sunny: the sun", Kind.SUN, kind(0, noon))
         assertEquals("clear night: the moon", Kind.MOON, kind(0, night))
         assertEquals("cloudy: one big cloud", Kind.CLOUD, kind(3, noon))
-        assertEquals("cloudy at night: the cloud", Kind.CLOUD, kind(3, night))
+        assertEquals("cloudy at night: the cloud, with the moon", Kind.CLOUDY_MOON, kind(3, night))
         assertEquals(Kind.PARTLY_SUN, kind(2, noon))
         assertEquals(Kind.PARTLY_MOON, kind(2, night))
         assertEquals("rain: the rain cloud", Kind.RAIN, kind(61, noon, precipMm = 0.8))
@@ -43,5 +43,19 @@ class FloatingConditionTest {
         // A rain or drizzle code with nothing measured and a low chance: just the cloud.
         for (code in listOf(51, 61, 80)) assertEquals("code $code", Kind.CLOUD, kind(code, noon))
         assertEquals("a likely chance is rain", Kind.RAIN, kind(63, noon, prob = 70))
+    }
+
+    @Test fun tonightsOvercastShowsTheMoonBesideTheCloud() {
+        // Renton, Mon 7 Dec 2026 after sunset: overcast (code 3), 100% cloud, nothing falling.
+        assertEquals(Kind.CLOUDY_MOON, kind(3, at(20)))
+        // The others as before.
+        assertEquals("clear night: the moon alone", Kind.MOON, kind(0, at(20)))
+        assertEquals("partly cloudy night: moon and the smaller cloud", Kind.PARTLY_MOON, kind(2, at(20)))
+        assertEquals("overcast day: the cloud alone", Kind.CLOUD, kind(3, noon))
+        // No moon with rain, snow, thunder or fog at night.
+        assertEquals(Kind.RAIN, kind(61, at(20), precipMm = 0.8))
+        assertEquals(Kind.SNOW, kind(73, at(20), precipMm = 0.5, tempC = -1.0))
+        assertEquals(Kind.STORM, kind(95, at(20), precipMm = 2.0))
+        assertEquals(Kind.FOG, kind(45, at(20)))
     }
 }
