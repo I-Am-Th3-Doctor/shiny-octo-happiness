@@ -277,22 +277,41 @@ class LeaderLinesView(context: Context, private val scene: WeatherSceneView) : V
         paint.strokeWidth = 1.5f * density
         if (shadow) paint.setShadowLayer(2 * density, 0f, 0f, 0x99000000.toInt()) else paint.clearShadowLayer()
 
-        // The wind: a few swooshes in the sky, drifting the way it blows.
+        // The wind: a wind mark in the sky, big enough to read as one (three strokes, the top and
+        // bottom curling at their leading ends), drifting the way it blows.
         val wp = fromScene(windPoint())
         val speed = abs(windEast)
         if (speed >= 1) {
             val dir = if (windEast >= 0) 1f else -1f
             val phase = ((android.os.SystemClock.uptimeMillis() - t0) / 1000.0 * (0.4 + speed / 30)).toFloat()
+            paint.strokeWidth = 2.6f * density
             for (k in 0 until 3) {
-                val len = (26 + k * 8) * density
-                val off = ((phase + k * 0.33f) % 1f) * 12 * density * dir
-                val y = wp[1] + (k - 1) * 9 * density
+                val len = (if (k == 1) 46 else 36) * density
+                val off = (sin(phase * 2 + k).toFloat()) * 5 * density * dir
+                val y = wp[1] + (k - 1) * 11 * density
                 val x0 = wp[0] - len / 2 + off
+                val x1 = x0 + len
                 path.reset()
-                path.moveTo(x0, y)
-                path.quadTo(x0 + len * 0.5f, y - 5 * density * sin(phase * 2 + k).toFloat(), x0 + len, y)
+                if (dir > 0) {
+                    path.moveTo(x0, y)
+                    path.lineTo(x1, y)
+                    if (k != 1) {
+                        val up = if (k == 0) -1f else 1f
+                        val r = 5 * density
+                        path.cubicTo(x1 + r * 1.4f, y, x1 + r * 1.4f, y + up * r * 2, x1, y + up * r * 2)
+                    }
+                } else {
+                    path.moveTo(x1, y)
+                    path.lineTo(x0, y)
+                    if (k != 1) {
+                        val up = if (k == 0) -1f else 1f
+                        val r = 5 * density
+                        path.cubicTo(x0 - r * 1.4f, y, x0 - r * 1.4f, y + up * r * 2, x0, y + up * r * 2)
+                    }
+                }
                 canvas.drawPath(path, paint)
             }
+            paint.strokeWidth = 1.5f * density
         }
 
         for ((key, v) in callouts) {

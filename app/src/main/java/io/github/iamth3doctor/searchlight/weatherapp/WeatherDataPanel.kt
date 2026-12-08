@@ -230,10 +230,16 @@ class WeatherDataPanel(private val context: Context, private val light: Boolean)
         val zone = ZoneOffset.ofTotalSeconds(d.utcOffsetSec)
         val fmt = WeatherFormat.hour(context)
         val hv = px(R.dimen.size_weather_visual_hour) + px(R.dimen.space_xs)
-        hours.forEachIndexed { i, h ->
-            val name = if (i == 0 && h.time <= now) context.getString(R.string.weather_detail_now_hour) else fmt.format(Instant.ofEpochMilli(h.time).atOffset(zone))
-            strip.addView(hourCell(data, h, name, hv, "weather_hour"))
+        val names = hours.mapIndexed { i, h ->
+            if (i == 0 && h.time <= now) context.getString(R.string.weather_detail_now_hour) else fmt.format(Instant.ofEpochMilli(h.time).atOffset(zone))
         }
+        // Every column as wide as the widest of its words ("Now", "12 PM", "100%", "100°") and a
+        // little over, so none is cut ("No", "2 P").
+        val caption = text(Type.CAPTION)
+        val temp = text(Type.BODY, bold = true)
+        val words = maxOf(names.maxOf { caption.paint.measureText(it) }, caption.paint.measureText("100%"), temp.paint.measureText("100°"))
+        val col = maxOf(hv, kotlin.math.ceil(words).toInt() + px(R.dimen.space_xs))
+        hours.forEachIndexed { i, h -> strip.addView(hourCell(data, h, names[i], hv, "weather_hour", col)) }
         box.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(strip)
@@ -246,19 +252,20 @@ class WeatherDataPanel(private val context: Context, private val light: Boolean)
      * One hour in a strip: its time, the condition drawn (a moon, never a sun, outside sunrise to
      * sunset), the temperature, the chance of rain (10% or more).
      */
-    private fun hourCell(data: WeatherData, h: io.github.iamth3doctor.searchlight.weather.HourPoint, name: String, size: Int, tag: String) =
+    private fun hourCell(data: WeatherData, h: io.github.iamth3doctor.searchlight.weather.HourPoint, name: String, size: Int, tag: String, width: Int = 0) =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             val p = px(R.dimen.space_s)
-            setPadding(p, p, p, p)
+            setPadding(p, p, p, p + p / 2)
             this.tag = tag
-            addView(text(Type.CAPTION, dimmed = true).apply { text = name })
+            fun full() = LinearLayout.LayoutParams(if (width > 0) width else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(text(Type.CAPTION, dimmed = true).apply { text = name; maxLines = 1; gravity = Gravity.CENTER }, full())
             addView(ConditionView(context, glow = false).apply { visual = ConditionVisual.of(h.code, io.github.iamth3doctor.searchlight.weather.Daylight.isDay(data, h.time)) },
                 LinearLayout.LayoutParams(size, size).apply { topMargin = px(R.dimen.space_xs); bottomMargin = px(R.dimen.space_xs) })
-            addView(text(Type.BODY, bold = true).apply { text = deg(h.tempC) })
+            addView(text(Type.BODY, bold = true).apply { text = deg(h.tempC); maxLines = 1; gravity = Gravity.CENTER }, full())
             h.precipProb?.takeIf { it >= 10 }?.let { pct ->
-                addView(text(Type.CAPTION).apply { text = "$pct%"; setTextColor(context.color(R.color.weather_drop)) })
+                addView(text(Type.CAPTION).apply { text = "$pct%"; maxLines = 1; gravity = Gravity.CENTER; setTextColor(context.color(R.color.weather_drop)) }, full())
             }
         }
 
