@@ -619,6 +619,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         }
         input.setOnKeyListener { _, keyCode, event -> event.action == KeyEvent.ACTION_DOWN && navigateResults(keyCode, event) }
         binding.clearButton.setOnClickListener { binding.searchInput.text = null }
+        // Only a tap on these ever calls or messages: the same flow as the contact row's buttons.
+        binding.barCall.setOnClickListener { barContact?.number?.let { call(it) } }
+        binding.barMessage.setOnClickListener { barContact?.number?.let { n -> opened { Actions.message(this, n) } } }
         binding.settingsButton.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         binding.searchIcon.setOnClickListener { showKeyboard() }
         // Hold the magnifier for the favorites: 250ms, quicker than the system long-press.
@@ -1365,9 +1368,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         val q = query()
         val searching = q.isNotBlank()
         updateSearchRow()
-        // "wifi", "bluetooth", "torch": the end button is that switch (instead of clear).
-        val switchShown = searchSwitch.update(q)
-        binding.clearButton.isVisible = q.isNotEmpty() && !switchShown
+        updateBarEnd()
         binding.settingsButton.isVisible = q.isEmpty()
         // Focus: no tiles (search and the favorites are all home shows).
         binding.cardArea.isVisible = !searching && cards.isNotEmpty() && (!prefs.focusMode || hasFocusButton())
@@ -1396,6 +1397,28 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         }
     }
 
+    /** The contact the bar's call and message buttons are for (the top one with a number), or null. */
+    private var barContact: io.github.iamth3doctor.searchlight.contacts.ContactEntry? = null
+
+    /**
+     * The bar's end, by priority: a matching contact's message and call buttons; else, for
+     * "wifi", "bluetooth", "torch", that setting's switch; else the clear button.
+     */
+    private fun updateBarEnd() {
+        val q = query()
+        barContact = if (q.isBlank()) null
+        else shownResults.firstNotNullOfOrNull { (it as? SearchResult.Contact)?.entry?.takeIf { e -> e.number != null } }
+        val contact = barContact != null
+        binding.barCall.isVisible = contact
+        binding.barMessage.isVisible = contact
+        barContact?.let {
+            binding.barCall.contentDescription = getString(R.string.bar_call, it.name)
+            binding.barMessage.contentDescription = getString(R.string.bar_message, it.name)
+        }
+        val switchShown = searchSwitch.update(if (contact) "" else q)
+        binding.clearButton.isVisible = q.isNotEmpty() && !contact && !switchShown
+    }
+
     /** What the results panel shows now (device tests read it). */
     private var shownResults: List<SearchResult> = emptyList()
     /** What tapping [entry] for [query] teaches search (device tests: without leaving to the app). */
@@ -1412,6 +1435,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         }
         adapter.submit(list)
         shownResults = list
+        updateBarEnd() // a contact may have come (or gone) with these results
         binding.results.scrollToPosition(0)
         binding.resultsPanel.isVisible = list.isNotEmpty()
         // Web search has its own pill under the panel (and Enter goes there when nothing matched).

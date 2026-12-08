@@ -239,6 +239,25 @@
                     android:src="@drawable/ic_close"
                     android:visibility="gone" />
 
+                <!-- A contact matches: message, then call at the bar's very end (instead of clear). -->
+                <ImageButton
+                    android:id="@+id/barMessage"
+                    android:layout_width="@dimen/size_touch"
+                    android:layout_height="@dimen/size_touch"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/action_message"
+                    android:src="@drawable/ic_message"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/barCall"
+                    android:layout_width="@dimen/size_touch"
+                    android:layout_height="@dimen/size_touch"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/action_call"
+                    android:src="@drawable/ic_call"
+                    android:visibility="gone" />
+
                 <!-- "wifi", "bluetooth", "torch": the end button becomes that setting's switch. -->
                 <FrameLayout
                     android:id="@+id/searchSwitch"
