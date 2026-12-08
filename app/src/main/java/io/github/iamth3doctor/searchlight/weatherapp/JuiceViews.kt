@@ -1,0 +1,341 @@
+package io.github.iamth3doctor.searchlight.weatherapp
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import io.github.iamth3doctor.searchlight.R
+import io.github.iamth3doctor.searchlight.weather.JuiceArt.Tone
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+/** The Juice-1 style's flat colors: each tone's card, and the ink on it. */
+object JuiceColors {
+    const val YELLOW = 0xFFFFC72C.toInt()
+    const val YELLOW_SHADE = 0xFFF0A818.toInt()
+    const val YELLOW_DEEP = 0xFFD99200.toInt()
+    const val TEAL = 0xFF00CDD4.toInt()
+    const val ORANGE = 0xFFFF6A2C.toInt()
+    const val HAIRLINE = 0xFFDADADF.toInt()
+
+    fun card(t: Tone): Int = when (t) {
+        Tone.SUN -> YELLOW
+        Tone.MOON -> 0xFFDCDCF6.toInt()
+        Tone.PARTLY -> 0xFFFFDE85.toInt()
+        Tone.CLOUD -> 0xFFFFFFFF.toInt()
+        Tone.FOG -> 0xFFE2E2E7.toInt()
+        Tone.DRIZZLE -> 0xFFC4F2F4.toInt()
+        Tone.RAIN -> TEAL
+        Tone.SNOW -> 0xFFE2F2FB.toInt()
+        Tone.STORM -> 0xFF6C63FF.toInt()
+    }
+
+    fun ink(t: Tone): Int = if (t == Tone.STORM) 0xFFFFFFFF.toInt() else 0xFF111111.toInt()
+
+    /** White cards get a hairline so they read on the grey. */
+    fun outlined(t: Tone): Boolean = t == Tone.CLOUD
+}
+
+/** A condition drawn as a flat line icon: sun, moon, cloud, rain, snow, storm, fog. */
+class JuiceIcon(context: Context) : View(context) {
+    var tone: Tone = Tone.SUN
+        set(value) { field = value; invalidate() }
+    var color: Int = 0xFF111111.toInt()
+        set(value) { field = value; invalidate() }
+    private val density = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+
+    override fun onDraw(canvas: Canvas) {
+        val s = min(width, height).toFloat()
+        val cx = width / 2f
+        val cy = height / 2f
+        p.color = color
+        p.strokeWidth = (s * 0.075f).coerceIn(1.4f * density, 2.6f * density)
+        p.style = Paint.Style.STROKE
+        when (tone) {
+            Tone.SUN -> sun(canvas, cx, cy, s * 0.17f, s * 0.42f)
+            Tone.MOON -> canvas.drawPath(moon(cx, cy, s * 0.3f), p)
+            Tone.PARTLY -> {
+                sun(canvas, cx - s * 0.12f, cy - s * 0.12f, s * 0.12f, s * 0.28f)
+                cloudFilled(canvas, cx + s * 0.06f, cy + s * 0.08f, s * 0.7f)
+            }
+            Tone.CLOUD -> canvas.drawPath(cloud(cx, cy, s * 0.82f), p)
+            Tone.FOG -> for (k in -1..1) {
+                val y = cy + k * s * 0.18f
+                val w = s * (if (k == 0) 0.36f else 0.28f)
+                canvas.drawLine(cx - w, y, cx + w, y, p)
+            }
+            Tone.DRIZZLE, Tone.RAIN, Tone.STORM -> {
+                val c = cy - s * 0.1f
+                canvas.drawPath(cloud(cx, c, s * 0.8f), p)
+                when (tone) {
+                    Tone.STORM -> {
+                        val bolt = Path().apply {
+                            moveTo(cx + s * 0.04f, c + s * 0.18f)
+                            lineTo(cx - s * 0.06f, c + s * 0.34f)
+                            lineTo(cx + s * 0.04f, c + s * 0.34f)
+                            lineTo(cx - s * 0.05f, c + s * 0.5f)
+                        }
+                        canvas.drawPath(bolt, p)
+                    }
+                    Tone.DRIZZLE -> {
+                        p.style = Paint.Style.FILL
+                        for (k in -1..1) canvas.drawCircle(cx + k * s * 0.15f, c + s * 0.36f, p.strokeWidth * 0.75f, p)
+                    }
+                    else -> for (k in -1..1) {
+                        val x = cx + k * s * 0.15f
+                        canvas.drawLine(x + s * 0.03f, c + s * 0.27f, x - s * 0.03f, c + s * 0.42f, p)
+                    }
+                }
+            }
+            Tone.SNOW -> for (k in 0 until 3) {
+                val a = Math.toRadians(90.0 + k * 60)
+                val dx = (cos(a) * s * 0.32).toFloat()
+                val dy = (sin(a) * s * 0.32).toFloat()
+                canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, p)
+            }
+        }
+    }
+
+    private fun sun(canvas: Canvas, cx: Float, cy: Float, r: Float, ray: Float) {
+        canvas.drawCircle(cx, cy, r, p)
+        for (k in 0 until 8) {
+            val a = Math.toRadians(k * 45.0)
+            val c = cos(a).toFloat()
+            val sn = sin(a).toFloat()
+            canvas.drawLine(cx + c * (r + ray * 0.25f), cy + sn * (r + ray * 0.25f), cx + c * ray, cy + sn * ray, p)
+        }
+    }
+
+    /** A cloud filled with its card's color (so the sun behind it hides), then outlined. */
+    private fun cloudFilled(canvas: Canvas, cx: Float, cy: Float, w: Float) {
+        val path = cloud(cx, cy, w)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = JuiceColors.card(Tone.PARTLY) }
+        canvas.drawPath(path, fill)
+        canvas.drawPath(path, p)
+    }
+
+    companion object {
+        /** A cloud's outline: three puffs on a rounded base, [w] wide, centered on (cx, cy). */
+        fun cloud(cx: Float, cy: Float, w: Float): Path {
+            val out = Path()
+            out.addCircle(cx - w * 0.2f, cy + w * 0.04f, w * 0.17f, Path.Direction.CW)
+            out.op(Path().apply { addCircle(cx + w * 0.02f, cy - w * 0.06f, w * 0.23f, Path.Direction.CW) }, Path.Op.UNION)
+            out.op(Path().apply { addCircle(cx + w * 0.24f, cy + w * 0.06f, w * 0.15f, Path.Direction.CW) }, Path.Op.UNION)
+            out.op(Path().apply {
+                addRoundRect(RectF(cx - w * 0.37f, cy + w * 0.02f, cx + w * 0.39f, cy + w * 0.21f), w * 0.095f, w * 0.095f, Path.Direction.CW)
+            }, Path.Op.UNION)
+            return out
+        }
+
+        fun moon(cx: Float, cy: Float, r: Float): Path {
+            val out = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
+            out.op(Path().apply { addCircle(cx + r * 0.55f, cy - r * 0.35f, r * 0.85f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+            return out
+        }
+    }
+}
+
+/**
+ * Searchlight's own weather buddy: a round yellow figure with a little searchlight lamp on its
+ * head, shaded in flat bands (no gradients) so it reads as solid. It holds an umbrella when rain
+ * or snow is falling or coming.
+ */
+class JuiceBuddy(context: Context) : View(context) {
+    var umbrella = false
+        set(value) { field = value; invalidate() }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+
+    init { contentDescription = context.getString(R.string.weather_juice_buddy_desc) }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val s = min(w, h)
+        val cx = w / 2f
+        val cy = h * 0.58f
+        val rx = s * 0.30f
+        val ry = s * 0.31f
+        // A soft floor shadow.
+        fill.color = 0x1F000000
+        canvas.drawOval(RectF(cx - rx * 0.9f, h * 0.93f, cx + rx * 0.9f, h * 0.99f), fill)
+        // Feet.
+        fill.color = JuiceColors.YELLOW_DEEP
+        canvas.drawOval(RectF(cx - rx * 0.62f, cy + ry * 0.78f, cx - rx * 0.08f, cy + ry * 1.12f), fill)
+        canvas.drawOval(RectF(cx + rx * 0.08f, cy + ry * 0.78f, cx + rx * 0.62f, cy + ry * 1.12f), fill)
+        // Arms.
+        fill.color = JuiceColors.YELLOW_SHADE
+        canvas.drawOval(RectF(cx - rx * 1.22f, cy + ry * 0.05f, cx - rx * 0.78f, cy + ry * 0.45f), fill)
+        canvas.drawOval(RectF(cx + rx * 0.78f, cy + ry * 0.05f, cx + rx * 1.22f, cy + ry * 0.45f), fill)
+        // The body: the shade, then the lit body over it, offset up and left: a flat crescent of shade.
+        val body = RectF(cx - rx, cy - ry, cx + rx, cy + ry)
+        fill.color = JuiceColors.YELLOW_SHADE
+        canvas.drawOval(body, fill)
+        canvas.save()
+        canvas.clipPath(Path().apply { addOval(body, Path.Direction.CW) })
+        fill.color = JuiceColors.YELLOW
+        canvas.drawOval(RectF(body.left - rx * 0.12f, body.top - ry * 0.12f, body.right - rx * 0.12f, body.bottom - ry * 0.12f), fill)
+        canvas.restore()
+        // Its shine.
+        fill.color = 0x8CFFFFFF.toInt()
+        canvas.drawOval(RectF(cx - rx * 0.62f, cy - ry * 0.78f, cx - rx * 0.22f, cy - ry * 0.5f), fill)
+        // The lamp on its head: a dark cap and a bright lens, and two short beams.
+        fill.color = 0xFF2A2A30.toInt()
+        canvas.drawRoundRect(RectF(cx - rx * 0.34f, cy - ry * 1.22f, cx + rx * 0.34f, cy - ry * 0.88f), rx * 0.12f, rx * 0.12f, fill)
+        fill.color = 0xFFFFF4C2.toInt()
+        canvas.drawCircle(cx, cy - ry * 1.05f, rx * 0.13f, fill)
+        line.color = JuiceColors.YELLOW_SHADE
+        line.strokeWidth = s * 0.022f
+        canvas.drawLine(cx - rx * 0.42f, cy - ry * 1.34f, cx - rx * 0.62f, cy - ry * 1.55f, line)
+        canvas.drawLine(cx + rx * 0.42f, cy - ry * 1.34f, cx + rx * 0.62f, cy - ry * 1.55f, line)
+        // Face: eyes with a glint, cheeks, a small smile.
+        fill.color = 0xFF17171A.toInt()
+        canvas.drawOval(RectF(cx - rx * 0.4f, cy - ry * 0.32f, cx - rx * 0.18f, cy + ry * 0.0f), fill)
+        canvas.drawOval(RectF(cx + rx * 0.18f, cy - ry * 0.32f, cx + rx * 0.4f, cy + ry * 0.0f), fill)
+        fill.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(cx - rx * 0.25f, cy - ry * 0.22f, rx * 0.045f, fill)
+        canvas.drawCircle(cx + rx * 0.33f, cy - ry * 0.22f, rx * 0.045f, fill)
+        fill.color = 0x99FF8A6B.toInt()
+        canvas.drawOval(RectF(cx - rx * 0.66f, cy + ry * 0.06f, cx - rx * 0.4f, cy + ry * 0.22f), fill)
+        canvas.drawOval(RectF(cx + rx * 0.4f, cy + ry * 0.06f, cx + rx * 0.66f, cy + ry * 0.22f), fill)
+        line.color = 0xFF17171A.toInt()
+        line.strokeWidth = s * 0.024f
+        canvas.drawArc(RectF(cx - rx * 0.16f, cy + ry * 0.02f, cx + rx * 0.16f, cy + ry * 0.26f), 20f, 140f, false, line)
+        if (umbrella) {
+            // An umbrella in its right hand, over its head.
+            val ux = cx + rx * 0.72f
+            val top = cy - ry * 1.62f
+            val ur = rx * 0.95f
+            line.color = 0xFF2A2A30.toInt()
+            line.strokeWidth = s * 0.022f
+            canvas.drawLine(ux, top + ur * 0.1f, ux, cy + ry * 0.25f, line)
+            fill.color = JuiceColors.TEAL
+            canvas.drawArc(RectF(ux - ur, top, ux + ur, top + ur * 1.3f), 180f, 180f, true, fill)
+            fill.color = 0xFF00A9AF.toInt()
+            canvas.drawArc(RectF(ux - ur * 0.35f, top, ux + ur * 0.35f, top + ur * 1.3f), 180f, 180f, true, fill)
+        }
+    }
+}
+
+/** The four bottom tabs' glyphs, drawn flat. */
+class JuiceGlyph(context: Context, private val kind: Int) : View(context) {
+    var color: Int = 0xFF111111.toInt()
+        set(value) { field = value; invalidate() }
+    var badge = false
+        set(value) { field = value; invalidate() }
+    private val density = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = JuiceColors.ORANGE }
+
+    override fun onDraw(canvas: Canvas) {
+        val s = min(width, height).toFloat()
+        val cx = width / 2f
+        val cy = height / 2f
+        p.color = color
+        p.strokeWidth = 2f * density
+        when (kind) {
+            WEATHER -> {
+                canvas.drawCircle(cx, cy, s * 0.14f, p)
+                for (k in 0 until 4) {
+                    val a = Math.toRadians(k * 90.0)
+                    val c = cos(a).toFloat()
+                    val sn = sin(a).toFloat()
+                    canvas.drawLine(cx + c * s * 0.26f, cy + sn * s * 0.26f, cx + c * s * 0.38f, cy + sn * s * 0.38f, p)
+                }
+            }
+            ALERTS -> {
+                val bell = Path().apply {
+                    moveTo(cx - s * 0.3f, cy + s * 0.2f)
+                    lineTo(cx - s * 0.22f, cy + s * 0.08f)
+                    lineTo(cx - s * 0.22f, cy - s * 0.08f)
+                    cubicTo(cx - s * 0.22f, cy - s * 0.36f, cx + s * 0.22f, cy - s * 0.36f, cx + s * 0.22f, cy - s * 0.08f)
+                    lineTo(cx + s * 0.22f, cy + s * 0.08f)
+                    lineTo(cx + s * 0.3f, cy + s * 0.2f)
+                    close()
+                }
+                canvas.drawPath(bell, p)
+                canvas.drawLine(cx - s * 0.07f, cy + s * 0.32f, cx + s * 0.07f, cy + s * 0.32f, p)
+                if (badge) canvas.drawCircle(cx + s * 0.26f, cy - s * 0.3f, s * 0.11f, dot)
+            }
+            CITIES -> {
+                val pin = Path().apply {
+                    moveTo(cx, cy + s * 0.4f)
+                    cubicTo(cx - s * 0.1f, cy + s * 0.2f, cx - s * 0.3f, cy + s * 0.05f, cx - s * 0.3f, cy - s * 0.1f)
+                    cubicTo(cx - s * 0.3f, cy - s * 0.48f, cx + s * 0.3f, cy - s * 0.48f, cx + s * 0.3f, cy - s * 0.1f)
+                    cubicTo(cx + s * 0.3f, cy + s * 0.05f, cx + s * 0.1f, cy + s * 0.2f, cx, cy + s * 0.4f)
+                    close()
+                }
+                canvas.drawPath(pin, p)
+                canvas.drawCircle(cx, cy - s * 0.12f, s * 0.1f, p)
+            }
+            else -> {
+                canvas.drawCircle(cx, cy, s * 0.12f, p)
+                for (k in 0 until 8) {
+                    val a = Math.toRadians(k * 45.0 + 22.5)
+                    val c = cos(a).toFloat()
+                    val sn = sin(a).toFloat()
+                    canvas.drawLine(cx + c * s * 0.22f, cy + sn * s * 0.22f, cx + c * s * 0.36f, cy + sn * s * 0.36f, p)
+                }
+                canvas.drawCircle(cx, cy, s * 0.26f, p)
+            }
+        }
+    }
+
+    companion object {
+        const val WEATHER = 0
+        const val ALERTS = 1
+        const val CITIES = 2
+        const val STYLE = 3
+    }
+}
+
+/** The bottom nav: Weather, Alerts (a dot while one's in effect), Cities, Style. */
+class JuiceNav(context: Context, private val skin: FlatSkin, val active: Int) : LinearLayout(context) {
+    var onTab: ((Int) -> Unit)? = null
+    private val glyphs = ArrayList<JuiceGlyph>()
+    private val f = FlatType(context, skin)
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(skin.paper)
+        val labels = listOf(R.string.weather_juice_weather, R.string.weather_juice_alerts, R.string.weather_juice_cities, R.string.weather_juice_style)
+        labels.forEachIndexed { i, res ->
+            val on = i == active
+            val item = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                tag = "weather_juice_nav_$i"
+                contentDescription = context.getString(res)
+                setOnClickListener { onTab?.invoke(i) }
+            }
+            val g = JuiceGlyph(context, i).apply { color = if (on) skin.ink else skin.inkDim }
+            glyphs += g
+            item.addView(g, LayoutParams(f.dp(28f).toInt(), f.dp(28f).toInt()))
+            item.addView(f.text(12f, if (on) FlatType.BOLD else FlatType.MEDIUM, dim = !on).apply { text = context.getString(res) })
+            addView(item, LayoutParams(0, f.dp(60f).toInt(), 1f))
+        }
+    }
+
+    /** The Alerts tab's dot. */
+    fun alerting(on: Boolean) { glyphs[JuiceGlyph.ALERTS].badge = on }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        // A hairline over the nav.
+        val p = Paint().apply { color = JuiceColors.HAIRLINE }
+        canvas.drawRect(0f, 0f, width.toFloat(), resources.displayMetrics.density, p)
+        super.dispatchDraw(canvas)
+    }
+
+    companion object {
+        fun lp() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+}

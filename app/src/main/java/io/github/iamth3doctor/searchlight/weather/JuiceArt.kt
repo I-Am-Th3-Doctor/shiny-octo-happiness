@@ -1,0 +1,43 @@
+package io.github.iamth3doctor.searchlight.weather
+
+/**
+ * The Juice-1 style's pictures, as numbers: each condition's tone (which card color and icon), and
+ * the stretch of rain or snow coming (for the pill: "Rain 3–5pm"). Pure; JVM-tested.
+ */
+object JuiceArt {
+
+    /** A card's tone: its color and its icon. */
+    enum class Tone { SUN, MOON, PARTLY, CLOUD, FOG, DRIZZLE, RAIN, SNOW, STORM }
+
+    /** The tone of WMO [code], by day or night. */
+    fun tone(code: Int, day: Boolean): Tone = when {
+        SceneModel.isThunder(code) -> Tone.STORM
+        SceneModel.isSnow(code) -> Tone.SNOW
+        code in 51..57 || code == 80 -> Tone.DRIZZLE
+        SceneModel.isWet(code) -> Tone.RAIN
+        code in 45..48 -> Tone.FOG
+        code == 3 -> Tone.CLOUD
+        code in 1..2 -> Tone.PARTLY
+        else -> if (day) Tone.SUN else Tone.MOON
+    }
+
+    /** A stretch of rain (or snow): from the start of its first hour to the end of its last. */
+    data class Window(val start: Long, val end: Long, val snow: Boolean)
+
+    private const val HOUR = 3_600_000L
+
+    /**
+     * The next stretch of wet hours ([Precip.wet], the same rule as the living scene's "expected
+     * around") within [withinMs]: the hour falling now counts. Null when dry.
+     */
+    fun rainWindow(hourly: List<HourPoint>, now: Long, withinMs: Long = 24 * HOUR): Window? {
+        val ahead = hourly.filter { it.time + HOUR > now && it.time < now + withinMs }.sortedBy { it.time }
+        val first = ahead.indexOfFirst { Precip.wet(it) }
+        if (first < 0) return null
+        var last = first
+        while (last + 1 < ahead.size && Precip.wet(ahead[last + 1]) && ahead[last + 1].time - ahead[last].time <= HOUR) last++
+        val run = ahead.subList(first, last + 1)
+        val snowy = run.count { SceneModel.isSnow(it.code) } * 2 > run.size
+        return Window(run.first().time, run.last().time + HOUR, snowy)
+    }
+}

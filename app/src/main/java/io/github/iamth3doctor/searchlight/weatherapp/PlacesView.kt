@@ -34,6 +34,8 @@ class PlacesView(
     private val repo: WeatherRepository,
     /** Drawn in a flat skin's ink instead (the flat styles' own Locations screen). */
     private val flat: FlatSkin? = null,
+    /** Whether the Style section (the weather's look) is at the bottom. */
+    private val showStyle: Boolean = true,
 ) {
 
     val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -58,8 +60,11 @@ class PlacesView(
     /** A flat skin's boxes: no fill, an ink outline. */
     private fun box(radius: Float) = GradientDrawable().apply {
         cornerRadius = radius
-        setColor(inset)
-        if (flat != null) setStroke((2 * context.resources.displayMetrics.density).toInt(), flat.ink)
+        val card = flat?.card
+        if (card != null) setColor(card) else {
+            setColor(inset)
+            if (flat != null) setStroke((2 * context.resources.displayMetrics.density).toInt(), flat.ink)
+        }
     }
 
     private val resultsLabel = label(R.string.weather_places_results)
@@ -89,9 +94,11 @@ class PlacesView(
         saved.background = box(context.pxF(R.dimen.radius_card) / 2)
         root.addView(saved, lp(px(R.dimen.space_xs)))
         // Which front page the weather opens on: the living scene (the default) or Gestalt.
-        root.addView(label(R.string.weather_front_page), lp(px(R.dimen.space_l)))
-        front.background = box(context.pxF(R.dimen.radius_card) / 2)
-        root.addView(front, lp(px(R.dimen.space_xs)))
+        if (showStyle) {
+            root.addView(label(R.string.weather_front_page), lp(px(R.dimen.space_l)))
+            front.background = box(context.pxF(R.dimen.radius_card) / 2)
+            root.addView(front, lp(px(R.dimen.space_xs)))
+        }
     }
 
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = top }
