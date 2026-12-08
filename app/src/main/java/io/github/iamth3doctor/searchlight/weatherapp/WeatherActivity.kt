@@ -105,11 +105,17 @@ class WeatherActivity : Activity() {
         private set
     /** The living scene's top-to-bottom column (hidden while the Gestalt front page shows). */
     private lateinit var heroColumn: LinearLayout
-    /** The Gestalt front page: the alternative to the living scene (Locations, "Front page"). */
-    lateinit var gestalt: GestaltHeroView
+    /** The look chosen under Locations > Style: the living scene (the default) or a flat skin. */
+    val style: HeroStyle get() = HeroStyle.of(searchlight.prefs.weatherHero)
+    /** A flat style's front page (null: none built; built when a flat style is first chosen). */
+    var gestalt: GestaltHeroView? = null
         private set
-    /** The Gestalt front page is the one showing. */
-    val gestaltShown: Boolean get() = searchlight.prefs.weatherHero == HERO_GESTALT
+    /** A flat style's other screens: forecast, conditions, alerts, locations. */
+    var flat: GestaltScreens? = null
+        private set
+    /** A flat style is the one showing: every screen is its. */
+    val gestaltShown: Boolean get() = style.skin != null
+    private var root: FrameLayout? = null
     /** What the Gestalt page's dial shows. */
     var dial: GestaltArt.Dial
         get() = GestaltArt.Dial.of(searchlight.prefs.weatherDial)
@@ -243,6 +249,7 @@ class WeatherActivity : Activity() {
         edgeToEdge(lightBackground = false)
 
         val root = FrameLayout(this)
+        this.root = root
         heroScreen = buildHero()
         root.addView(heroScreen, match())
 
@@ -329,6 +336,7 @@ class WeatherActivity : Activity() {
             root.addView(s, match())
         }
         screens = ScreenStack(heroScreen) { onScreen(it) }
+        applyFrontPage()
 
         setContentView(root)
         current = this
@@ -524,27 +532,6 @@ class WeatherActivity : Activity() {
         column.padForSystemBars()
         heroColumn = column
 
-        // The Gestalt front page, over it all when it's the one chosen.
-        gestalt = GestaltHeroView(this).apply {
-            onTab = { t ->
-                when (t) {
-                    GestaltHeroView.Tab.TODAY -> tab = GestaltHeroView.Tab.TODAY
-                    GestaltHeroView.Tab.FORECAST -> openWeek()
-                    GestaltHeroView.Tab.DIALS -> {
-                        // Each tap: the next dial.
-                        this@WeatherActivity.dial = this@WeatherActivity.dial.next()
-                        tab = GestaltHeroView.Tab.DIALS
-                        render()
-                    }
-                }
-            }
-            onSearch = { openPlaces() }
-            onDetails = { openDetails() }
-            onAlert = { showAlerts() }
-        }
-        frame.addView(gestalt, match())
-        gestalt.padForSystemBars()
-        applyFrontPage()
 
         frame.onSwipeUp = { openWeek() }
         frame.canSwipeUp = { !quickShown || !quickScroll.canScrollVertically(1) }
@@ -555,15 +542,81 @@ class WeatherActivity : Activity() {
 
     /** The front page chosen: the living scene and all on it, or the Gestalt page in its place. */
     fun applyFrontPage() {
-        val g = gestaltShown
+        val skin = style.skin
+        if (skin != null) ensureFlat(skin)
+        val g = skin != null
         if (g && quickShown) setQuick(false)
-        gestalt.visibility = if (g) View.VISIBLE else View.GONE
+        gestalt?.visibility = if (g) View.VISIBLE else View.GONE
         for (v in listOf(scene, leaders, heroColumn)) v.visibility = if (g) View.GONE else View.VISIBLE
         if (g) scrim.visibility = View.GONE
     }
 
+    /** The flat style's screens, when a flat style is the one showing (null: the living scene's). */
+    private val flatOn: GestaltScreens? get() = flat?.takeIf { gestaltShown }
+
+    /** Builds [skin]'s front page and screens (once per skin; another skin replaces them). */
+    private fun ensureFlat(skin: FlatSkin) {
+        if (flat?.skin == skin) return
+        val root = root ?: return
+        gestalt?.let { heroScreen.removeView(it) }
+        flat?.let { old -> for (v in listOf(old.forecastScreen, old.conditionsScreen, old.alertScreen, old.placesScreen)) root.removeView(v) }
+        val hero = GestaltHeroView(this, skin).apply {
+            onTab = { t -> flatTab(t) }
+            onSearch = { openPlaces() }
+            onDetails = { openDetails() }
+            onAlert = { showAlerts() }
+        }
+        heroScreen.addView(hero, match())
+        hero.padForSystemBars()
+        gestalt = hero
+        val fs = GestaltScreens(this, skin, repo) { back() }.apply {
+            onTab = { t -> flatTab(t) }
+            onSearch = { openPlaces() }
+            onRefresh = { refreshNow() }
+            places.frontPage = { searchlight.prefs.weatherHero }
+            places.onFrontPage = { key -> searchlight.prefs.weatherHero = key; applyFrontPage(); render() }
+            places.onPicked = { this@WeatherActivity.screens.pop(); render() }
+        }
+        for (v in listOf(fs.forecastScreen, fs.conditionsScreen, fs.alertScreen, fs.placesScreen)) {
+            v.visibility = View.GONE
+            root.addView(v, match())
+        }
+        flat = fs
+    }
+
+    /** A flat style's tab: Today (the front page), Forecast, or Dials (the next dial, on the front page). */
+    private fun flatTab(t: GestaltHeroView.Tab) {
+        val hero = gestalt ?: return
+        when (t) {
+            GestaltHeroView.Tab.TODAY -> { screens.clear(); hero.tab = GestaltHeroView.Tab.TODAY }
+            GestaltHeroView.Tab.FORECAST -> openWeek()
+            GestaltHeroView.Tab.DIALS -> {
+                screens.clear()
+                // Each tap: the next dial.
+                dial = dial.next()
+                hero.tab = GestaltHeroView.Tab.DIALS
+                render()
+            }
+        }
+    }
+
+    private var flatRendered: WeatherRepository.State? = null
+
+    /** The flat style's screen on top, kept current: a new reading redraws it. */
+    private fun renderFlatScreens(state: WeatherRepository.State, c: SceneConditions, now: Long) {
+        val f = flat ?: return
+        if (state === flatRendered) return
+        when (screens.top) {
+            f.forecastScreen -> f.renderForecast(state, c, now)
+            f.conditionsScreen -> f.renderConditions(state, c, now)
+            else -> return
+        }
+        flatRendered = state
+    }
+
     /** The Gestalt page for the moment showing. */
     private fun renderGestalt(data: WeatherData?, c: SceneConditions, place: String, now: Long) {
+        val gestalt = gestalt ?: return
         val detail = data?.detail
         val off = detail?.utcOffsetSec ?: 0
         val zone = java.time.ZoneOffset.ofTotalSeconds(off)
@@ -617,7 +670,14 @@ class WeatherActivity : Activity() {
             hf.format(java.time.Instant.ofEpochMilli(it).atOffset(zone))
         }
         val alerts = NwsAlerts.active(data?.alerts, now)
+        // Under the temperature: feels like and the pressure; when rain is coming.
+        val feels = if (data == null) null else if (c.live) detail?.feelsLikeC?.let { "${WeatherText.f(it)}°" } ?: "${HeroReadings.approxFeelsF(c)}°"
+            else "${HeroReadings.approxFeelsF(c)}°"
+        val pressure = detail?.pressureHpa?.let { WeatherText.pressure(it) }
+        val details = feels?.let { fl -> if (pressure != null) getString(R.string.weather_gestalt_details, fl, pressure) else getString(R.string.weather_widget_feels, fl) }
         gestalt.show(GestaltHeroView.Model(
+            details = details,
+            rain = data?.let { flat?.rainNote(it, now, dryToo = false) },
             city = place,
             condition = if (data != null) WeatherCodes.describe(c.code) else getString(R.string.weather_loading),
             temp = if (data != null) "${WeatherText.f(c.tempC)}°" else "--°",
@@ -849,6 +909,12 @@ class WeatherActivity : Activity() {
 
     fun openWeek() {
         if (quickShown) setQuick(false)
+        flatOn?.let { f ->
+            f.renderForecast(repo.state, conditions(), clock())
+            flatRendered = repo.state
+            if (screens.top !== f.forecastScreen) screens.push(f.forecastScreen)
+            return
+        }
         // The theme for now: night from sunset to sunrise, as on the details.
         setWeekNight(detailsNightNow(), animate = false)
         week.haptics = soundOn()
@@ -980,6 +1046,12 @@ class WeatherActivity : Activity() {
 
     /** Day [i] from the 7 days: the details, with that day open in their 7 DAYS. */
     fun openDay(i: Int) {
+        flatOn?.let { f ->
+            // A flat style: the forecast, with that day open in its list.
+            f.selectDay(i)
+            openWeek()
+            return
+        }
         week.stopPreview()
         openDetails()
         panel.openDay(i, animate = false)
@@ -1022,6 +1094,13 @@ class WeatherActivity : Activity() {
 
     fun openDetails() {
         if (quickShown) setQuick(false)
+        flatOn?.let { f ->
+            if (screens.top === f.conditionsScreen) return
+            f.renderConditions(repo.state, conditions(), clock())
+            flatRendered = repo.state
+            screens.push(f.conditionsScreen)
+            return
+        }
         if (dataShown) return
         // The theme for now: night from sunset to sunrise.
         setDetailsNight(detailsNightNow(), animate = false)
@@ -1036,13 +1115,18 @@ class WeatherActivity : Activity() {
 
     fun openPlaces() {
         if (quickShown) setQuick(false)
+        flatOn?.let { f ->
+            f.places.render()
+            if (screens.top !== f.placesScreen) screens.push(f.placesScreen)
+            return
+        }
         places.render()
         screens.push(placesScreen)
     }
 
     /** The details open or closed (from the scene). */
     fun toggleData() {
-        if (dataShown) back() else openDetails()
+        if (dataShown || (flat != null && screens.top === flat?.conditionsScreen)) back() else openDetails()
     }
 
     /** Back: out of a day opened in the details' 7 DAYS first, then the quick numbers, then the screen on top, then the weather. */
@@ -1153,14 +1237,19 @@ class WeatherActivity : Activity() {
         leaders.invalidate()
         val place = data?.locationName ?: repo.city?.name ?: repo.homeName() ?: getString(R.string.weather_places_home_unknown)
         placeButton.text = "$place  ▾"
-        if (gestaltShown) renderGestalt(data, c, place, now)
+        if (gestaltShown) {
+            renderGestalt(data, c, place, now)
+            renderFlatScreens(state, c, now)
+            // No living scene, so none of its sound.
+            sound.volume = 0f
+        }
         placeButton.contentDescription = getString(R.string.weather_places_desc, place)
 
         // Alerts: a pill only while one is in effect; nothing at all otherwise.
         val alerts = NwsAlerts.active(data?.alerts, now)
         if (alerts.isEmpty()) {
             alertPill.visibility = View.GONE
-            if (alertShown) screens.pop()
+            if (alertShown || (flat != null && screens.top === flat?.alertScreen)) screens.pop()
         } else {
             alertPill.visibility = View.VISIBLE
             alertPill.text = NwsAlerts.pill(alerts.first()) + if (alerts.size > 1) "  +${alerts.size - 1}" else ""
@@ -1201,6 +1290,8 @@ class WeatherActivity : Activity() {
      */
     fun openQuick() {
         if (screens.depth > 0) screens.clear()
+        // A flat style has no quick numbers over a scene: its conditions screen has them all.
+        if (gestaltShown) { openDetails(); return }
         setQuick(true)
     }
 
@@ -1226,6 +1317,11 @@ class WeatherActivity : Activity() {
         val alerts = NwsAlerts.active(data.alerts, clock())
         if (alerts.isEmpty()) return
         if (quickShown) setQuick(false)
+        flatOn?.let { f ->
+            f.renderAlerts(data, clock())
+            if (screens.top !== f.alertScreen) screens.push(f.alertScreen)
+            return
+        }
         alertList.removeAllViews()
         val accent = fg
         val zone = java.time.ZoneOffset.ofTotalSeconds(data.detail?.utcOffsetSec ?: 0)

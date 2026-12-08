@@ -114,8 +114,8 @@ object GestaltArt {
     /** The bold tick for humidity: the % of the way round the ring. */
     fun humidityAngle(pct: Int): Double = pct.coerceIn(0, 100) * 3.6
 
-    /** One bar of the hourly strip: when, its temperature (°C), and whether it's now or the day's high. */
-    data class Bar(val time: Long, val tempC: Double, val now: Boolean, val high: Boolean)
+    /** One bar of the hourly strip: when, its temperature (°C), whether it's now or the day's high, and its precipitation (mm). */
+    data class Bar(val time: Long, val tempC: Double, val now: Boolean, val high: Boolean, val precipMm: Double = 0.0)
 
     private const val HOUR = 3_600_000L
 
@@ -129,6 +129,8 @@ object GestaltArt {
         val temps = times.mapIndexed { k, t ->
             if (k == 0) nowTempC else hourly.firstOrNull { abs(it.time - t) < HOUR / 2 }?.tempC
         }
+        // Each bar's precipitation: the hour it falls in (now: the current hour).
+        fun precipAt(t: Long) = hourly.lastOrNull { it.time <= t && t < it.time + HOUR }?.precipMm ?: 0.0
         val bars = times.indices.filter { temps[it] != null }.map { times[it] to temps[it]!! }
         if (bars.isEmpty()) return emptyList()
         val off = utcOffsetSec * 1000L
@@ -138,7 +140,7 @@ object GestaltArt {
         val highAt = dayHigh?.time?.takeIf { t -> bars.drop(1).any { abs(it.first - t) < HOUR / 2 } }
             ?: bars.drop(1).maxByOrNull { it.second }?.first
         return bars.mapIndexed { k, (t, c) ->
-            Bar(t, c, now = k == 0, high = k > 0 && highAt != null && abs(t - highAt) < HOUR / 2)
+            Bar(t, c, now = k == 0, high = k > 0 && highAt != null && abs(t - highAt) < HOUR / 2, precipMm = precipAt(t))
         }
     }
 }

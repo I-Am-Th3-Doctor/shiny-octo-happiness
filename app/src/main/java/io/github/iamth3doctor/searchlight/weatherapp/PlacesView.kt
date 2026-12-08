@@ -28,7 +28,13 @@ import io.github.iamth3doctor.searchlight.weather.WeatherRepository
  * it, switch between saved cities and home. Picking one shows it everywhere (this screen, the
  * widget and the Weather tile), so they always agree; home (Tacoma) is always first and is the default.
  */
-class PlacesView(private val context: Context, private val light: Boolean, private val repo: WeatherRepository) {
+class PlacesView(
+    private val context: Context,
+    private val light: Boolean,
+    private val repo: WeatherRepository,
+    /** Drawn in a flat skin's ink instead (the flat styles' own Locations screen). */
+    private val flat: FlatSkin? = null,
+) {
 
     val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val search = EditText(context)
@@ -44,11 +50,17 @@ class PlacesView(private val context: Context, private val light: Boolean, priva
     private val front = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     private fun px(t: Int) = context.px(t)
-    private val fg = if (light) 0xFF1C1C21.toInt() else context.color(R.color.on_surface)
-    private val dim = if (light) 0xA61C1C21.toInt() else context.color(R.color.on_surface_dim)
+    private val fg = flat?.ink ?: if (light) 0xFF1C1C21.toInt() else context.color(R.color.on_surface)
+    private val dim = flat?.inkDim ?: if (light) 0xA61C1C21.toInt() else context.color(R.color.on_surface_dim)
     // No theme color: the chrome's marks are the text's own dark gray.
-    private val accent = if (light) 0xFF2A2A30.toInt() else context.color(R.color.on_surface)
-    private val inset = if (light) 0x14000000 else context.color(R.color.surface_inset)
+    private val accent = flat?.ink ?: if (light) 0xFF2A2A30.toInt() else context.color(R.color.on_surface)
+    private val inset = if (flat != null) 0 else if (light) 0x14000000 else context.color(R.color.surface_inset)
+    /** A flat skin's boxes: no fill, an ink outline. */
+    private fun box(radius: Float) = GradientDrawable().apply {
+        cornerRadius = radius
+        setColor(inset)
+        if (flat != null) setStroke((2 * context.resources.displayMetrics.density).toInt(), flat.ink)
+    }
 
     private val resultsLabel = label(R.string.weather_places_results)
     private var query = ""
@@ -64,7 +76,7 @@ class PlacesView(private val context: Context, private val light: Boolean, priva
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             val p = px(R.dimen.space_s) + px(R.dimen.space_xs)
             setPadding(p, p, p, p)
-            background = GradientDrawable().apply { cornerRadius = 999f; setColor(inset) }
+            background = box(999f)
             setOnEditorActionListener { _, action, event ->
                 if (action == EditorInfo.IME_ACTION_SEARCH || event?.keyCode == KeyEvent.KEYCODE_ENTER) { find(text.toString()); true } else false
             }
@@ -74,11 +86,11 @@ class PlacesView(private val context: Context, private val light: Boolean, priva
         root.addView(resultsLabel, lp(px(R.dimen.space_m)))
         root.addView(results, lp(px(R.dimen.space_xs)))
         root.addView(label(R.string.weather_places_saved), lp(px(R.dimen.space_m)))
-        saved.background = GradientDrawable().apply { cornerRadius = context.pxF(R.dimen.radius_card) / 2; setColor(inset) }
+        saved.background = box(context.pxF(R.dimen.radius_card) / 2)
         root.addView(saved, lp(px(R.dimen.space_xs)))
         // Which front page the weather opens on: the living scene (the default) or Gestalt.
         root.addView(label(R.string.weather_front_page), lp(px(R.dimen.space_l)))
-        front.background = GradientDrawable().apply { cornerRadius = context.pxF(R.dimen.radius_card) / 2; setColor(inset) }
+        front.background = box(context.pxF(R.dimen.radius_card) / 2)
         root.addView(front, lp(px(R.dimen.space_xs)))
     }
 
@@ -107,13 +119,10 @@ class PlacesView(private val context: Context, private val light: Boolean, priva
         }
         front.removeAllViews()
         val showing = frontPage()
-        for ((key, title, sub) in listOf(
-            Triple("scene", R.string.weather_front_scene, null),
-            Triple("gestalt", R.string.weather_front_gestalt, R.string.weather_front_gestalt_sub),
-        )) {
-            front.addView(row(context.getString(title), sub?.let { context.getString(it) }, selected = showing == key,
-                tag = "weather_front_$key", remove = null) {
-                onFrontPage?.invoke(key)
+        for (style in HeroStyle.entries) {
+            front.addView(row(context.getString(style.title), style.sub?.let { context.getString(it) }, selected = showing == style.key,
+                tag = "weather_front_${style.key}", remove = null) {
+                onFrontPage?.invoke(style.key)
                 render()
             })
         }

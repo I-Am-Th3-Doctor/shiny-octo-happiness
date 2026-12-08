@@ -117,5 +117,15 @@ class GestaltArtTest {
         assertTrue(bars[0].now)
     }
 
+    @Test
+    fun eachBarCarriesItsHoursRain() {
+        val start = now / hour * hour
+        val hours = (-2..30).map { i -> HourPoint(start + i * hour, 8.0, if (i in 0..2) 61 else 3, true, precipMm = if (i in 0..2) 0.8 else 0.0) }
+        val bars = GestaltArt.strip(hours, now, 8.3, off)
+        assertEquals(0.8, bars[0].precipMm, 1e-9)
+        assertEquals(0.8, bars[2].precipMm, 1e-9)
+        assertEquals(0.0, bars[3].precipMm, 1e-9)
+    }
+
     private fun abs(i: Int) = kotlin.math.abs(i)
 }
