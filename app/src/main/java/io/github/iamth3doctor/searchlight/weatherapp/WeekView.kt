@@ -197,7 +197,7 @@ class WeekView(private val context: Context, private val light: Boolean) {
 
     private fun dayName(i: Int, day: DayPoint, zone: ZoneOffset, locale: java.util.Locale): String =
         if (i == 0) context.getString(R.string.weather_detail_today)
-        else Instant.ofEpochMilli(day.date).atOffset(zone).dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+        else Instant.ofEpochMilli(day.date).atOffset(zone).dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
 
     /** Plays day [i] in the window, midnight to midnight, from the start, until [stopPreview]. */
     fun startPreview(i: Int) {

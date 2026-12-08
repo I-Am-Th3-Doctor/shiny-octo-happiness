@@ -242,6 +242,9 @@ class WeatherDataPanel(private val context: Context, private val light: Boolean)
         hours.forEachIndexed { i, h -> strip.addView(hourCell(data, h, names[i], hv, "weather_hour", col)) }
         box.addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            // More hours past the edge: they fade out there, so the cut reads as "scroll".
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(px(R.dimen.space_l) * 2)
             addView(strip)
             background = inset()
         }, lp(px(R.dimen.space_xs)))
@@ -250,7 +253,7 @@ class WeatherDataPanel(private val context: Context, private val light: Boolean)
 
     /**
      * One hour in a strip: its time, the condition drawn (a moon, never a sun, outside sunrise to
-     * sunset), the temperature, the chance of rain (10% or more).
+     * sunset), the temperature, the chance of rain (on every column, 0% included).
      */
     private fun hourCell(data: WeatherData, h: io.github.iamth3doctor.searchlight.weather.HourPoint, name: String, size: Int, tag: String, width: Int = 0) =
         LinearLayout(context).apply {
@@ -264,7 +267,7 @@ class WeatherDataPanel(private val context: Context, private val light: Boolean)
             addView(ConditionView(context, glow = false).apply { visual = ConditionVisual.of(h.code, io.github.iamth3doctor.searchlight.weather.Daylight.isDay(data, h.time)) },
                 LinearLayout.LayoutParams(size, size).apply { topMargin = px(R.dimen.space_xs); bottomMargin = px(R.dimen.space_xs) })
             addView(text(Type.BODY, bold = true).apply { text = deg(h.tempC); maxLines = 1; gravity = Gravity.CENTER }, full())
-            h.precipProb?.takeIf { it >= 10 }?.let { pct ->
+            (h.precipProb ?: 0).let { pct ->
                 addView(text(Type.CAPTION).apply { text = "$pct%"; maxLines = 1; gravity = Gravity.CENTER; setTextColor(context.color(R.color.weather_drop)) }, full())
             }
         }
@@ -423,7 +426,7 @@ class WeatherDataPanel(private val context: Context, private val light: Boolean)
             setOnClickListener { closeDay() }
         }
         inner.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val name = if (i == 0) context.getString(R.string.weather_detail_today) else date.dayOfWeek.getDisplayName(TextStyle.FULL, locale)
+        val name = if (i == 0) context.getString(R.string.weather_detail_today) else date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
         inner.addView(text(Type.TILE_TITLE, bold = true).apply { text = name; tag = "weather_day_name" }, lp(px(R.dimen.space_xs)))
         inner.addView(text(Type.CAPTION, dimmed = true).apply {
             text = java.time.format.DateTimeFormatter.ofPattern("MMMM d", locale).format(date)
@@ -649,7 +652,10 @@ class WeatherDataPanel(private val context: Context, private val light: Boolean)
                 ArtInfo("uv", uv = d.uvIndex ?: 0.0), uvNote),
             tile("aqi", R.string.weather_detail_aqi, d.aqi?.toString() ?: none, d.aqi?.let { WeatherText.aqiRating(it) },
                 ArtInfo("aqi", aqi = d.aqi ?: 0), aqiNote),
-            tile("wind", R.string.weather_detail_wind, d.windMph?.let { WeatherText.wind(it, d.windFromDeg) } ?: none, null,
+            // The speed, then "from SW" under it: two deliberate lines, never "SW" wrapped alone. The
+            // same reading as the hero's WIND callout.
+            tile("wind", R.string.weather_detail_wind, d.windMph?.let { if (Math.round(it) < 1) "Calm" else "${Math.round(it)} mph" } ?: none,
+                d.windMph?.takeIf { Math.round(it) >= 1 }?.let { mph -> d.windFromDeg?.let { "from ${WeatherText.compass(it)}" } },
                 ArtInfo("wind", windTowardDeg = ((d.windFromDeg ?: 0.0) + 180) % 360, windMph = d.windMph ?: 0.0), windNote),
         )
         val gap = px(R.dimen.space_s)

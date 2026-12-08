@@ -534,7 +534,7 @@ class WeatherActivity : Activity() {
         heroColumn = column
 
 
-        frame.onSwipeUp = { if (uiOn != null) openWeek() else openDetails() }
+        frame.onSwipeUp = { openWeek() }
         frame.canSwipeUp = { uiOn?.canSwipeUp() ?: (!quickShown || !quickScroll.canScrollVertically(1)) }
         return frame
     }
@@ -808,17 +808,12 @@ class WeatherActivity : Activity() {
             if (screens.top !== u.forecast) screens.push(u.forecast)
             return
         }
-        // One 7-day list: the details' 7 DAYS (tap a day to play it). The separate week screen
-        // (the same days again, full names) is no longer a step between the hero and the details.
-        openDetails()
-        dataScroll.post {
-            val daily = panel.sections["daily"] ?: return@post
-            // Its top within the scroll's content.
-            var y = 0
-            var v: View? = daily
-            while (v != null && v !== dataScroll) { y += v.top; v = v.parent as? View }
-            if (v === dataScroll) dataScroll.smoothScrollTo(0, (y - px(R.dimen.space_m)).coerceAtLeast(0))
-        }
+        // The theme for now: night from sunset to sunrise, as on the details.
+        setWeekNight(detailsNightNow(), animate = false)
+        week.haptics = soundOn()
+        week.render(repo.state.data)
+        weekRendered = repo.state
+        screens.push(weekScreen)
     }
 
     /** The status and navigation bars' icons: dark on the frosted screens, light on the details' night sky. */

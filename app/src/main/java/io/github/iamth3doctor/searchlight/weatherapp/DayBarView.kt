@@ -157,18 +157,26 @@ class DayBarView(context: Context) : View(context) {
             val nowLabel = context.getString(R.string.weather_bar_now).uppercase()
             val nowX = xOf(nowMs)
             val nowW = text.measureText(nowLabel)
+            // Where NOW is actually drawn (kept inside the bar at its edges): any hour label it would
+            // touch, with a gap, is left out ("12P" never runs into "NOW").
+            val nowL = (nowX - nowW / 2).coerceIn(left, right - nowW)
+            val gap = 8 * density
+            var lastR = Float.NEGATIVE_INFINITY
             for (h in hs) {
                 val local = Instant.ofEpochMilli(h.time).atOffset(zone).hour
                 if (local % 3 != 0) continue
                 val x = xOf(h.time)
                 val label = compactHour(local)
                 val tw = text.measureText(label)
-                if (abs(x - nowX) < (nowW + tw) / 2 + 6 * density) continue
+                val l = (x - tw / 2).coerceIn(left, right - tw)
+                if (l < nowL + nowW + gap && l + tw > nowL - gap) continue
+                if (l < lastR + gap) continue
                 text.color = dim()
-                canvas.drawText(label, (x - tw / 2).coerceIn(left, right - tw), height - 4 * density, text)
+                canvas.drawText(label, l, height - 4 * density, text)
+                lastR = l + tw
             }
             text.color = accent()
-            canvas.drawText(nowLabel, (nowX - nowW / 2).coerceIn(left, right - nowW), height - 4 * density, text)
+            canvas.drawText(nowLabel, nowL, height - 4 * density, text)
         }
 
         // Now: a gold marker, labeled when live.
@@ -192,6 +200,18 @@ class DayBarView(context: Context) : View(context) {
             postInvalidateOnAnimation()
         }
         val s = scrubTime
+        // What the bar shows, in its top row while no hour is read out there.
+        if (s == null && left2 <= 0 && hs.size >= 2) {
+            text.textSize = 10 * density * resources.configuration.fontScale.coerceAtMost(1.3f)
+            text.color = dim()
+            text.letterSpacing = 0.08f
+            val title = context.getString(R.string.weather_bar_title).uppercase()
+            val tw = text.measureText(title)
+            // On the side away from the now marker.
+            val tx = if (nx < width / 2f) right - tw else left
+            canvas.drawText(title, tx, readoutH - 4 * density, text)
+            text.letterSpacing = 0f
+        }
         if (s != null) {
             val sx = xOf(s)
             line.color = fg()

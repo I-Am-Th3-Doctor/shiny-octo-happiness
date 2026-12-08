@@ -628,7 +628,7 @@ class WeatherSceneDeviceTest {
         assertTrue("in the 7 DAYS box", on(h) { generateSequence(dayView.parent) { it.parent }.any { it === panel.sections["daily"] } })
         val shown = texts(dayView).map { it.text.toString() }
         val tomorrowName = java.time.Instant.ofEpochMilli(day.date).atOffset(java.time.ZoneOffset.ofTotalSeconds(off)).dayOfWeek
-            .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+            .getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
         assertTrue(shown.toString(), tomorrowName in shown)
         assertTrue(shown.toString(), io.github.iamth3doctor.searchlight.weather.WeatherCodes.describe(day.code) in shown)
         assertTrue(shown.toString(), "H ${WeatherText.f(day.highC)}° · L ${WeatherText.f(day.lowC)}°" in shown)
@@ -870,7 +870,7 @@ class WeatherSceneDeviceTest {
         assertTrue(section("visibility"), section("visibility").contains("15 mi") && section("visibility").contains("Good"))
         assertTrue(section("pressure"), section("pressure").contains("30.02 inHg"))
         assertTrue(section("aqi"), section("aqi").contains("42") && section("aqi").contains("Good"))
-        assertTrue(section("wind"), section("wind").contains("6 mph from SSW"))
+        assertTrue(section("wind"), section("wind").contains("6 mph") && section("wind").contains("from SSW"))
         assertTrue(section("humidity"), section("humidity").contains("81%") && section("humidity").contains("Dew point 44°"))
         assertTrue(section("moon"), section("moon").contains("% lit"))
         assertTrue(section("sun"), section("sun").contains("7:25"))
@@ -1578,7 +1578,7 @@ class WeatherSceneDeviceTest {
             // The last good precip: this hour's rows and the rain coming.
             val card = on(s) { it.panel.precip }
             assertEquals("0.00 IN", on(s) { card.rateValue.text.toString() })
-            assertTrue(on(s) { card.expected.text.toString() }.startsWith("Rain expected around "))
+            assertTrue(on(s) { card.expected.text.toString() }.startsWith("First rain around "))
             on(s) { it.bar.scrubTo(h0 + 3 * hour + 30 * 60_000L) }
             assertEquals("0.16 IN", on(s) { card.rateValue.text.toString() })
             assertEquals("80%", on(s) { card.chanceValue.text.toString() })
@@ -2127,7 +2127,7 @@ class WeatherSceneDeviceTest {
         // Clear and dry now, rain in the strip 3 hours on: RATE and CHANCE are now's; TYPE isn't NONE.
         assertEquals(listOf("0.00 IN", "5%", "RAIN"), rows())
         assertEquals("RATE", on(h) { card.rateLabel.text.toString() })
-        assertTrue(on(h) { card.expected.text.toString() }, on(h) { card.expected.text.toString() }.startsWith("Rain expected around "))
+        assertTrue(on(h) { card.expected.text.toString() }, on(h) { card.expected.text.toString() }.startsWith("First rain around "))
         assertEquals(0, on(h) { card.island.particles })
         // A clear sky: the island has its sun by day, the moon by night.
         val dayNow = io.github.iamth3doctor.searchlight.weather.Daylight.isDay(reading(0, 2, 0.0), System.currentTimeMillis())

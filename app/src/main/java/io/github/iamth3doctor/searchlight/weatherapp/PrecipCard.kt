@@ -235,14 +235,19 @@ class PrecipCard(private val context: Context, private val light: Boolean) {
         island.set(reading.sky, if (week) reading.rateIn / 24 else reading.rateIn, day)
 
         val next = Precip.nextWet(d, nowMs)
-        expected.text = when {
+        val fmt = WeatherFormat.hour(context)
+        fun at(t: Long) = fmt.format(Instant.ofEpochMilli(t).atOffset(zone))
+        // The graph's tallest hour: when it isn't the first wet one, say that too, so the words
+        // point where the spike is.
+        val heaviest = DayBar.hours(data, nowMs).filter { (it.precipMm ?: 0.0) > 0.0 }.maxByOrNull { it.precipMm ?: 0.0 }
+        val snow = next != null && io.github.iamth3doctor.searchlight.weather.SceneModel.isSnow(next.code)
+        val first = when {
             next == null -> context.getString(R.string.weather_precip_dry)
-            next.time <= nowMs -> context.getString(if (io.github.iamth3doctor.searchlight.weather.SceneModel.isSnow(next.code)) R.string.weather_precip_snow_now else R.string.weather_precip_rain_now)
-            else -> context.getString(
-                if (io.github.iamth3doctor.searchlight.weather.SceneModel.isSnow(next.code)) R.string.weather_precip_snow_around else R.string.weather_precip_rain_around,
-                WeatherFormat.hour(context).format(Instant.ofEpochMilli(next.time).atOffset(zone)),
-            )
+            next.time <= nowMs -> context.getString(if (snow) R.string.weather_precip_snow_now else R.string.weather_precip_rain_now)
+            else -> context.getString(if (snow) R.string.weather_precip_snow_around else R.string.weather_precip_rain_around, at(next.time))
         }
+        expected.text = if (next != null && heaviest != null && heaviest.time > maxOf(next.time, nowMs) + 30 * 60_000L)
+            context.getString(R.string.weather_precip_heaviest, first, at(heaviest.time)) else first
     }
 }
 

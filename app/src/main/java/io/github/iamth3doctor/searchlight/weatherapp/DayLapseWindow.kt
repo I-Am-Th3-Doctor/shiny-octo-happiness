@@ -61,6 +61,8 @@ class DayLapseWindow(private val context: Context, private val card: Boolean = t
     val lapseCondition = TextView(context)
     val readout = TextView(context)
     val lapseBar = LapseBarView(context)
+    /** What the bar is: the day it runs through ("Today, hour by hour"; "Wed, hour by hour" playing). */
+    val barLabel = TextView(context)
     /** The print over the window (on pads by day), to recolor with the theme. */
     private val glassViews = ArrayList<TextView>()
 
@@ -159,7 +161,14 @@ class DayLapseWindow(private val context: Context, private val card: Boolean = t
         val bottom = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         readout.glass(Type.BODY, bold = true)
         readout.tag = "weather_lapse_readout"
-        bottom.addView(readout, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        barLabel.glass(Type.CAPTION, bold = true)
+        barLabel.tag = "weather_lapse_bar_label"
+        barLabel.text = dayLabel(null)
+        val readRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        readRow.addView(readout, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        readRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        readRow.addView(barLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bottom.addView(readRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         lapseBar.tag = "weather_lapse_bar"
         bottom.addView(lapseBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(R.dimen.space_m))
             .apply { topMargin = px(R.dimen.space_xs) })
@@ -168,6 +177,14 @@ class DayLapseWindow(private val context: Context, private val card: Boolean = t
     }
 
     private fun deg(c: Double) = "${WeatherText.f(c)}°"
+
+    /** The bar's label: today's hours, or day [dayDate]'s (short name, as the week list writes it). */
+    private fun dayLabel(dayDate: Long?, offsetSec: Int = 0): String {
+        val name = if (dayDate == null) context.getString(R.string.weather_detail_today)
+        else Instant.ofEpochMilli(dayDate).atOffset(ZoneOffset.ofTotalSeconds(offsetSec)).dayOfWeek
+            .getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+        return context.getString(R.string.weather_lapse_bar_label, name)
+    }
 
     /** When rain is due on day [i]: (start, end) times. */
     fun wetWindows(data: WeatherData, i: Int): List<Pair<Long, Long>> =
@@ -182,6 +199,7 @@ class DayLapseWindow(private val context: Context, private val card: Boolean = t
         lapseBar.windows = wetWindows(data, i).map { (a, b) -> ((a - dayPoint.date) / DAY_MS.toFloat()) to ((b - dayPoint.date) / DAY_MS.toFloat()) }
         lapseBar.cancelReturn()
         lapseBar.atNow = false
+        barLabel.text = if (i == 0) dayLabel(null) else dayLabel(dayPoint.date, d.utcOffsetSec)
         playStart = playClock()
         progress = 0.0
         // An hour passes in a third of a second here: the scene keeps up close behind.
@@ -229,6 +247,7 @@ class DayLapseWindow(private val context: Context, private val card: Boolean = t
             ((a - today) / DAY_MS.toFloat()) to ((b - today) / DAY_MS.toFloat()) } else emptyList()
         if (!lapseBar.atNow) lapseBar.returnTo(f) else if (!lapseBar.returning) lapseBar.progress = f
         lapseBar.atNow = true
+        barLabel.text = dayLabel(null)
         if (data == null) { readout.text = ""; return }
         val r = DayLapse.readout(data, now)
         readout.text = context.getString(R.string.weather_week_readout, context.getString(R.string.weather_bar_now).uppercase(),

@@ -582,6 +582,7 @@
     <!-- Weather screen -->
     <string name="weather_bar_desc">The day\'s forecast. Tap or drag to preview an hour; tap Now for live weather.</string>
     <string name="weather_bar_now">Now</string>
+    <string name="weather_bar_title">Temperature · Rain</string>
     <string name="weather_bar_rain">%1$d%% rain</string>
     <string name="weather_offline_desc">Offline — showing the last update</string>
     <string name="weather_scene_desc">Weather scene: %1$s, %2$s. Tap for details.</string>
@@ -611,8 +612,9 @@
     <string name="weather_precip_dry">No rain expected in the next day</string>
     <string name="weather_precip_rain_now">Raining this hour</string>
     <string name="weather_precip_snow_now">Snowing this hour</string>
-    <string name="weather_precip_rain_around">Rain expected around %1$s</string>
-    <string name="weather_precip_snow_around">Snow expected around %1$s</string>
+    <string name="weather_precip_rain_around">First rain around %1$s</string>
+    <string name="weather_precip_snow_around">First snow around %1$s</string>
+    <string name="weather_precip_heaviest">%1$s · heaviest around %2$s</string>
     <string name="weather_precip_graph_desc">Precipitation over time. Drag to scrub through the hours.</string>
     <string name="weather_island_desc">Precipitation: %1$s</string>
     <!-- Weather: severe alerts (National Weather Service) -->
@@ -625,6 +627,7 @@
     <string name="weather_week_title">7 days</string>
     <string name="weather_week_hint">Hold a day to watch it play</string>
     <string name="weather_week_wet">rain %1$s–%2$s</string>
+    <string name="weather_lapse_bar_label">%1$s, hour by hour</string>
     <string name="weather_week_readout">%1$s · %2$s · %3$d%% rain</string>
     <string name="weather_metric_hint">Tap for how it works</string>
     <string name="weather_metric_open">Open; tap to close</string>
