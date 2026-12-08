@@ -612,11 +612,18 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         val now1 = cardBox(18f).apply { tag = "weather_juice_now" }
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(f.text(64f, FlatType.MEDIUM).apply { text = deg(data.temperatureC); includeFontPadding = false })
+        val tone = JuiceArt.tone(data.weatherCode, Daylight.isDay(data, now))
+        row.addView(FrameLayout(a).apply {
+            background = rounded(JuiceColors.card(tone), 14f, outline = JuiceColors.outlined(tone))
+            addView(JuiceIcon(a).apply { this.tone = tone; color = JuiceColors.ink(tone) }, FrameLayout.LayoutParams(dp(28f), dp(28f), Gravity.CENTER))
+            tag = "weather_juice_now_icon"
+        }, LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { marginStart = dp(10f) })
+        val today = d?.daily?.firstOrNull()
         val col = column()
         col.addView(f.text(18f, FlatType.BOLD).apply { text = data.condition })
         d?.feelsLikeC?.let { fl -> col.addView(f.text(15f, FlatType.MEDIUM, dim = true).apply { text = a.getString(R.string.weather_widget_feels, deg(fl)) }) }
-        col.addView(f.text(15f, FlatType.MEDIUM, dim = true).apply { text = a.getString(R.string.weather_widget_hi_lo, deg(data.highC), deg(data.lowC)) })
-        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(16f) })
+        col.addView(f.text(15f, FlatType.MEDIUM, dim = true).apply { text = a.getString(R.string.weather_widget_hi_lo, deg(today?.highC ?: data.highC), deg(today?.lowC ?: data.lowC)) })
+        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(14f) })
         now1.addView(row)
         if (d != null) {
             val (dayCode, nightCode) = WeatherText.dayAndNight(d.hourly, data.weatherCode, now, d.utcOffsetSec)
@@ -639,9 +646,12 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         now1.addView(foot, lp(dp(12f)))
         conditionsBody.addView(now1, lp(dp(4f)))
 
-        // Precipitation: rate, chance, type now; when it's coming.
-        val precip = cardBox().apply { tag = "weather_juice_precip" }
-        precip.addView(f.text(14f, FlatType.MEDIUM, dim = true).apply { text = a.getString(R.string.weather_gestalt_precip) })
+        val metrics = readings.metrics(data, c, now).associateBy { it.key }
+
+        // Now: precipitation (rate, chance, type; when it's coming), feels like, wind.
+        section(R.string.weather_gestalt_now)
+        val precip = cardBox().apply { tag = "weather_juice_precip"; background = rounded(JuiceColors.TEAL_TINT) }
+        precip.addView(labelRow(MetricGlyph.DROP, a.getString(R.string.weather_gestalt_precip)))
         val reading = Precip.now(data, now)
         val trio = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         for ((k, v) in listOf(
@@ -660,23 +670,92 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         }
         precip.addView(trio, lp(dp(8f)))
         precip.addView(f.text(15f, FlatType.BOLD).apply { text = readings.rainNote(data, now, dryToo = true) }, lp(dp(10f)))
-        conditionsBody.addView(precip, lp(dp(12f)))
+        conditionsBody.addView(precip, lp(dp(10f)))
+        // (The plain precipitation card would only repeat this one.)
+        metrics["feels"]?.let { m ->
+            // The temperature is the header's; the card keeps feels like and its explainer.
+            add(ThemeMetric(m.key, m.label, m.value, null, m.angle, m.fill, m.note), MetricGlyph.THERMO)
+        }
+        metrics["wind"]?.let { m ->
+            val from = d?.windFromDeg
+            add(m, MetricGlyph.WIND, side = if (from != null && (d?.windMph ?: 0.0) >= 0.5)
+                WindCompassView(a, from, skin.ink, skin.inkDim).apply { tag = "weather_juice_compass" } to dp(52f) else null)
+        }
 
-        // Every metric, a card each; tap for how it works.
-        for (m in readings.metrics(data, c, now)) conditionsBody.addView(metricCard(m), lp(dp(12f)))
+        // Air: humidity, pressure, cloud cover, visibility, air quality.
+        section(R.string.weather_juice_section_air)
+        metrics["humidity"]?.let { m ->
+            add(m, MetricGlyph.DROP, below = d?.humidity?.let { FillBarView(a, it / 100f).apply { tag = "weather_juice_humidity_bar" } })
+        }
+        metrics["pressure"]?.let { add(it, MetricGlyph.GAUGE) }
+        metrics["cloud"]?.let { add(it, MetricGlyph.CLOUD) }
+        metrics["visibility"]?.let { add(it, MetricGlyph.EYE, dot = d?.visibilityM?.let { v -> rating(WeatherText.visibilityRating(v)) }) }
+        metrics["aqi"]?.let { add(it, MetricGlyph.LEAF, dot = d?.aqi?.let { q -> rating(WeatherText.aqiRating(q)) }) }
+
+        // Sky: the sun (its path today), the moon, UV.
+        section(R.string.weather_juice_section_sky)
+        metrics["sun"]?.let { m ->
+            val rise = today?.sunrise
+            val set = today?.sunset
+            val arc = if (rise != null && set != null && set > rise) {
+                val frac = ((now - rise).toDouble() / (set - rise)).coerceIn(0.0, 1.0).toFloat()
+                SunArcView(a, frac, now in rise..set, skin.ink).apply { tag = "weather_juice_sun_arc" } to dp(104f)
+            } else null
+            add(m, MetricGlyph.SUN, side = arc)
+        }
+        metrics["moon"]?.let { add(it, MetricGlyph.MOON) }
+        metrics["uv"]?.let { add(it, MetricGlyph.SUN, dot = d?.uvIndex?.let { u -> rating(WeatherText.uvRating(u)) }) }
     }
 
-    private fun metricCard(m: ThemeMetric): View {
+    /** A small header over a group of cards. */
+    private fun section(res: Int) {
+        conditionsBody.addView(f.label(a.getString(res)).apply { setTextColor(skin.inkDim); tag = "weather_juice_section" },
+            lp(dp(if (conditionsBody.childCount <= 1) 22f else 26f)).apply { marginStart = dp(4f) })
+    }
+
+    private fun add(m: ThemeMetric, glyph: Int, side: Pair<View, Int>? = null, below: View? = null, dot: Int? = null) =
+        conditionsBody.addView(metricCard(m, glyph, side, below, dot), lp(dp(10f)))
+
+    /** A rating's color: green for good or low, then yellow, red, purple. */
+    private fun rating(word: String): Int = when (word) {
+        "Good", "Low" -> JuiceColors.GOOD
+        "Moderate" -> JuiceColors.FAIR
+        "High", "Unhealthy for sensitive groups" -> JuiceColors.ORANGE
+        "Poor", "Very high", "Unhealthy" -> JuiceColors.BAD
+        else -> JuiceColors.WORST
+    }
+
+    /** A card's label with its teal icon. */
+    private fun labelRow(glyph: Int, label: String) = LinearLayout(a).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(MetricGlyph(a, glyph).apply { tag = "weather_juice_metric_icon" }, LinearLayout.LayoutParams(dp(20f), dp(20f)).apply { marginEnd = dp(8f) })
+        addView(f.text(14f, FlatType.MEDIUM, dim = true).apply { text = label })
+    }
+
+    private fun metricCard(m: ThemeMetric, glyph: Int, side: Pair<View, Int>?, below: View?, dot: Int?): View {
         val box = cardBox().apply { tag = "weather_juice_metric_${m.key}"; isClickable = true }
         val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val col = column()
-        col.addView(f.text(14f, FlatType.MEDIUM, dim = true).apply { text = m.label })
-        col.addView(f.text(24f, FlatType.BOLD).apply { text = m.value; maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-        if (!m.sub.isNullOrBlank()) col.addView(f.text(14f, FlatType.MEDIUM, dim = true).apply { text = m.sub })
+        col.addView(labelRow(glyph, m.label))
+        col.addView(f.text(24f, FlatType.BOLD).apply { text = m.value; maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, lp(dp(4f)))
+        if (!m.sub.isNullOrBlank()) {
+            val subRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            if (dot != null) subRow.addView(View(a).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot) }
+                tag = "weather_juice_rating_dot"
+            }, LinearLayout.LayoutParams(dp(9f), dp(9f)).apply { marginEnd = dp(7f) })
+            subRow.addView(f.text(14f, FlatType.MEDIUM, dim = true).apply { text = m.sub })
+            col.addView(subRow)
+        }
         head.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        side?.let { (v, w) ->
+            head.addView(v, LinearLayout.LayoutParams(w, if (w > dp(80f)) dp(56f) else w).apply { marginStart = dp(8f); marginEnd = dp(6f) })
+        }
         val chevron = f.text(22f, FlatType.BOLD, dim = true).apply { text = "›"; rotation = if (expanded == m.key) 90f else 0f }
         head.addView(chevron)
         box.addView(head)
+        below?.let { box.addView(it, lp(dp(12f)).apply { height = dp(8f) }) }
         val note = f.text(15f, FlatType.MEDIUM).apply {
             text = m.note
             setLineSpacing(0f, 1.15f)

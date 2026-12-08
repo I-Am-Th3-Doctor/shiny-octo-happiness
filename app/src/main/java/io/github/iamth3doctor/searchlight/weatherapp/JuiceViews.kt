@@ -23,6 +23,15 @@ object JuiceColors {
     const val TEAL = 0xFF00CDD4.toInt()
     const val ORANGE = 0xFFFF6A2C.toInt()
     const val HAIRLINE = 0xFFDADADF.toInt()
+    const val HAIRLINE_DARK = 0xFFB8B8C0.toInt()
+    /** Teal deep enough to read as a line on white. */
+    const val TEAL_DEEP = 0xFF009AA1.toInt()
+    /** A pale teal card (the conditions page's precipitation). */
+    const val TEAL_TINT = 0xFFDDF6F7.toInt()
+    const val GOOD = 0xFF2BB673.toInt()
+    const val FAIR = 0xFFFFC72C.toInt()
+    const val BAD = 0xFFE5484D.toInt()
+    const val WORST = 0xFF8E4EC6.toInt()
 
     fun card(t: Tone): Int = when (t) {
         Tone.SUN -> YELLOW
