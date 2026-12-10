@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import io.github.iamth3doctor.searchlight.R
+import io.github.iamth3doctor.searchlight.weather.JuiceArt
 import io.github.iamth3doctor.searchlight.weather.JuiceArt.Tone
 import kotlin.math.cos
 import kotlin.math.min
@@ -153,18 +154,25 @@ class JuiceIcon(context: Context) : View(context) {
 
 /**
  * Searchlight's own weather buddy: a round yellow figure with a little searchlight lamp on its
- * head, shaded in flat bands (no gradients) so it reads as solid. It holds an umbrella when rain
- * or snow is falling or coming.
+ * head, shaded in flat bands (no gradients) so it reads as solid. It dresses for the sky
+ * ([JuiceArt.outfit]): sunglasses in sun, the lamp aglow on a clear night, a scarf in fog or
+ * cold, earmuffs and scarf in snow, a hooded raincoat in a storm, the umbrella in rain. The lamp
+ * is drawn over every prop, and the smile always shows.
  */
 class JuiceBuddy(context: Context) : View(context) {
-    var umbrella = false
+    var outfit = JuiceArt.Outfit()
         set(value) { field = value; invalidate() }
+    /** The umbrella alone (as the buddy was): kept for callers that only know the rain rule. */
+    var umbrella: Boolean
+        get() = outfit.umbrella
+        set(value) { outfit = outfit.copy(umbrella = value) }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
 
     init { contentDescription = context.getString(R.string.weather_juice_buddy_desc) }
 
     override fun onDraw(canvas: Canvas) {
+        val o = outfit
         val w = width.toFloat()
         val h = height.toFloat()
         val s = min(w, h)
@@ -172,6 +180,8 @@ class JuiceBuddy(context: Context) : View(context) {
         val cy = h * 0.58f
         val rx = s * 0.30f
         val ry = s * 0.31f
+        val dark = 0xFF2A2A30.toInt()
+        val tealDeep = 0xFF00A9AF.toInt()
         // A soft floor shadow.
         fill.color = 0x1F000000
         canvas.drawOval(RectF(cx - rx * 0.9f, h * 0.93f, cx + rx * 0.9f, h * 0.99f), fill)
@@ -179,57 +189,111 @@ class JuiceBuddy(context: Context) : View(context) {
         fill.color = JuiceColors.YELLOW_DEEP
         canvas.drawOval(RectF(cx - rx * 0.62f, cy + ry * 0.78f, cx - rx * 0.08f, cy + ry * 1.12f), fill)
         canvas.drawOval(RectF(cx + rx * 0.08f, cy + ry * 0.78f, cx + rx * 0.62f, cy + ry * 1.12f), fill)
-        // Arms.
+        // Arms (out past the coat, so they still show in it).
         fill.color = JuiceColors.YELLOW_SHADE
         canvas.drawOval(RectF(cx - rx * 1.22f, cy + ry * 0.05f, cx - rx * 0.78f, cy + ry * 0.45f), fill)
         canvas.drawOval(RectF(cx + rx * 0.78f, cy + ry * 0.05f, cx + rx * 1.22f, cy + ry * 0.45f), fill)
-        // The body: the shade, then the lit body over it, offset up and left: a flat crescent of shade.
+        // The body: the shade, then the lit body over it, offset up and left: a flat crescent of
+        // shade. In the raincoat, the same bands in teal.
         val body = RectF(cx - rx, cy - ry, cx + rx, cy + ry)
-        fill.color = JuiceColors.YELLOW_SHADE
+        val bodyPath = Path().apply { addOval(body, Path.Direction.CW) }
+        fill.color = if (o.raincoat) tealDeep else JuiceColors.YELLOW_SHADE
         canvas.drawOval(body, fill)
         canvas.save()
-        canvas.clipPath(Path().apply { addOval(body, Path.Direction.CW) })
-        fill.color = JuiceColors.YELLOW
+        canvas.clipPath(bodyPath)
+        fill.color = if (o.raincoat) JuiceColors.TEAL else JuiceColors.YELLOW
         canvas.drawOval(RectF(body.left - rx * 0.12f, body.top - ry * 0.12f, body.right - rx * 0.12f, body.bottom - ry * 0.12f), fill)
+        if (o.raincoat) {
+            // The hood's opening: the yellow face inside a darker teal rim; the coat's seam below.
+            val face = RectF(cx - rx * 0.7f, cy - ry * 0.66f, cx + rx * 0.7f, cy + ry * 0.46f)
+            fill.color = tealDeep
+            canvas.drawOval(RectF(face.left - rx * 0.1f, face.top - ry * 0.1f, face.right + rx * 0.1f, face.bottom + ry * 0.1f), fill)
+            fill.color = JuiceColors.YELLOW
+            canvas.drawOval(face, fill)
+            line.color = tealDeep
+            line.strokeWidth = s * 0.018f
+            canvas.drawLine(cx, face.bottom + ry * 0.12f, cx, body.bottom, line)
+            fill.color = dark
+            canvas.drawCircle(cx - rx * 0.1f, cy + ry * 0.72f, rx * 0.045f, fill)
+            canvas.drawCircle(cx - rx * 0.1f, cy + ry * 0.88f, rx * 0.045f, fill)
+        }
         canvas.restore()
         // Its shine.
         fill.color = 0x8CFFFFFF.toInt()
         canvas.drawOval(RectF(cx - rx * 0.62f, cy - ry * 0.78f, cx - rx * 0.22f, cy - ry * 0.5f), fill)
-        // The lamp on its head: a dark cap and a bright lens, and two short beams.
-        fill.color = 0xFF2A2A30.toInt()
-        canvas.drawRoundRect(RectF(cx - rx * 0.34f, cy - ry * 1.22f, cx + rx * 0.34f, cy - ry * 0.88f), rx * 0.12f, rx * 0.12f, fill)
-        fill.color = 0xFFFFF4C2.toInt()
-        canvas.drawCircle(cx, cy - ry * 1.05f, rx * 0.13f, fill)
-        line.color = JuiceColors.YELLOW_SHADE
-        line.strokeWidth = s * 0.022f
-        canvas.drawLine(cx - rx * 0.42f, cy - ry * 1.34f, cx - rx * 0.62f, cy - ry * 1.55f, line)
-        canvas.drawLine(cx + rx * 0.42f, cy - ry * 1.34f, cx + rx * 0.62f, cy - ry * 1.55f, line)
-        // Face: eyes with a glint, cheeks, a small smile.
-        fill.color = 0xFF17171A.toInt()
-        canvas.drawOval(RectF(cx - rx * 0.4f, cy - ry * 0.32f, cx - rx * 0.18f, cy + ry * 0.0f), fill)
-        canvas.drawOval(RectF(cx + rx * 0.18f, cy - ry * 0.32f, cx + rx * 0.4f, cy + ry * 0.0f), fill)
-        fill.color = 0xFFFFFFFF.toInt()
-        canvas.drawCircle(cx - rx * 0.25f, cy - ry * 0.22f, rx * 0.045f, fill)
-        canvas.drawCircle(cx + rx * 0.33f, cy - ry * 0.22f, rx * 0.045f, fill)
+        // The scarf: a teal band across the neck, its end hanging down one side.
+        if (o.scarf) {
+            canvas.save()
+            canvas.clipPath(bodyPath)
+            fill.color = JuiceColors.TEAL
+            canvas.drawRect(body.left, cy + ry * 0.34f, body.right, cy + ry * 0.54f, fill)
+            fill.color = tealDeep
+            canvas.drawRect(body.left, cy + ry * 0.48f, body.right, cy + ry * 0.54f, fill)
+            canvas.restore()
+            fill.color = JuiceColors.TEAL
+            canvas.drawRoundRect(RectF(cx + rx * 0.3f, cy + ry * 0.4f, cx + rx * 0.52f, cy + ry * 0.92f), rx * 0.06f, rx * 0.06f, fill)
+            fill.color = tealDeep
+            canvas.drawRect(cx + rx * 0.3f, cy + ry * 0.82f, cx + rx * 0.52f, cy + ry * 0.86f, fill)
+        }
+        // Earmuffs: one at each side of the head (no band over the top: the lamp is there).
+        if (o.earmuffs) {
+            for (side in listOf(-1f, 1f)) {
+                fill.color = JuiceColors.TEAL
+                canvas.drawCircle(cx + side * rx * 0.9f, cy - ry * 0.42f, rx * 0.22f, fill)
+                fill.color = tealDeep
+                canvas.drawCircle(cx + side * rx * 0.94f, cy - ry * 0.38f, rx * 0.11f, fill)
+            }
+        }
+        // Face: eyes with a glint (or sunglasses over them), cheeks, a small smile.
+        if (o.sunglasses) {
+            fill.color = dark
+            canvas.drawOval(RectF(cx - rx * 0.48f, cy - ry * 0.36f, cx - rx * 0.1f, cy + ry * 0.03f), fill)
+            canvas.drawOval(RectF(cx + rx * 0.1f, cy - ry * 0.36f, cx + rx * 0.48f, cy + ry * 0.03f), fill)
+            line.color = dark
+            line.strokeWidth = s * 0.016f
+            canvas.drawLine(cx - rx * 0.12f, cy - ry * 0.24f, cx + rx * 0.12f, cy - ry * 0.24f, line)
+        } else {
+            fill.color = 0xFF17171A.toInt()
+            canvas.drawOval(RectF(cx - rx * 0.4f, cy - ry * 0.32f, cx - rx * 0.18f, cy + ry * 0.0f), fill)
+            canvas.drawOval(RectF(cx + rx * 0.18f, cy - ry * 0.32f, cx + rx * 0.4f, cy + ry * 0.0f), fill)
+            fill.color = 0xFFFFFFFF.toInt()
+            canvas.drawCircle(cx - rx * 0.25f, cy - ry * 0.22f, rx * 0.045f, fill)
+            canvas.drawCircle(cx + rx * 0.33f, cy - ry * 0.22f, rx * 0.045f, fill)
+        }
         fill.color = 0x99FF8A6B.toInt()
         canvas.drawOval(RectF(cx - rx * 0.66f, cy + ry * 0.06f, cx - rx * 0.4f, cy + ry * 0.22f), fill)
         canvas.drawOval(RectF(cx + rx * 0.4f, cy + ry * 0.06f, cx + rx * 0.66f, cy + ry * 0.22f), fill)
         line.color = 0xFF17171A.toInt()
         line.strokeWidth = s * 0.024f
         canvas.drawArc(RectF(cx - rx * 0.16f, cy + ry * 0.02f, cx + rx * 0.16f, cy + ry * 0.26f), 20f, 140f, false, line)
-        if (umbrella) {
+        if (o.umbrella) {
             // An umbrella in its right hand, over its head.
             val ux = cx + rx * 0.72f
             val top = cy - ry * 1.62f
             val ur = rx * 0.95f
-            line.color = 0xFF2A2A30.toInt()
+            line.color = dark
             line.strokeWidth = s * 0.022f
             canvas.drawLine(ux, top + ur * 0.1f, ux, cy + ry * 0.25f, line)
             fill.color = JuiceColors.TEAL
             canvas.drawArc(RectF(ux - ur, top, ux + ur, top + ur * 1.3f), 180f, 180f, true, fill)
-            fill.color = 0xFF00A9AF.toInt()
+            fill.color = tealDeep
             canvas.drawArc(RectF(ux - ur * 0.35f, top, ux + ur * 0.35f, top + ur * 1.3f), 180f, 180f, true, fill)
         }
+        // The lamp on its head: a dark cap and a bright lens, and two short beams; on a clear
+        // night it glows, its beams longer and brighter. Drawn last: over every prop (the umbrella too), never covered.
+        if (o.glow) {
+            fill.color = 0x38FFF4C2
+            canvas.drawCircle(cx, cy - ry * 1.05f, rx * 0.34f, fill)
+        }
+        fill.color = dark
+        canvas.drawRoundRect(RectF(cx - rx * 0.34f, cy - ry * 1.22f, cx + rx * 0.34f, cy - ry * 0.88f), rx * 0.12f, rx * 0.12f, fill)
+        fill.color = if (o.glow) 0xFFFFFFFF.toInt() else 0xFFFFF4C2.toInt()
+        canvas.drawCircle(cx, cy - ry * 1.05f, rx * (if (o.glow) 0.15f else 0.13f), fill)
+        line.color = if (o.glow) 0xFFFFF4C2.toInt() else JuiceColors.YELLOW_SHADE
+        line.strokeWidth = s * (if (o.glow) 0.028f else 0.022f)
+        val reach = if (o.glow) 1.45f else 1f
+        canvas.drawLine(cx - rx * 0.42f, cy - ry * 1.34f, cx - rx * (0.42f + 0.2f * reach), cy - ry * (1.34f + 0.21f * reach), line)
+        canvas.drawLine(cx + rx * 0.42f, cy - ry * 1.34f, cx + rx * (0.42f + 0.2f * reach), cy - ry * (1.34f + 0.21f * reach), line)
     }
 }
 

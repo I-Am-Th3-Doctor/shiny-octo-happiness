@@ -53,4 +53,30 @@ class JuiceArtTest {
         val hours = (0..24).map { i -> HourPoint(start + i * hour, 9.0, 1, true, precipMm = 0.0, precipProb = 5) }
         assertNull(JuiceArt.rainWindow(hours, now))
     }
+
+    @Test
+    fun theBuddyDressesForTheSky() {
+        val mild = 12.0
+        assertEquals(JuiceArt.Outfit(sunglasses = true), JuiceArt.outfit(Tone.SUN, mild, false))
+        assertEquals(JuiceArt.Outfit(glow = true), JuiceArt.outfit(Tone.MOON, mild, false))
+        assertEquals(JuiceArt.Outfit(), JuiceArt.outfit(Tone.PARTLY, mild, false))
+        assertEquals(JuiceArt.Outfit(), JuiceArt.outfit(Tone.CLOUD, mild, false))
+        assertEquals(JuiceArt.Outfit(scarf = true), JuiceArt.outfit(Tone.FOG, mild, false))
+        assertEquals(JuiceArt.Outfit(umbrella = true), JuiceArt.outfit(Tone.RAIN, mild, true))
+        assertEquals(JuiceArt.Outfit(umbrella = true), JuiceArt.outfit(Tone.DRIZZLE, mild, true))
+        // Snow and storm put the umbrella down, even with rain falling.
+        assertEquals(JuiceArt.Outfit(earmuffs = true, scarf = true), JuiceArt.outfit(Tone.SNOW, -2.0, true))
+        assertEquals(JuiceArt.Outfit(raincoat = true), JuiceArt.outfit(Tone.STORM, mild, true))
+    }
+
+    @Test
+    fun belowFortyAddsTheScarfOnce() {
+        val cold = 2.0 // about 36°F
+        assertEquals(JuiceArt.Outfit(sunglasses = true, scarf = true), JuiceArt.outfit(Tone.SUN, cold, false))
+        assertEquals(JuiceArt.Outfit(umbrella = true, scarf = true), JuiceArt.outfit(Tone.RAIN, cold, true))
+        assertEquals(JuiceArt.Outfit(scarf = true), JuiceArt.outfit(Tone.FOG, cold, false))
+        assertEquals(JuiceArt.Outfit(earmuffs = true, scarf = true), JuiceArt.outfit(Tone.SNOW, cold, false))
+        // 40°F itself is not below 40.
+        assertFalse(JuiceArt.outfit(Tone.SUN, JuiceArt.COLD_C, false).scarf)
+    }
 }

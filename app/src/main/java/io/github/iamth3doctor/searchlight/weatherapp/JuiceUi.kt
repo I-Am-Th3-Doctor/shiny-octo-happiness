@@ -424,10 +424,12 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
             setOnClickListener { a.openDetails() }
         }, lp(dp(24f)))
 
-        // The buddy: an umbrella up when rain or snow is falling or within three hours.
+        // The buddy, dressed for the sky (JuiceArt.outfit): the umbrella rule as ever (rain or snow
+        // falling or within three hours), a scarf below 40°F.
         val window = data?.let { JuiceArt.rainWindow(it.detail?.hourly.orEmpty(), now) }
+        val heroTone = JuiceArt.tone(c.code, data?.let { Daylight.isDay(it, now) } ?: true)
         heroBody.addView(JuiceBuddy(a).apply {
-            umbrella = window != null && window.start <= now + 3 * HOUR
+            outfit = JuiceArt.outfit(heroTone, data?.let { c.tempC }, window != null && window.start <= now + 3 * HOUR)
             tag = "weather_juice_buddy"
             setOnClickListener { a.openDetails() }
         }, LinearLayout.LayoutParams(dp(120f), dp(130f)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8f) })

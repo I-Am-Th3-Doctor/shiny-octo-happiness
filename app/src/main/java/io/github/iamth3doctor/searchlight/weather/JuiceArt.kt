@@ -40,4 +40,38 @@ object JuiceArt {
         val snowy = run.count { SceneModel.isSnow(it.code) } * 2 > run.size
         return Window(run.first().time, run.last().time + HOUR, snowy)
     }
+
+    /**
+     * What the hero buddy wears: one prop set by its [tone], plus a scarf below 40°F. [rainSoon]
+     * is the umbrella rule (rain or snow falling or within three hours), unchanged; snow and storm
+     * put the umbrella down (the winter outfit, the raincoat), and with the umbrella up no other
+     * tone prop is worn with it (only the cold scarf).
+     */
+    data class Outfit(
+        val sunglasses: Boolean = false,
+        val glow: Boolean = false,
+        val scarf: Boolean = false,
+        val earmuffs: Boolean = false,
+        val raincoat: Boolean = false,
+        val umbrella: Boolean = false,
+    )
+
+    /** Below this (40°F), a scarf, whatever the sky. */
+    const val COLD_C = (40.0 - 32.0) * 5.0 / 9.0
+
+    fun outfit(tone: Tone, tempC: Double?, rainSoon: Boolean): Outfit {
+        val cold = tempC != null && tempC < COLD_C
+        val base = when (tone) {
+            Tone.STORM -> Outfit(raincoat = true)
+            Tone.SNOW -> Outfit(earmuffs = true, scarf = true)
+            Tone.DRIZZLE, Tone.RAIN -> Outfit(umbrella = rainSoon)
+            else -> if (rainSoon) Outfit(umbrella = true) else when (tone) {
+                Tone.SUN -> Outfit(sunglasses = true)
+                Tone.FOG -> Outfit(scarf = true)
+                else -> Outfit()
+            }
+        }
+        // Clear night: the lamp glows (not a prop; it stays under an umbrella too).
+        return base.copy(glow = tone == Tone.MOON, scarf = base.scarf || cold)
+    }
 }
