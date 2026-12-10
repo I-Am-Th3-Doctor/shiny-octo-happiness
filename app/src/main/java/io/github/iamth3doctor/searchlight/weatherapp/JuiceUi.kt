@@ -373,6 +373,32 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
 
     private var heroKey: Any? = null
 
+    /**
+     * The front page's refresh: a flat grey circle, a dark arrow; a spinner while any refresh runs.
+     * Kept across rebuilds (re-added to each new top row), so it keeps spinning.
+     */
+    private val heroRefresh = FlatRefreshButton(a, fill = 0xFFDEDEE2.toInt(), ring = null, ink = skin.ink).apply {
+        tag = "weather_juice_hero_refresh"
+        setOnClickListener { a.refreshNow(fromHero = true) }
+    }
+    /** A refresh tapped here failed: a short note on a card pill, gone after a few seconds. */
+    private val heroRefreshNote = f.text(14f, FlatType.BOLD).apply {
+        tag = "weather_juice_hero_refresh_note"
+        text = a.getString(R.string.weather_refresh_failed)
+        setTextColor(skin.inkDim)
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.END
+        visibility = View.GONE
+    }
+    private val hideRefreshNote = Runnable { heroRefreshNote.visibility = View.GONE }
+
+    override fun showRefreshing(on: Boolean) { heroRefresh.running = on }
+    override fun showRefreshFailed() {
+        heroRefreshNote.removeCallbacks(hideRefreshNote)
+        heroRefreshNote.visibility = View.VISIBLE
+        heroRefreshNote.postDelayed(hideRefreshNote, 4_000L)
+    }
+
     override fun renderHero(state: WeatherRepository.State, c: SceneConditions, now: Long, place: String) {
         val data = state.data
         val alerting = data != null && NwsAlerts.active(data.alerts, now).isNotEmpty()
@@ -412,7 +438,13 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
             p.addView(f.text(15f, FlatType.BOLD).apply { text = words; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END; maxWidth = dp(170f) })
             top.addView(p, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
         }
+        // Refresh, at the row's end.
+        (heroRefresh.parent as? ViewGroup)?.removeView(heroRefresh)
+        heroRefresh.running = a.manualRefreshing
+        top.addView(heroRefresh, LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginStart = dp(8f) })
         heroBody.addView(top, lp())
+        (heroRefreshNote.parent as? ViewGroup)?.removeView(heroRefreshNote)
+        heroBody.addView(heroRefreshNote, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
 
         // The temperature, big.
         heroBody.addView(f.text(112f, FlatType.MEDIUM).apply {

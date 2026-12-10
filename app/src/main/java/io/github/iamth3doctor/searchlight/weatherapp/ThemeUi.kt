@@ -43,6 +43,10 @@ interface ThemeUi {
     fun renderTop(top: View, state: WeatherRepository.State, c: SceneConditions, now: Long): Boolean
     /** Whether an alerts screen with nothing in effect should close (a list of none can stay). */
     fun closesWithoutAlerts(top: View): Boolean = top === alerts
+    /** A refresh is running (any button started it): the front page's refresh button spins. */
+    fun showRefreshing(on: Boolean) {}
+    /** A refresh started on the front page failed: its short note, in the style's own look. */
+    fun showRefreshFailed() {}
 }
 
 /** Gestalt (yellow): the dot cloud and dials front page, its forecast, conditions, alerts, locations. */
@@ -65,6 +69,7 @@ class GestaltUi(private val a: WeatherActivity, skin: FlatSkin, repo: WeatherRep
         screens.onTab = { tab(it) }
         screens.onSearch = { a.openPlaces() }
         screens.onRefresh = { a.refreshNow() }
+        heroView.onRefresh = { a.refreshNow(fromHero = true) }
         screens.places.frontPage = { a.searchlight.prefs.weatherHero }
         screens.places.onFrontPage = { key -> a.searchlight.prefs.weatherHero = key; a.applyFrontPage(); a.render() }
         screens.places.onPicked = { a.screens.pop(); a.render() }
@@ -85,6 +90,9 @@ class GestaltUi(private val a: WeatherActivity, skin: FlatSkin, repo: WeatherRep
         }
     }
 
+    override fun showRefreshing(on: Boolean) { heroView.refresh.running = on }
+    override fun showRefreshFailed() = heroView.showRefreshFailed()
+
     override fun renderForecast(state: WeatherRepository.State, c: SceneConditions, now: Long) = screens.renderForecast(state, c, now)
     override fun renderConditions(state: WeatherRepository.State, c: SceneConditions, now: Long) = screens.renderConditions(state, c, now)
     override fun renderAlerts(data: WeatherData, now: Long): Boolean = screens.renderAlerts(data, now)
@@ -98,6 +106,7 @@ class GestaltUi(private val a: WeatherActivity, skin: FlatSkin, repo: WeatherRep
     }
 
     override fun renderHero(state: WeatherRepository.State, c: SceneConditions, now: Long, place: String) {
+        heroView.refresh.running = a.manualRefreshing
         val data = state.data
         val gestalt = heroView
         val detail = data?.detail

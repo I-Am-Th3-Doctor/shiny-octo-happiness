@@ -759,6 +759,8 @@ class WeatherActivity : Activity() {
             c.spinner.visibility = if (on) View.VISIBLE else View.GONE
             c.icon.visibility = if (on) View.GONE else View.VISIBLE
         }
+        // The themed front page's button too, whichever button started it.
+        ui?.showRefreshing(on)
     }
 
     /** The header follows the reading: its time, and the tapped refresh's spinner and note. */
@@ -777,7 +779,7 @@ class WeatherActivity : Activity() {
                 refreshFromHero = false
                 val failed = state.problem != null && data != null
                 when {
-                    failed -> heroRefreshNote.text = getString(R.string.weather_refresh_failed)
+                    failed -> { heroRefreshNote.text = getString(R.string.weather_refresh_failed); ui?.showRefreshFailed() }
                     data != null -> heroRefreshNote.text = dataUpdated.text
                 }
                 heroRefreshNote.visibility = if (failed || data != null) View.VISIBLE else View.GONE

@@ -10,6 +10,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -91,6 +92,23 @@ class GestaltHeroView(context: Context, private val skin: FlatSkin) : LinearLayo
     val rain = f.text(14f, FlatType.BOLD).apply { tag = "weather_gestalt_rain"; visibility = View.GONE }
     val strip = StripView(context, skin).apply { tag = "weather_gestalt_strip" }
     private val pageDots = PageDots(context, skin)
+    var onRefresh: (() -> Unit)? = null
+    val refresh = FlatRefreshButton(context, fill = skin.paper, ring = skin.ink, ink = skin.ink).apply {
+        tag = "weather_gestalt_hero_refresh"
+        setOnClickListener { onRefresh?.invoke() }
+    }
+    /** A tapped refresh failed: a short note in the banner's style, gone after a few seconds. */
+    val refreshNote = f.banner().apply {
+        tag = "weather_gestalt_hero_refresh_note"
+        text = context.getString(R.string.weather_refresh_failed)
+        visibility = View.GONE
+    }
+    private val hideNote = Runnable { refreshNote.visibility = View.GONE }
+    fun showRefreshFailed() {
+        removeCallbacks(hideNote)
+        refreshNote.visibility = View.VISIBLE
+        postDelayed(hideNote, 4_000L)
+    }
     private val tabs = FlatTabBar(context, skin)
 
     init {
@@ -104,7 +122,11 @@ class GestaltHeroView(context: Context, private val skin: FlatSkin) : LinearLayo
         val top = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(city, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(pageDots, LayoutParams(f.dp(52f).toInt(), f.dp(16f).toInt()).apply { marginStart = f.dp(12f).toInt() })
+        // Refresh, at the row's end: the yellow circle ringed in black, a bold black arrow.
+        val r = f.dp(40f).toInt()
+        top.addView(refresh, LayoutParams(r, r).apply { marginStart = f.dp(12f).toInt() })
         addView(top, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = f.dp(8f).toInt() })
+        addView(refreshNote, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = f.dp(6f).toInt() })
         addView(condition, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(alert, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = f.dp(10f).toInt() })
 
@@ -201,6 +223,44 @@ class FlatType(private val context: Context, private val skin: FlatSkin) {
         const val HEAVY = 800
         const val BOLD = 700
         const val MEDIUM = 500
+    }
+}
+
+/**
+ * A flat round refresh button for a themed front page: the refresh arrow, and a spinner in its
+ * place while a refresh runs (whichever button started it). [fill] the circle (null: none),
+ * [ring] its outline (null: none), [ink] the arrow and spinner.
+ */
+class FlatRefreshButton(context: Context, fill: Int?, ring: Int?, ink: Int, ringDp: Float = 2.5f, arrowPadDp: Float = 9f) : FrameLayout(context) {
+    private val density = resources.displayMetrics.density
+    private val icon = ImageView(context).apply {
+        setImageResource(R.drawable.ic_refresh)
+        setColorFilter(ink)
+        val p = (arrowPadDp * density).toInt()
+        setPadding(p, p, p, p)
+    }
+    private val spinner = SpinnerView(context).apply { color = ink; visibility = View.GONE }
+
+    /** A refresh is running: the spinner instead of the arrow. */
+    var running = false
+        set(value) {
+            field = value
+            icon.visibility = if (value) View.GONE else View.VISIBLE
+            spinner.visibility = if (value) View.VISIBLE else View.GONE
+            contentDescription = context.getString(if (value) R.string.weather_refreshing else R.string.weather_refresh)
+        }
+
+    init {
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            if (fill != null) setColor(fill)
+            if (ring != null) setStroke((ringDp * density).toInt(), ring)
+        }
+        contentDescription = context.getString(R.string.weather_refresh)
+        isClickable = true
+        addView(icon, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val inner = (18 * density).toInt()
+        addView(spinner, LayoutParams(inner, inner, Gravity.CENTER))
     }
 }
 
