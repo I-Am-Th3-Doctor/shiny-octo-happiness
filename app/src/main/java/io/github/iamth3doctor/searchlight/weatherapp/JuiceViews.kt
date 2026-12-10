@@ -156,7 +156,8 @@ class JuiceIcon(context: Context) : View(context) {
  * Searchlight's own weather buddy: a round yellow figure with a little searchlight lamp on its
  * head, shaded in flat bands (no gradients) so it reads as solid. It dresses for the sky
  * ([JuiceArt.outfit]): sunglasses in sun, the lamp aglow on a clear night, a scarf in fog or
- * cold, earmuffs and scarf in snow, a hooded raincoat in a storm, the umbrella in rain. The lamp
+ * cold, earmuffs and scarf in snow, a hooded raincoat in a storm, the umbrella in rain, and on
+ * overcast days a hot drink, a shawl or a furled umbrella, turn about. The lamp
  * is drawn over every prop, and the smile always shows.
  */
 class JuiceBuddy(context: Context) : View(context) {
@@ -235,6 +236,26 @@ class JuiceBuddy(context: Context) : View(context) {
             fill.color = tealDeep
             canvas.drawRect(cx + rx * 0.3f, cy + ry * 0.82f, cx + rx * 0.52f, cy + ry * 0.86f, fill)
         }
+        // The shawl: soft grey over the shoulders, down to a point in front, below the smile.
+        if (o.shawl) {
+            canvas.save()
+            canvas.clipPath(bodyPath)
+            val shawl = Path().apply {
+                moveTo(cx - rx * 1.05f, cy - ry * 0.2f)
+                quadTo(cx - rx * 0.55f, cy + ry * 0.55f, cx, cy + ry * 0.74f)
+                quadTo(cx + rx * 0.55f, cy + ry * 0.55f, cx + rx * 1.05f, cy - ry * 0.2f)
+                lineTo(cx + rx * 1.05f, cy + ry * 0.8f)
+                quadTo(cx, cy + ry * 1.02f, cx - rx * 1.05f, cy + ry * 0.8f)
+                close()
+            }
+            fill.color = 0xFFA4A4AC.toInt()
+            canvas.drawPath(shawl, fill)
+            line.color = 0xFF85858E.toInt()
+            line.strokeWidth = s * 0.014f
+            canvas.drawLine(cx - rx * 0.55f, cy + ry * 0.62f, cx - rx * 0.2f, cy + ry * 0.86f, line)
+            canvas.drawLine(cx + rx * 0.55f, cy + ry * 0.62f, cx + rx * 0.2f, cy + ry * 0.86f, line)
+            canvas.restore()
+        }
         // Earmuffs: one at each side of the head (no band over the top: the lamp is there).
         if (o.earmuffs) {
             for (side in listOf(-1f, 1f)) {
@@ -266,6 +287,46 @@ class JuiceBuddy(context: Context) : View(context) {
         line.color = 0xFF17171A.toInt()
         line.strokeWidth = s * 0.024f
         canvas.drawArc(RectF(cx - rx * 0.16f, cy + ry * 0.02f, cx + rx * 0.16f, cy + ry * 0.26f), 20f, 140f, false, line)
+        // Overcast's hand props, in its right hand: a mug with a curl of steam, or the umbrella
+        // furled, tip down. The hand is drawn again over the handle so it holds it.
+        if (o.mug) {
+            val mx = cx + rx * 1.1f
+            fill.color = JuiceColors.TEAL
+            canvas.drawRoundRect(RectF(mx - rx * 0.2f, cy - ry * 0.14f, mx + rx * 0.2f, cy + ry * 0.3f), rx * 0.06f, rx * 0.06f, fill)
+            fill.color = tealDeep
+            canvas.drawRect(mx - rx * 0.2f, cy - ry * 0.14f, mx + rx * 0.2f, cy - ry * 0.06f, fill)
+            line.color = dark
+            line.strokeWidth = s * 0.018f
+            canvas.drawArc(RectF(mx + rx * 0.12f, cy - ry * 0.04f, mx + rx * 0.36f, cy + ry * 0.2f), -90f, 180f, false, line)
+            line.color = 0xCCFFFFFF.toInt()
+            line.strokeWidth = s * 0.016f
+            canvas.drawPath(Path().apply {
+                moveTo(mx - rx * 0.02f, cy - ry * 0.22f)
+                cubicTo(mx - rx * 0.14f, cy - ry * 0.34f, mx + rx * 0.12f, cy - ry * 0.42f, mx, cy - ry * 0.56f)
+            }, line)
+            fill.color = JuiceColors.YELLOW_SHADE
+            canvas.drawOval(RectF(cx + rx * 0.78f, cy + ry * 0.05f, cx + rx * 1.06f, cy + ry * 0.4f), fill)
+        }
+        if (o.furled) {
+            val fx = cx + rx * 1.05f
+            line.color = dark
+            line.strokeWidth = s * 0.02f
+            canvas.drawArc(RectF(fx, cy - ry * 0.2f, fx + rx * 0.22f, cy + ry * 0.04f), 180f, 180f, false, line)
+            canvas.drawLine(fx, cy - ry * 0.08f, fx, cy + ry * 0.2f, line)
+            fill.color = JuiceColors.TEAL
+            canvas.drawPath(Path().apply {
+                moveTo(fx - rx * 0.06f, cy + ry * 0.18f)
+                lineTo(fx + rx * 0.06f, cy + ry * 0.18f)
+                lineTo(fx + rx * 0.11f, cy + ry * 0.42f)
+                lineTo(fx, cy + ry * 1.02f)
+                lineTo(fx - rx * 0.11f, cy + ry * 0.42f)
+                close()
+            }, fill)
+            fill.color = tealDeep
+            canvas.drawRect(fx - rx * 0.1f, cy + ry * 0.5f, fx + rx * 0.1f, cy + ry * 0.57f, fill)
+            fill.color = JuiceColors.YELLOW_SHADE
+            canvas.drawOval(RectF(cx + rx * 0.78f, cy + ry * 0.05f, cx + rx * 1.22f, cy + ry * 0.45f), fill)
+        }
         if (o.umbrella) {
             // An umbrella in its right hand, over its head.
             val ux = cx + rx * 0.72f

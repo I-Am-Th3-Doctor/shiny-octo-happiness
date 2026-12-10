@@ -45,7 +45,8 @@ object JuiceArt {
      * What the hero buddy wears: one prop set by its [tone], plus a scarf below 40°F. [rainSoon]
      * is the umbrella rule (rain or snow falling or within three hours), unchanged; snow and storm
      * put the umbrella down (the winter outfit, the raincoat), and with the umbrella up no other
-     * tone prop is worn with it (only the cold scarf).
+     * tone prop is worn with it (only the cold scarf). Overcast rotates by [dayOfYear] mod 3: a
+     * hot drink, a shawl, a furled umbrella; the shawl stands in for the cold scarf.
      */
     data class Outfit(
         val sunglasses: Boolean = false,
@@ -54,12 +55,15 @@ object JuiceArt {
         val earmuffs: Boolean = false,
         val raincoat: Boolean = false,
         val umbrella: Boolean = false,
+        val mug: Boolean = false,
+        val shawl: Boolean = false,
+        val furled: Boolean = false,
     )
 
     /** Below this (40°F), a scarf, whatever the sky. */
     const val COLD_C = (40.0 - 32.0) * 5.0 / 9.0
 
-    fun outfit(tone: Tone, tempC: Double?, rainSoon: Boolean): Outfit {
+    fun outfit(tone: Tone, tempC: Double?, rainSoon: Boolean, dayOfYear: Int = 0): Outfit {
         val cold = tempC != null && tempC < COLD_C
         val base = when (tone) {
             Tone.STORM -> Outfit(raincoat = true)
@@ -68,10 +72,15 @@ object JuiceArt {
             else -> if (rainSoon) Outfit(umbrella = true) else when (tone) {
                 Tone.SUN -> Outfit(sunglasses = true)
                 Tone.FOG -> Outfit(scarf = true)
+                Tone.CLOUD -> when (Math.floorMod(dayOfYear, 3)) {
+                    0 -> Outfit(mug = true)
+                    1 -> Outfit(shawl = true)
+                    else -> Outfit(furled = true)
+                }
                 else -> Outfit()
             }
         }
         // Clear night: the lamp glows (not a prop; it stays under an umbrella too).
-        return base.copy(glow = tone == Tone.MOON, scarf = base.scarf || cold)
+        return base.copy(glow = tone == Tone.MOON, scarf = base.scarf || (cold && !base.shawl))
     }
 }

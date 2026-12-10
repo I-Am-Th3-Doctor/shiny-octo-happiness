@@ -60,7 +60,6 @@ class JuiceArtTest {
         assertEquals(JuiceArt.Outfit(sunglasses = true), JuiceArt.outfit(Tone.SUN, mild, false))
         assertEquals(JuiceArt.Outfit(glow = true), JuiceArt.outfit(Tone.MOON, mild, false))
         assertEquals(JuiceArt.Outfit(), JuiceArt.outfit(Tone.PARTLY, mild, false))
-        assertEquals(JuiceArt.Outfit(), JuiceArt.outfit(Tone.CLOUD, mild, false))
         assertEquals(JuiceArt.Outfit(scarf = true), JuiceArt.outfit(Tone.FOG, mild, false))
         assertEquals(JuiceArt.Outfit(umbrella = true), JuiceArt.outfit(Tone.RAIN, mild, true))
         assertEquals(JuiceArt.Outfit(umbrella = true), JuiceArt.outfit(Tone.DRIZZLE, mild, true))
@@ -78,5 +77,17 @@ class JuiceArtTest {
         assertEquals(JuiceArt.Outfit(earmuffs = true, scarf = true), JuiceArt.outfit(Tone.SNOW, cold, false))
         // 40°F itself is not below 40.
         assertFalse(JuiceArt.outfit(Tone.SUN, JuiceArt.COLD_C, false).scarf)
+    }
+
+    @Test
+    fun overcastRotatesByTheDay() {
+        assertEquals(JuiceArt.Outfit(mug = true), JuiceArt.outfit(Tone.CLOUD, 12.0, false, dayOfYear = 342))
+        assertEquals(JuiceArt.Outfit(shawl = true), JuiceArt.outfit(Tone.CLOUD, 12.0, false, dayOfYear = 343))
+        assertEquals(JuiceArt.Outfit(furled = true), JuiceArt.outfit(Tone.CLOUD, 12.0, false, dayOfYear = 344))
+        // Cold: the scarf joins the mug and the furled umbrella, never the shawl.
+        assertEquals(JuiceArt.Outfit(mug = true, scarf = true), JuiceArt.outfit(Tone.CLOUD, 2.0, false, dayOfYear = 3))
+        assertEquals(JuiceArt.Outfit(shawl = true), JuiceArt.outfit(Tone.CLOUD, 2.0, false, dayOfYear = 4))
+        // Rain coming: the umbrella opens, as ever.
+        assertEquals(JuiceArt.Outfit(umbrella = true), JuiceArt.outfit(Tone.CLOUD, 12.0, true, dayOfYear = 4))
     }
 }
