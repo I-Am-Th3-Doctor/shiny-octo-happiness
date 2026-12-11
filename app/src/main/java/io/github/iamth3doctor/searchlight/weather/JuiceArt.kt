@@ -43,8 +43,9 @@ object JuiceArt {
     }
 
     /**
-     * What the hero buddy wears: one prop set by its [tone], plus a scarf below 40°F. [rainSoon]
-     * is the umbrella rule (rain or snow falling or within three hours), unchanged; snow and storm
+     * What the hero buddy wears: one prop set by its [tone], plus a scarf below 40°F. [rainNow]
+     * is the umbrella rule: rain or snow falling in the current hour (rain still to come leaves the
+     * umbrella down; the pill and onset line announce it). Snow and storm
      * put the umbrella down (the winter outfit, the raincoat), and with the umbrella up no other
      * tone prop is worn with it (only the cold scarf). Overcast rotates by [dayOfYear] mod 3: a
      * hot drink, a shawl, a furled umbrella; the shawl stands in for the cold scarf.
@@ -64,13 +65,13 @@ object JuiceArt {
     /** Below this (40°F), a scarf, whatever the sky. */
     const val COLD_C = (40.0 - 32.0) * 5.0 / 9.0
 
-    fun outfit(tone: Tone, tempC: Double?, rainSoon: Boolean, dayOfYear: Int = 0): Outfit {
+    fun outfit(tone: Tone, tempC: Double?, rainNow: Boolean, dayOfYear: Int = 0): Outfit {
         val cold = tempC != null && tempC < COLD_C
         val base = when (tone) {
             Tone.STORM -> Outfit(raincoat = true)
             Tone.SNOW -> Outfit(earmuffs = true, scarf = true)
-            Tone.DRIZZLE, Tone.RAIN -> Outfit(umbrella = rainSoon)
-            else -> if (rainSoon) Outfit(umbrella = true) else when (tone) {
+            Tone.DRIZZLE, Tone.RAIN -> Outfit(umbrella = rainNow)
+            else -> if (rainNow) Outfit(umbrella = true) else when (tone) {
                 Tone.SUN -> Outfit(sunglasses = true)
                 Tone.FOG -> Outfit(scarf = true)
                 Tone.CLOUD -> when (Math.floorMod(dayOfYear, 3)) {

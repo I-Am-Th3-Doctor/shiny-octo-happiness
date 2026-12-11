@@ -456,14 +456,15 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
             setOnClickListener { a.openDetails() }
         }, lp(dp(24f)))
 
-        // The buddy, dressed for the sky (JuiceArt.outfit): the umbrella rule as ever (rain or snow
-        // falling or within three hours), a scarf below 40°F.
+        // The buddy, dressed for the sky (JuiceArt.outfit): the umbrella only while rain or snow is
+        // falling this hour (the rain window has started; rain still to come is the pill's and the
+        // onset line's to announce), a scarf below 40°F.
         val window = data?.let { JuiceArt.rainWindow(it.detail?.hourly.orEmpty(), now) }
         val heroTone = JuiceArt.tone(c.code, data?.let { Daylight.isDay(it, now) } ?: true)
         heroBody.addView(JuiceBuddy(a).apply {
             // Overcast's outfit turns over with the local date (day of year mod 3).
             val dayOfYear = java.time.Instant.ofEpochMilli(now).atOffset(java.time.ZoneOffset.ofTotalSeconds(data?.detail?.utcOffsetSec ?: 0)).dayOfYear
-            outfit = JuiceArt.outfit(heroTone, data?.let { c.tempC }, window != null && window.start <= now + 3 * HOUR, dayOfYear)
+            outfit = JuiceArt.outfit(heroTone, data?.let { c.tempC }, window != null && window.start <= now, dayOfYear)
             tag = "weather_juice_buddy"
             setOnClickListener { a.openDetails() }
         }, LinearLayout.LayoutParams(dp(120f), dp(130f)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8f) })

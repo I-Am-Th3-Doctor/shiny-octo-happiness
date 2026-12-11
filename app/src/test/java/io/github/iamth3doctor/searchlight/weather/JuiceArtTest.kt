@@ -113,4 +113,17 @@ class JuiceArtTest {
         // A trace under 0.1 mm with a dry code is not falling.
         assertFalse(Precip.falling(HourPoint(start, 7.0, 3, true, precipMm = 0.05, precipProb = 60)))
     }
+
+    @Test
+    fun theUmbrellaWaitsForRainToFall() {
+        // 11:07 PM, overcast, rain due at midnight: the window hasn't started, so the umbrella stays
+        // down and the overcast outfit shows; the window (the pill) is still there.
+        val hours = (0..24).map { i -> HourPoint(start + i * hour, 7.0, if (i == 1) 61 else 3, false, precipMm = if (i == 1) 0.2 else 0.0, precipProb = 40) }
+        val w = JuiceArt.rainWindow(hours, now)!!
+        val rainNow = w.start <= now
+        assertFalse(rainNow)
+        assertEquals(JuiceArt.Outfit(furled = true), JuiceArt.outfit(Tone.CLOUD, 7.0, rainNow, dayOfYear = 344))
+        // A clear day with rain two hours off: sunglasses, no umbrella.
+        assertEquals(JuiceArt.Outfit(sunglasses = true), JuiceArt.outfit(Tone.SUN, 15.0, rainNow))
+    }
 }
