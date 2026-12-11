@@ -489,7 +489,7 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
                 tag = "weather_juice_wind"
                 setOnClickListener { a.openDetails() }
             }, lp(dp(2f)))
-            readings.rainNote(data, now, dryToo = false)?.let { note ->
+            readings.rainNote(data, now, dryToo = false, falling = true)?.let { note ->
                 heroBody.addView(oneLine(14f, FlatType.BOLD).apply { text = note; tag = "weather_juice_rain_onset" }, lp(dp(6f)))
             }
             val today = d?.daily?.firstOrNull()
@@ -572,7 +572,7 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
         if (data == null || data.detail == null) { empty(forecastBody, state); return }
         forecastBody.addView(f.text(18f, FlatType.BOLD).apply { text = a.getString(R.string.weather_gestalt_next_hours) }, lp(dp(4f)))
         forecastBody.addView(hourCards(data, c, now), lp(dp(12f)))
-        forecastBody.addView(f.text(15f, FlatType.BOLD).apply { text = readings.rainNote(data, now, dryToo = true) }, lp(dp(12f)))
+        forecastBody.addView(f.text(15f, FlatType.BOLD).apply { text = readings.rainNote(data, now, dryToo = true, falling = true) }, lp(dp(12f)))
         val days = data.detail.daily.take(7)
         if (openDay != null && openDay!! >= days.size) openDay = null
         daysHeader(forecastBody, dp(24f))
@@ -706,7 +706,7 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
             trio.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         precip.addView(trio, lp(dp(8f)))
-        precip.addView(f.text(15f, FlatType.BOLD).apply { text = readings.rainNote(data, now, dryToo = true) }, lp(dp(10f)))
+        precip.addView(f.text(15f, FlatType.BOLD).apply { text = readings.rainNote(data, now, dryToo = true, falling = true) }, lp(dp(10f)))
         conditionsBody.addView(precip, lp(dp(10f)))
         // (The plain precipitation card would only repeat this one.)
         metrics["feels"]?.let { m ->
@@ -869,7 +869,7 @@ class JuiceUi(private val a: WeatherActivity, private val skin: FlatSkin, repo: 
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             head.addView(f.text(22f, FlatType.BOLD, dim = true).apply { text = "›" })
             box.addView(head)
-            box.addView(f.text(15f, FlatType.MEDIUM).apply { text = rainWords(data, window, now) + " · " + (readings.rainNote(data, now, dryToo = false) ?: "") }, lp(dp(6f)))
+            box.addView(f.text(15f, FlatType.MEDIUM).apply { text = rainWords(data, window, now) + " · " + (readings.rainNote(data, now, dryToo = false, falling = true) ?: "") }, lp(dp(6f)))
             alertsBody.addView(box, lp(dp(if (alertsBody.childCount == 0) 4f else 12f)))
         }
         if (alerts.isEmpty()) alertsBody.addView(f.text(16f, FlatType.MEDIUM, dim = true).apply {

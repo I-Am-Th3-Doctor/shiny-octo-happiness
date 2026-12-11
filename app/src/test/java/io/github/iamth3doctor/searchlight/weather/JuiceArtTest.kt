@@ -90,4 +90,27 @@ class JuiceArtTest {
         // Rain coming: the umbrella opens, as ever.
         assertEquals(JuiceArt.Outfit(umbrella = true), JuiceArt.outfit(Tone.CLOUD, 12.0, true, dayOfYear = 4))
     }
+
+    @Test
+    fun aChanceAloneIsNotRain() {
+        // Dec 10, 5:51 PM: overcast (code 3), 51% now, 45%, 30%, 40% later, no amount: dry.
+        val probs = listOf(51, 45, 30, 40) + List(21) { 10 }
+        val hours = (0..24).map { i -> HourPoint(start + i * hour, 7.0, 3, false, precipMm = 0.0, precipProb = probs[i]) }
+        assertNull(JuiceArt.rainWindow(hours, now))
+        hours.forEach { assertFalse(Precip.falling(it)) }
+        // The living scene's rule still counts the 51% hour.
+        assertTrue(Precip.wet(hours[0]))
+    }
+
+    @Test
+    fun rainFallingNowOrComingCounts() {
+        // Falling now by amount alone (dry code).
+        val now0 = (0..24).map { i -> HourPoint(start + i * hour, 7.0, 3, false, precipMm = if (i == 0) 0.3 else 0.0, precipProb = 40) }
+        assertEquals(start, JuiceArt.rainWindow(now0, now)!!.start)
+        // A rain code two hours ahead, chance-only before it.
+        val later = (0..24).map { i -> HourPoint(start + i * hour, 7.0, if (i == 2) 61 else 3, true, precipMm = 0.0, precipProb = 45) }
+        assertEquals(start + 2 * hour, JuiceArt.rainWindow(later, now)!!.start)
+        // A trace under 0.1 mm with a dry code is not falling.
+        assertFalse(Precip.falling(HourPoint(start, 7.0, 3, true, precipMm = 0.05, precipProb = 60)))
+    }
 }

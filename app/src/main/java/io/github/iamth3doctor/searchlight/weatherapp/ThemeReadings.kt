@@ -34,9 +34,13 @@ class ThemeReadings(private val context: Context) {
     fun time(data: WeatherData, t: Long?): String? = t?.let { WeatherFormat.time(context).format(Instant.ofEpochMilli(it).atOffset(zone(data))) }
     private val none get() = context.getString(R.string.weather_detail_none)
 
-    /** When rain or snow is next expected: the same words as the living scene's precip card. */
-    fun rainNote(data: WeatherData, now: Long, dryToo: Boolean): String? {
-        val next = Precip.nextWet(data, now)
+    /**
+     * When rain or snow is next expected: the same words as the living scene's precip card. With
+     * [falling] (Juice-1), only rain or snow actually falling counts ([Precip.nextFalling]), not a
+     * chance alone; otherwise the living scene's rule ([Precip.nextWet]).
+     */
+    fun rainNote(data: WeatherData, now: Long, dryToo: Boolean, falling: Boolean = false): String? {
+        val next = if (falling) Precip.nextFalling(data, now) else Precip.nextWet(data, now)
         return when {
             next == null -> if (dryToo) context.getString(R.string.weather_precip_dry) else null
             next.time <= now -> context.getString(if (SceneModel.isSnow(next.code)) R.string.weather_precip_snow_now else R.string.weather_precip_rain_now)

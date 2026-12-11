@@ -184,4 +184,15 @@ object Precip {
     /** When rain is next expected, as the hour (epoch ms), within [withinMs]; the current hour if it's wet now; null if dry. */
     fun nextWet(data: WeatherData, nowMs: Long, withinMs: Long = 24 * HOUR): HourPoint? =
         data.detail?.hourly.orEmpty().firstOrNull { it.time + HOUR > nowMs && it.time < nowMs + withinMs && wet(it) }
+
+    /**
+     * Whether rain or snow is actually falling in [h]: a real amount (0.1 mm or more) or a rain,
+     * shower or snow condition. A chance alone doesn't count: a dry, overcast hour at 51% is not
+     * rain. (Juice-1's pill, onset line and umbrella; the living scene keeps [wet].)
+     */
+    fun falling(h: HourPoint) = (h.precipMm ?: 0.0) >= 0.1 || SceneModel.isWet(h.code) || SceneModel.isSnow(h.code)
+
+    /** The first hour within [withinMs] with rain or snow [falling] (the current hour if it is now); null if none. */
+    fun nextFalling(data: WeatherData, nowMs: Long, withinMs: Long = 24 * HOUR): HourPoint? =
+        data.detail?.hourly.orEmpty().firstOrNull { it.time + HOUR > nowMs && it.time < nowMs + withinMs && falling(it) }
 }

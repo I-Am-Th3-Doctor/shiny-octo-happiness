@@ -27,15 +27,16 @@ object JuiceArt {
     private const val HOUR = 3_600_000L
 
     /**
-     * The next stretch of wet hours ([Precip.wet], the same rule as the living scene's "expected
+     * The next stretch of hours with rain or snow falling ([Precip.falling]: an amount or a wet
+     * code; a chance alone isn't rain), replacing the living scene's [Precip.wet] rule ("expected
      * around") within [withinMs]: the hour falling now counts. Null when dry.
      */
     fun rainWindow(hourly: List<HourPoint>, now: Long, withinMs: Long = 24 * HOUR): Window? {
         val ahead = hourly.filter { it.time + HOUR > now && it.time < now + withinMs }.sortedBy { it.time }
-        val first = ahead.indexOfFirst { Precip.wet(it) }
+        val first = ahead.indexOfFirst { Precip.falling(it) }
         if (first < 0) return null
         var last = first
-        while (last + 1 < ahead.size && Precip.wet(ahead[last + 1]) && ahead[last + 1].time - ahead[last].time <= HOUR) last++
+        while (last + 1 < ahead.size && Precip.falling(ahead[last + 1]) && ahead[last + 1].time - ahead[last].time <= HOUR) last++
         val run = ahead.subList(first, last + 1)
         val snowy = run.count { SceneModel.isSnow(it.code) } * 2 > run.size
         return Window(run.first().time, run.last().time + HOUR, snowy)
