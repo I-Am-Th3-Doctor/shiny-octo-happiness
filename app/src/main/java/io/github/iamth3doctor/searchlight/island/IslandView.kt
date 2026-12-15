@@ -155,6 +155,12 @@ class IslandView(context: Context) : FrameLayout(context) {
     /** Views a sideways drag belongs to (a seek bar, a reply box), not the carousel. */
     val noSwipe = ArrayList<View>()
 
+    /** How many activities are queued, and this one's place: dots, and the peeks while swiping. */
+    private var carouselCount = 1
+    private val dots = DotsView(context)
+    private val peekPrev = PeekView(context)
+    private val peekNext = PeekView(context)
+
     init {
         background = bg
         elevation = 10 * density
@@ -185,6 +191,9 @@ class IslandView(context: Context) : FrameLayout(context) {
 
         addView(expandedSlot, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(stub, LayoutParams(dp(6f), dp(6f), Gravity.CENTER))
+        addView(peekPrev, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = dp(12f) })
+        addView(peekNext, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = dp(12f) })
+        addView(dots, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         visibility = View.GONE
         applyMode(Mode.HIDDEN, animate = false)
     }
@@ -295,6 +304,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
         layoutParams = lp
         wave.invalidate()
+        applyDots()
     }
 
     /** Minimal: show the accent dot (something's going on) or not (the idle pill). */
@@ -322,7 +332,12 @@ class IslandView(context: Context) : FrameLayout(context) {
     private var downY = 0f
     private var dragging = false
     private var longPressed = false
-    private var downOnNoSwipe = false
+    /** The touch began on a control of its own (a button, the reply box, the seek bar). */
+    private var downOnControl = false
+    /** ... and that control drags sideways itself (the seek bar, the reply box). */
+    private var downOnSlider = false
+    /** The touch began on a body of text that scrolls. */
+    private var downOnScroll: View? = null
     private val longPress = Runnable {
         if (!dragging) {
             longPressed = true
@@ -346,20 +361,67 @@ class IslandView(context: Context) : FrameLayout(context) {
         dragging = false
         longPressed = false
         val r = Rect()
-        downOnNoSwipe = noSwipe.any { it.isShown && it.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt()) }
+        val x = e.rawX.toInt()
+        val y = e.rawY.toInt()
+        downOnSlider = noSwipe.any { it.isShown && it.getGlobalVisibleRect(r) && r.contains(x, y) }
+        downOnControl = downOnSlider || findAt(this, x, y) { it.isClickable || it is android.widget.EditText || it is android.widget.SeekBar } != null
+        downOnScroll = if (downOnControl) null else findAt(this, x, y) { it is android.widget.ScrollView }
         removeCallbacks(longPress)
-        if (mode != Mode.EXPANDED) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+        if (mode != Mode.EXPANDED && !downOnControl) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
+    /** The deepest shown view under ([x], [y]) on screen inside [group] that [match]es (never this island itself). */
+    private fun findAt(group: ViewGroup, x: Int, y: Int, match: (View) -> Boolean): View? {
+        val r = Rect()
+        for (i in group.childCount - 1 downTo 0) {
+            val c = group.getChildAt(i)
+            if (!c.isShown || !c.getGlobalVisibleRect(r) || !r.contains(x, y)) continue
+            if (c is ViewGroup) findAt(c, x, y, match)?.let { return it }
+            if (match(c)) return c
+        }
+        return null
     }
 
     private fun moved(e: MotionEvent) = abs(e.rawY - downY) > slop || abs(e.rawX - downX) > slop
 
+    /**
+     * The island takes every touch that isn't on one of its controls, from the first touch: the
+     * whole pill and the whole card are one tap target. A sideways drag is always the
+     * carousel's (even one that starts on a button); an up/down drag on text that scrolls is
+     * the text's, unless it's at its end.
+     */
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> down(e)
-            MotionEvent.ACTION_MOVE -> if (!downOnNoSwipe && moved(e)) { dragging = true; removeCallbacks(longPress) }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+            MotionEvent.ACTION_DOWN -> {
+                down(e)
+                return !downOnControl && downOnScroll == null
+            }
+            MotionEvent.ACTION_MOVE -> if (moved(e)) {
+                removeCallbacks(longPress)
+                val dx = e.rawX - downX
+                val dy = e.rawY - downY
+                val sideways = abs(dx) > abs(dy)
+                val scroll = downOnScroll
+                val claim = when {
+                    downOnSlider -> false
+                    downOnControl -> sideways
+                    scroll != null -> sideways || !scroll.canScrollVertically(if (dy < 0) 1 else -1)
+                    else -> true
+                }
+                if (claim) {
+                    dragging = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                // A tap on the text (the text took the touch, to scroll): still a tap on the card.
+                if (downOnScroll != null && !dragging && !longPressed && !moved(e)) performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
         }
-        return dragging
+        return false
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility") // a tap is performClick
@@ -367,13 +429,24 @@ class IslandView(context: Context) : FrameLayout(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { down(e); return true }
             MotionEvent.ACTION_MOVE -> {
-                if (moved(e)) { dragging = true; removeCallbacks(longPress) }
-                // A little give as the finger pulls it.
+                if (moved(e)) {
+                    if (!dragging) parent?.requestDisallowInterceptTouchEvent(true)
+                    dragging = true
+                    removeCallbacks(longPress)
+                }
+                if (!dragging) return true
+                // A little give as the finger pulls it; sideways with more to see, the next
+                // one peeks in.
                 val dx = e.rawX - downX
                 val dy = e.rawY - downY
                 if (abs(dy) >= abs(dx)) {
                     translationY = (dy * 0.25f).coerceIn(-dp(12f).toFloat(), dp(16f).toFloat())
                     offsetX = 0f
+                    slide(0f)
+                } else if (carouselCount > 1) {
+                    translationY = 0f
+                    offsetX = 0f
+                    slide(dx)
                 } else {
                     offsetX = (dx * 0.3f).coerceIn(-dp(28f).toFloat(), dp(28f).toFloat())
                 }
@@ -386,14 +459,20 @@ class IslandView(context: Context) : FrameLayout(context) {
                 translationX = baseX
                 val dx = e.rawX - downX
                 val dy = e.rawY - downY
-                when {
-                    longPressed -> Unit
-                    abs(dx) > abs(dy) && abs(dx) > dp(SWIPE_DP) -> onSwipeSide?.invoke(if (dx < 0) +1 else -1)
-                    dy < -dp(SWIPE_DP) -> onSwipeUp?.invoke()
-                    dy > dp(SWIPE_DP) -> onSwipeDown?.invoke()
-                    !dragging -> performClick()
-                }
+                val wasDragging = dragging
                 dragging = false
+                when {
+                    longPressed -> slide(0f)
+                    abs(dx) > abs(dy) && abs(dx) > dp(SWIPE_DP) -> {
+                        val step = if (dx < 0) +1 else -1
+                        slideIn(step)
+                        onSwipeSide?.invoke(step)
+                    }
+                    dy < -dp(SWIPE_DP) -> { slide(0f); onSwipeUp?.invoke() }
+                    dy > dp(SWIPE_DP) -> { slide(0f); onSwipeDown?.invoke() }
+                    !wasDragging -> performClick()
+                    else -> slide(0f)
+                }
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress)
@@ -401,6 +480,7 @@ class IslandView(context: Context) : FrameLayout(context) {
                 offsetX = 0f
                 translationX = baseX
                 dragging = false
+                slide(0f)
             }
         }
         return true
@@ -410,6 +490,125 @@ class IslandView(context: Context) : FrameLayout(context) {
         super.performClick()
         onTap?.invoke()
         return true
+    }
+
+    // ------------------------------------------------------------------ carousel
+
+    /**
+     * This is [index] of [count] activities; [prev] and [next] are what a swipe right or left
+     * brings (shown peeking in while the finger drags).
+     */
+    fun setCarousel(index: Int, count: Int, prev: Compact?, next: Compact?) {
+        carouselCount = count
+        dots.set(index, count)
+        peekPrev.show(prev)
+        peekNext.show(next)
+        applyDots()
+    }
+
+    private fun applyDots() {
+        val shown = carouselCount > 1 && !dropTarget && (mode == Mode.COMPACT || mode == Mode.EXPANDED)
+        dots.visibility = if (shown) View.VISIBLE else View.GONE
+        (dots.layoutParams as? LayoutParams)?.let {
+            val bottom = dp(if (mode == Mode.EXPANDED) 6f else 2f)
+            if (it.bottomMargin != bottom) { it.bottomMargin = bottom; dots.layoutParams = it }
+        }
+    }
+
+    private fun content(): View = if (mode == Mode.EXPANDED) expandedSlot else compact
+
+    /** The finger is [dx] sideways: the content follows it and fades, the neighbour fades in. */
+    private fun slide(dx: Float) {
+        val c = content()
+        if (dx == 0f) {
+            c.translationX = 0f
+            c.alpha = 1f
+            peekPrev.visibility = View.GONE
+            peekNext.visibility = View.GONE
+            return
+        }
+        val f = (abs(dx) / (width.coerceAtLeast(1) * 0.5f)).coerceIn(0f, 1f)
+        c.translationX = dx * 0.5f
+        c.alpha = 1f - 0.8f * f
+        val incoming = if (dx < 0) peekNext else peekPrev
+        val other = if (dx < 0) peekPrev else peekNext
+        other.visibility = View.GONE
+        if (incoming.has) {
+            incoming.visibility = View.VISIBLE
+            incoming.alpha = f
+            incoming.translationX = (if (dx < 0) 1 else -1) * dp(28f) * (1f - f)
+        }
+    }
+
+    /** After a swipe: the new one slides in from the side it came from. */
+    private fun slideIn(step: Int) {
+        slide(0f)
+        val c = content()
+        c.alpha = 0f
+        c.translationX = step * dp(28f).toFloat()
+        c.animate().alpha(1f).translationX(0f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    /** A neighbour peeking in at the pill's edge: its icon and a few words. */
+    private inner class PeekView(context: Context) : LinearLayout(context) {
+        var has = false
+            private set
+        private val pic = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; outlineProvider = oval(); clipToOutline = true }
+        private val mark = GlyphView(context)
+        private val words = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(140f)
+        }
+        init {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(pic, LinearLayout.LayoutParams(dp(22f), dp(22f)))
+            addView(mark, LinearLayout.LayoutParams(dp(20f), dp(20f)))
+            addView(words, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
+            visibility = View.GONE
+        }
+        fun show(c: Compact?) {
+            has = c != null
+            if (c == null) return
+            pic.setImageDrawable(c.picture)
+            pic.visibility = if (c.picture != null) View.VISIBLE else View.GONE
+            mark.kind = c.glyph
+            mark.color = glyph.color
+            mark.visibility = if (c.picture == null && c.glyph != Glyph.NONE) View.VISIBLE else View.GONE
+            words.text = listOfNotNull(c.emoji, c.text.toString().takeIf { it.isNotEmpty() }, c.trailing).joinToString(" ")
+            words.setTextColor(text.currentTextColor)
+        }
+    }
+
+    /** The carousel's position: a dot for each activity (up to [MAX]), this one's brighter. */
+    private inner class DotsView(context: Context) : View(context) {
+        private var index = 0
+        private var count = 0
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val size = 4 * density
+        private val gap = 4 * density
+        fun set(i: Int, n: Int) {
+            index = i
+            count = n
+            requestLayout()
+            invalidate()
+        }
+        private fun shown() = count.coerceAtMost(MAX)
+        override fun onMeasure(w: Int, h: Int) =
+            setMeasuredDimension((shown() * size + (shown() - 1).coerceAtLeast(0) * gap).toInt().coerceAtLeast(1), size.toInt().coerceAtLeast(1))
+        override fun onDraw(canvas: Canvas) {
+            val n = shown()
+            // Past MAX the last dot stands for the rest.
+            val at = index.coerceAtMost(n - 1)
+            val ink = text.currentTextColor
+            for (i in 0 until n) {
+                paint.color = if (i == at) ink else (ink and 0x00FFFFFF) or 0x59000000
+                canvas.drawCircle(size / 2 + i * (size + gap), size / 2, size / 2, paint)
+            }
+        }
     }
 
     /** A fill-behind layer's size: the parent's exact size, else nothing (so it never grows the island). */
@@ -435,6 +634,8 @@ class IslandView(context: Context) : FrameLayout(context) {
         const val MINIMAL_H_DP = 20f
         const val EXPANDED_MAX_W_DP = 380f
         const val SWIPE_DP = 28f
+        /** The most carousel dots shown. */
+        const val MAX = 7
         const val BUBBLE_DP = 36f
         const val BLACK = 0xFF000000.toInt()
         const val WHITE = 0xFFFFFFFF.toInt()

@@ -1282,6 +1282,17 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
                 prefs.focusMode = false
             }
         }
+        // The island first: a touch on it is all its own, and so is a Music tile being dragged.
+        if (::island.isInitialized) when (island.routeTouch(ev)) {
+            IslandController.Route.PASS -> Unit
+            IslandController.Route.TAKE -> return true
+            IslandController.Route.TAKE_OVER -> {
+                val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+                return true
+            }
+        }
         return super.dispatchTouchEvent(ev)
     }
 

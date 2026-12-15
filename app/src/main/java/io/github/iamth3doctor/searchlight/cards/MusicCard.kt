@@ -160,8 +160,7 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
                     if (dragging) {
-                        dragHandler?.move(e.rawX, e.rawY)
-                        true
+                        true // the island has the finger now (routed from the activity)
                     } else {
                         if (kotlin.math.abs(e.rawX - downRawX) > slop || kotlin.math.abs(e.rawY - downRawY) > slop) main.removeCallbacks(hold)
                         false
@@ -170,9 +169,9 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     main.removeCallbacks(hold)
                     if (dragging) {
+                        // The island ends the drag itself: it gets the finger from the activity.
                         dragging = false
                         v.isPressed = false // the lift took the touch: no ripple left behind
-                        dragHandler?.end(e.rawX, e.rawY, e.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
                         true
                     } else {
                         false

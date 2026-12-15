@@ -158,6 +158,15 @@ class IslandCards(private val context: Context, private val fg: Int, private val
         return scroll
     }
 
+    /** A line of the status card: a quiet [label] at the start, its [value] at the end. */
+    fun info(label: CharSequence, value: CharSequence): View {
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(text(label, 14f, color = dim), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(text(value, 14f, bold = true).apply { gravity = Gravity.END },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12f) })
+        return row
+    }
+
     fun space(heightDp: Float): View = View(context).apply { layoutParams = LinearLayout.LayoutParams(1, dp(heightDp)) }
 
     fun LinearLayout.add(v: View, topDp: Float = 0f) {

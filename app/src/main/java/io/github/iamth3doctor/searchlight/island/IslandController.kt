@@ -98,6 +98,10 @@ class IslandController(
     private val hidden = HashSet<String>()
     private var expanded = false
     private var collapsed = false
+    /** Turning the carousel with the card open: the next one opens too. */
+    private var carry = false
+    /** Nothing going on and the idle pill was tapped: the status card. */
+    private var statusOpen = false
 
     // Sources kept here.
     private var plugged = false
@@ -127,7 +131,11 @@ class IslandController(
         // Long-press: straight to the full card for what's showing (with nothing going on, nothing).
         view.onLongPress = ::expandNow
         view.onSwipeUp = {
-            if (expanded) expanded = false else collapsed = true
+            when {
+                statusOpen -> statusOpen = false
+                expanded -> expanded = false
+                front != null -> collapsed = true
+            }
             render()
         }
         view.onSwipeDown = {
@@ -364,7 +372,9 @@ class IslandController(
         if (btName != null && now < btUntil) out += Entry(Item(Kind.BLUETOOTH, KEY_BLUETOOTH), null)
         if (prefs.islandNotifications) {
             val muted = prefs.islandMutedApps
-            IslandFeed.fresh.lastOrNull { it.pkg !in muted }?.let { out += Entry(Item(Kind.NOTIFICATION, it.key), it.pkg, it) }
+            // Each one its own stop on the carousel, newest first.
+            IslandFeed.fresh.filter { it.pkg !in muted }.asReversed().take(MAX_NOTES)
+                .forEach { out += Entry(Item(Kind.NOTIFICATION, it.key), it.pkg, it) }
         }
         if (out.isEmpty() && prefs.islandIdle == IslandModel.Idle.WEATHER && activity.searchlight.weather.state.data != null) {
             out += Entry(Item(Kind.WEATHER, KEY_WEATHER), null)
@@ -392,9 +402,11 @@ class IslandController(
 
         val i = IslandModel.front(entries.map { it.item }, pinned, arrived)
         val f = entries.getOrNull(i)
-        if (f?.key != front?.key) expanded = false
+        if (f?.key != front?.key && !carry) expanded = false
+        carry = false
         front = f
         pinned = f?.key
+        if (f != null) statusOpen = false
 
         main.removeCallbacks(tick)
         val off = editing || !prefs.islandOn || IslandModel.autoHidden(
@@ -408,12 +420,17 @@ class IslandController(
             return
         }
         if (f == null) {
-            idle()
+            if (statusOpen && prefs.islandIdle != IslandModel.Idle.HIDDEN) status(now) else idle()
             return
         }
         val colors = colorsFor(f)
         view.setColors(colors.bg, colors.fg, colors.accent, colors.gradient)
         view.showCompact(compactFor(f, now))
+        // The carousel: where this one is, and who's either side of it.
+        val n = entries.size
+        view.setCarousel(i, n,
+            if (n > 1) peekOf(entries[IslandModel.turn(i, n, -1)], now) else null,
+            if (n > 1) peekOf(entries[IslandModel.turn(i, n, 1)], now) else null)
         view.setStubDot(true)
         val mode = when {
             collapsed -> IslandView.Mode.MINIMAL
@@ -438,7 +455,7 @@ class IslandController(
 
         // Live numbers tick: timers, stopwatches, a call's length, the track's position.
         val ticking = entries.any { it.kind == Kind.TIMER || (it.kind == Kind.CALL && (it.live?.since ?: 0L) > 0L) } ||
-            (mode == IslandView.Mode.EXPANDED && f.kind == Kind.MEDIA) || (btName != null && now < btUntil)
+            (mode == IslandView.Mode.EXPANDED && (f.kind == Kind.MEDIA || f.kind == Kind.WEATHER)) || (btName != null && now < btUntil)
         if (ticking) main.postDelayed(tick, if (mode == IslandView.Mode.EXPANDED && f.kind == Kind.MEDIA) 500L else 1000L - now % 1000 + 10)
 
         // A new notification shows big for a moment, then shrinks to its app icon.
@@ -452,6 +469,8 @@ class IslandController(
 
     /** Nothing going on: hidden, or the small idle pill (tinted with the weather). */
     private fun idle() {
+        statusOpen = false
+        view.setCarousel(0, 0, null, null)
         bubble.visibility = View.GONE
         shownKey = null
         mediaCard = null
@@ -558,13 +577,11 @@ class IslandController(
             )
             Kind.NOTIFICATION -> {
                 val heads = IslandFeed.headsUp == e.key
-                val more = IslandFeed.fresh.count { it.pkg !in prefs.islandMutedApps } - 1
                 IslandView.Compact(
                     picture = e.pkg?.let { appIcon(it) },
                     glyph = IslandView.Glyph.BELL,
                     // Heads-up: who and what; after, just the app's icon and a dot.
                     text = if (heads) listOfNotNull(l?.title, l?.text).joinToString(": ") else "",
-                    trailing = if (!heads && more > 0) activity.getString(R.string.island_more, more) else null,
                     dot = !heads,
                 )
             }
@@ -694,7 +711,6 @@ class IslandController(
                         val m = activity.resources.displayMetrics
                         val rest = (if (l?.reply != null) 200f else 150f) * m.density
                         val b = body(t, (m.heightPixels * 0.4f - rest).toInt().coerceAtLeast((60 * m.density).toInt()))
-                        view.noSwipe += b
                         col.add(b, 8f)
                     }
                     val replyAct = l?.reply
@@ -709,16 +725,7 @@ class IslandController(
                 }
                 col
             }
-            Kind.WEATHER -> {
-                val col = cards.column()
-                val d = activity.searchlight.weather.state.data
-                cards.run {
-                    col.add(header(null, IslandView.Glyph.NONE, d?.emoji, d?.let { temp(it.temperatureC) + " · " + it.condition } ?: "",
-                        d?.let { activity.getString(R.string.weather_hi_lo, temp(it.highC), temp(it.lowC)) }, d?.locationName, big = true))
-                    col.add(buttons(listOf(IslandCards.Button(str(R.string.island_weather_open)) { open(e) })), 12f)
-                }
-                col
-            }
+            Kind.WEATHER -> statusCard(cards)
         }
         view.setExpanded(content, backdrop)
     }
@@ -730,7 +737,7 @@ class IslandController(
         Kind.CALL -> e.live?.let { "${it.title}|${it.since}|${if (it.since > 0) (System.currentTimeMillis() - it.since) / 1000 else 0}" } ?: ""
         Kind.CHARGING -> "$level"
         Kind.BLUETOOTH -> "$btName|$btLevel"
-        Kind.WEATHER -> activity.searchlight.weather.state.data?.fetchedAt?.toString() ?: ""
+        Kind.WEATHER -> statusStamp()
         else -> e.live?.let { "${it.postedAt}|${it.title}|${it.text}|${it.sub}|${it.since > 0}" } ?: ""
     }
 
@@ -784,9 +791,11 @@ class IslandController(
     private fun tap() {
         val f = front
         when {
-            f == null -> Unit // the idle pill
+            f == null -> statusOpen = !statusOpen // the idle pill: the status card, and back
             view.mode == IslandView.Mode.MINIMAL -> collapsed = false
             view.mode == IslandView.Mode.COMPACT -> expanded = true
+            // The weather's card is the status card: read-only, a tap puts it away.
+            view.mode == IslandView.Mode.EXPANDED && f.kind == Kind.WEATHER -> expanded = false
             view.mode == IslandView.Mode.EXPANDED -> { open(f); return }
         }
         render()
@@ -798,7 +807,7 @@ class IslandController(
         if (entries.size > 1) {
             val i = entries.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
             pinned = entries[IslandModel.turn(i, entries.size, step)].key
-            expanded = false
+            carry = expanded // open stays open: the next one's full card
             render()
             return
         }
@@ -946,6 +955,7 @@ class IslandController(
         grabY = rawY - cardLoc[1]
         ghost = g
         dragCard = card
+        dragRouted = false
         card.alpha = 0.3f
         armed = false
     }
@@ -1022,6 +1032,162 @@ class IslandController(
     private fun islandCentre(): Pair<Float, Float> {
         val loc = IntArray(2).also { view.getLocationOnScreen(it) }
         return (loc[0] + view.width / 2f) to (loc[1] + view.height / 2f)
+    }
+
+    // ------------------------------------------------------------------ status (nothing going on)
+
+    /** The idle pill opened: battery, time and date, weather, headphones, network. Read-only. */
+    private fun status(now: Long) {
+        bubble.visibility = View.GONE
+        mediaCard = null
+        view.setCarousel(0, 0, null, null)
+        val look = weatherLook()
+        val fg = if (look == IslandModel.WeatherLook.SNOW) 0xFF111111.toInt() else IslandView.WHITE
+        if (look != null) view.setColors(look.top, fg, look.accent, look.top to look.bottom)
+        else view.setColors(IslandView.BLACK, IslandView.WHITE, IslandView.GREEN)
+        view.setStubDot(false)
+        val stamp = statusStamp()
+        if (shownKey != KEY_STATUS || shownStamp != stamp) {
+            shownKey = KEY_STATUS
+            shownStamp = stamp
+            view.noSwipe.clear()
+            view.setExpanded(statusCard(IslandCards(activity, fg, look?.accent ?: IslandView.GREEN)), null)
+        }
+        view.setMode(IslandView.Mode.EXPANDED)
+        main.postDelayed(tick, 60_000L - now % 60_000 + 50) // the clock
+    }
+
+    /** What makes the status card stale: the minute, the battery, the weather, devices, network. */
+    private fun statusStamp(): String {
+        val minute = System.currentTimeMillis() / 60_000
+        return "$minute|$level|$plugged|${activity.searchlight.weather.state.data?.fetchedAt}|${headsets()}|${networkName()}"
+    }
+
+    private fun statusCard(cards: IslandCards): View {
+        val col = cards.column()
+        val now = java.util.Date()
+        val time = android.text.format.DateFormat.getTimeFormat(activity).format(now)
+        val date = android.text.format.DateFormat.format(
+            android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEEMMMMd"), now)
+        val d = activity.searchlight.weather.state.data
+        cards.run {
+            col.add(text(time, 34f, bold = true))
+            col.add(text(date, 14f))
+            if (level >= 0) {
+                val left = if (plugged) activity.getSystemService(BatteryManager::class.java)?.computeChargeTimeRemaining() ?: -1L else -1L
+                val state = when {
+                    !plugged -> null
+                    level >= 100 -> str(R.string.island_charged)
+                    left > 0 -> activity.getString(R.string.island_full_in, duration(left))
+                    else -> str(R.string.island_charging)
+                }
+                col.add(info(str(R.string.island_status_battery), listOfNotNull("$level%", state).joinToString(" · ")), 14f)
+                col.add(batteryBar(level, plugged), 6f)
+            }
+            if (d != null) col.add(info(str(R.string.island_status_weather), "${d.emoji} ${temp(d.temperatureC)} · ${d.condition}"), 10f)
+            val phones = headsets()
+            if (phones.isEmpty()) col.add(info(str(R.string.island_status_bluetooth), str(R.string.island_status_none)), 10f)
+            else phones.forEachIndexed { i, (name, battery) ->
+                col.add(info(if (i == 0) str(R.string.island_status_bluetooth) else "", if (battery >= 0) "$name · $battery%" else name), if (i == 0) 10f else 4f)
+            }
+            col.add(info(str(R.string.island_status_network), networkName()), 10f)
+        }
+        return col
+    }
+
+    /** Bluetooth audio connected now, with each one's battery when Android will say (else -1). */
+    private fun headsets(): List<Pair<String, Int>> =
+        audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            .filter { it.type in BLUETOOTH_TYPES }
+            .mapNotNull { it.productName?.toString()?.takeIf { n -> n.isNotBlank() } }
+            .distinct()
+            .map { it to bluetoothLevel(it) }
+
+    private fun networkName(): String {
+        val cm = activity.getSystemService(android.net.ConnectivityManager::class.java) ?: return str(R.string.island_status_offline)
+        val caps = try { cm.getNetworkCapabilities(cm.activeNetwork) } catch (e: Exception) { null } ?: return str(R.string.island_status_offline)
+        val kind = when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> str(R.string.island_status_wifi)
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> str(R.string.island_status_mobile)
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> str(R.string.island_status_ethernet)
+            else -> str(R.string.island_status_online)
+        }
+        return if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) activity.getString(R.string.island_status_vpn, kind) else kind
+    }
+
+    /** A neighbour on the carousel, as it peeks in: with words even when its pill has none. */
+    private fun peekOf(e: Entry, now: Long): IslandView.Compact {
+        val c = compactFor(e, now)
+        if (c.text.isNotEmpty() || c.emoji != null) return c
+        return IslandView.Compact(picture = c.picture, glyph = c.glyph, text = e.live?.title?.takeIf { it.isNotBlank() } ?: label(e.pkg))
+    }
+
+    // ------------------------------------------------------------------ touches
+
+    /** What [routeTouch] did with a touch. */
+    enum class Route {
+        /** Not the island's: home handles it as usual. */
+        PASS,
+        /** The island's. */
+        TAKE,
+        /** The island's from here on: home should get a cancel for what it started. */
+        TAKE_OVER,
+    }
+
+    private var routing = false
+    private var routeDx = 0f
+    private var routeDy = 0f
+    private var dragRouted = false
+
+    /**
+     * Called by the activity before anything else on home sees a touch. A touch that starts on
+     * the island (or just round the small pill) is the island's, whole: no pager, widget or
+     * home gesture underneath gets it. And once the Music tile has lifted for its drag, the
+     * finger belongs to the drag wherever it goes, whatever happens to the tile's own view.
+     */
+    fun routeTouch(ev: android.view.MotionEvent): Route {
+        if (ghost != null && dragCard != null) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                end(ev.rawX, ev.rawY, cancelled = true) // a drag that never ended: a new touch ends it
+            } else {
+                val first = !dragRouted
+                dragRouted = true
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_MOVE -> move(ev.rawX, ev.rawY)
+                    android.view.MotionEvent.ACTION_UP -> end(ev.rawX, ev.rawY, cancelled = false)
+                    android.view.MotionEvent.ACTION_CANCEL -> end(ev.rawX, ev.rawY, cancelled = true)
+                }
+                return if (first) Route.TAKE_OVER else Route.TAKE
+            }
+        }
+        val loc = IntArray(2).also { view.getLocationOnScreen(it) }
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            routing = hits(ev.rawX, ev.rawY, loc)
+            if (routing) {
+                // Just outside the pill counts as on it: hand it over at the nearest edge.
+                val x = ev.rawX - loc[0]
+                val y = ev.rawY - loc[1]
+                routeDx = x.coerceIn(1f, (view.width - 1).toFloat()) - x
+                routeDy = y.coerceIn(1f, (view.height - 1).toFloat()) - y
+            }
+        }
+        if (!routing) return Route.PASS
+        val local = android.view.MotionEvent.obtain(ev)
+        local.setLocation(ev.rawX - loc[0] + routeDx, ev.rawY - loc[1] + routeDy)
+        view.dispatchTouchEvent(local)
+        local.recycle()
+        val a = ev.actionMasked
+        if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) routing = false
+        return Route.TAKE
+    }
+
+    /** On the island, or within a finger's width of the small pill (not on the side bubble). */
+    private fun hits(x: Float, y: Float, loc: IntArray): Boolean {
+        if (!view.isShown || view.mode == IslandView.Mode.HIDDEN || view.width == 0 || editing) return false
+        val r = android.graphics.Rect()
+        if (bubble.isShown && bubble.getGlobalVisibleRect(r) && r.contains(x.toInt(), y.toInt())) return false
+        val pad = if (view.mode == IslandView.Mode.EXPANDED) 0f else dp(TOUCH_PAD_DP)
+        return x >= loc[0] - pad && x < loc[0] + view.width + pad && y >= loc[1] - pad && y < loc[1] + view.height + pad
     }
 
     // ------------------------------------------------------------------ media helpers
@@ -1139,6 +1305,11 @@ class IslandController(
         const val KEY_BLUETOOTH = "bluetooth"
         const val KEY_RECORDING = "recording"
         const val KEY_WEATHER = "weather"
+        const val KEY_STATUS = "status"
+        /** The most notifications on the carousel at once (the newest). */
+        const val MAX_NOTES = 8
+        /** How far round the small pill a touch still counts as on it. */
+        const val TOUCH_PAD_DP = 12f
         const val TAG_CLOCK = "island_clock"
         const val BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT"
         const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
