@@ -3,6 +3,9 @@ package dev.searchlight.lookout.overlay
 import android.accessibilityservice.AccessibilityService
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.provider.Settings
+import android.view.Display
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -10,8 +13,13 @@ import android.view.inputmethod.InputMethodManager
 import dev.searchlight.lookout.LookoutApp
 import dev.searchlight.lookout.data.ScreenKind
 import dev.searchlight.lookout.live.SystemMonitors
+import dev.searchlight.lookout.system.Diag
+import dev.searchlight.lookout.system.Diag.State
+import dev.searchlight.lookout.system.Diag.Step
 import dev.searchlight.lookout.system.Haptics
 import dev.searchlight.lookout.system.PauseTileService
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -20,83 +28,161 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 
 /** Everything the overlay windows need to decide where and whether to draw. */
 data class OverlayEnv(
     val foregroundPkg: String? = null,
     val statusBarVisible: Boolean = true,
     val screen: ScreenKind = ScreenKind.COVER,
-    val bounds: Rect = Rect(),
+    val bounds: Rect = Rect(0, 0, 1080, 2400),
     val cutout: Rect? = null,
     val statusBarHeight: Int = 0,
     val landscape: Boolean = false,
     val locked: Boolean = false,
     val searchOpen: Boolean = false,
     val paused: Boolean = false,
-    val density: Float = 1f,
+    val density: Float = 3f,
 )
+
+/** Where the overlay is in its start-up, for the Setup screen. */
+enum class OverlayPhase { STARTING, WAITING_FOR_PERMISSION, RUNNING, SAFE_MODE, FAILED }
 
 /**
  * Accessibility service used for two things only:
- *  1. hosting TYPE_ACCESSIBILITY_OVERLAY windows (pill, Juice, search) over every app;
+ *  1. hosting overlay windows (pill, Juice, search) over every app;
  *  2. the package name from TYPE_WINDOW_STATE_CHANGED, for hide rules and "already open".
  * canRetrieveWindowContent=false; it never reads the screen and never performs gestures.
+ *
+ * Start-up is defensive: every step is guarded and recorded in [Diag]. An exception here would
+ * kill the process, and Android responds by switching the service back off — so nothing may throw.
  */
 class OverlayService : AccessibilityService() {
     companion object {
         @Volatile var instance: OverlayService? = null
             private set
+        val phase = MutableStateFlow(OverlayPhase.STARTING)
+
+        /** True when search can open as an overlay (otherwise use SearchActivity). */
+        val overlayReady: Boolean get() = instance != null && phase.value == OverlayPhase.RUNNING
     }
 
     lateinit var wm: WindowManager
         private set
-    val scope = MainScope()
+    val scope = MainScope() + CoroutineExceptionHandler { _, t -> Diag.error("overlay coroutine", t) }
     private val _env = MutableStateFlow(OverlayEnv())
     val env: StateFlow<OverlayEnv> = _env
+    var preferredWindowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
     private var pill: PillWindow? = null
     private var juice: JuiceWindow? = null
     private var search: SearchWindow? = null
-    private lateinit var monitors: SystemMonitors
+    private var monitors: SystemMonitors? = null
     private var ignored: Set<String> = emptySet()
+    private var overlayJob: Job? = null
 
     override fun onServiceConnected() {
-        instance = this
-        wm = getSystemService(WindowManager::class.java)
-        ignored = buildSet {
-            add(packageName); add("com.android.systemui"); add("android")
-            runCatching { getSystemService(InputMethodManager::class.java).inputMethodList.forEach { add(it.packageName) } }
-        }
-        updateMetrics()
-        monitors = SystemMonitors(this).also { it.start() }
-        scope.launch { monitors.locked.collect { l -> _env.update { it.copy(locked = l) } } }
-        scope.launch {
-            LookoutApp.prefs.version.collectLatest {
-                val until = LookoutApp.prefs.pausedUntil
-                val now = System.currentTimeMillis()
-                _env.update { it.copy(paused = now < until) }
-                if (now < until) {
-                    delay(until - now + 50)
-                    _env.update { it.copy(paused = false) }
-                    PauseTileService.refresh(this@OverlayService)
+        try {
+            super.onServiceConnected()
+            instance = this
+            phase.value = OverlayPhase.STARTING
+            Diag.step(Step.SERVICE, State.OK, "bound by the system")
+            wm = getSystemService(WindowManager::class.java)
+            ignored = buildSet {
+                add(packageName); add("com.android.systemui"); add("android")
+                runCatching { getSystemService(InputMethodManager::class.java).inputMethodList.forEach { add(it.packageName) } }
+            }
+            Diag.guard(Step.METRICS) { updateMetrics() }
+            monitors = Diag.guard(Step.MONITORS) {
+                SystemMonitors(this).also { m ->
+                    m.start()
+                    scope.launch { m.locked.collect { l -> _env.update { it.copy(locked = l) } } }
                 }
             }
+            scope.launch {
+                LookoutApp.prefs.version.collectLatest {
+                    val until = LookoutApp.prefs.pausedUntil
+                    val now = System.currentTimeMillis()
+                    _env.update { it.copy(paused = now < until) }
+                    if (now < until) {
+                        delay(until - now + 50)
+                        _env.update { it.copy(paused = false) }
+                        PauseTileService.refresh(this@OverlayService)
+                    }
+                }
+            }
+            if (Diag.crashLoopDetected()) {
+                phase.value = OverlayPhase.SAFE_MODE
+                Diag.step(Step.PILL, State.SKIPPED, "safe mode: Lookout crashed right after the overlay started last time")
+                Diag.step(Step.JUICE, State.SKIPPED, "safe mode")
+                Diag.clearOverlayStart()
+                return
+            }
+            startOverlays()
+        } catch (t: Throwable) {
+            // Belt and braces: keep the service alive no matter what.
+            Diag.error("onServiceConnected", t)
+            phase.value = OverlayPhase.FAILED
         }
-        pill = PillWindow(this).also { it.attach() }
-        juice = JuiceWindow(this).also { it.attach() }
     }
 
+    /** Waits for "Display over other apps", then creates the pill and Juice windows. */
+    fun startOverlays() {
+        overlayJob?.cancel()
+        overlayJob = scope.launch {
+            if (!Settings.canDrawOverlays(this@OverlayService)) {
+                phase.value = OverlayPhase.WAITING_FOR_PERMISSION
+                Diag.step(Step.OVERLAY_PERMISSION, State.WAITING, "grant “Display over other apps” in Lookout › Setup")
+                while (!Settings.canDrawOverlays(this@OverlayService)) delay(1500)
+            }
+            Diag.step(Step.OVERLAY_PERMISSION, State.OK, "granted")
+            createOverlays()
+        }
+    }
+
+    private fun createOverlays() {
+        destroyOverlays()
+        Diag.markOverlayStart()
+        Diag.guard(Step.METRICS) { updateMetrics() }
+        pill = Diag.guard(Step.PILL, "type=${typeName()}") { PillWindow(this).also { it.attach() } }
+        juice = Diag.guard(Step.JUICE, "type=${typeName()}") { JuiceWindow(this).also { it.attach() } }
+        phase.value = if (pill == null && juice == null) OverlayPhase.FAILED else OverlayPhase.RUNNING
+        // If we're still alive after a while, the windows rendered fine: stop counting this start
+        // toward crash-loop detection.
+        scope.launch { delay(20_000); Diag.clearOverlayStart() }
+    }
+
+    /** Called from the Setup screen: leave safe mode / try again without toggling the service. */
+    fun retryOverlays() {
+        Diag.info("Retry requested from Setup")
+        Diag.clearCrash()
+        startOverlays()
+    }
+
+    private fun destroyOverlays() {
+        runCatching { search?.destroy() }; search = null
+        runCatching { pill?.destroy() }; pill = null
+        runCatching { juice?.destroy() }; juice = null
+    }
+
+    private fun typeName() =
+        if (preferredWindowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) "accessibility overlay" else "application overlay"
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg in ignored) return
-        if (_env.value.foregroundPkg != pkg) _env.update { it.copy(foregroundPkg = pkg) }
+        try {
+            if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+            val pkg = event.packageName?.toString() ?: return
+            if (pkg in ignored) return
+            if (_env.value.foregroundPkg != pkg) _env.update { it.copy(foregroundPkg = pkg) }
+        } catch (t: Throwable) {
+            Diag.error("onAccessibilityEvent", t)
+        }
     }
 
     override fun onInterrupt() {}
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        updateMetrics()
+        runCatching { updateMetrics() }.onFailure { Diag.error("onConfigurationChanged", it) }
     }
 
     fun setStatusBarVisible(v: Boolean) {
@@ -104,18 +190,28 @@ class OverlayService : AccessibilityService() {
     }
 
     private fun updateMetrics() {
-        val m = wm.currentWindowMetrics
-        val insets = m.windowInsets
-        val cut = insets.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty }
-        val sb = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
+        val m = runCatching { wm.currentWindowMetrics }.getOrNull()
+        var bounds = m?.bounds?.let { Rect(it) }
+        // A service isn't a UI context; on some builds its window metrics come back empty.
+        // Fall back to the display's own metrics so nothing downstream sees a 0×0 screen.
+        if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) {
+            val display = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            val dm = display?.let { createDisplayContext(it).resources.displayMetrics } ?: resources.displayMetrics
+            bounds = Rect(0, 0, dm.widthPixels.coerceAtLeast(1), dm.heightPixels.coerceAtLeast(1))
+            Diag.info("Window metrics empty; using display metrics ${bounds.width()}×${bounds.height()}")
+        }
+        val insets = m?.windowInsets
+        val cut = insets?.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty }
+        val sb = insets?.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())?.top ?: 0
+        val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 3f
         _env.update {
             it.copy(
                 screen = ScreenKind.of(resources.configuration),
-                bounds = Rect(m.bounds),
+                bounds = bounds,
                 cutout = cut,
                 statusBarHeight = sb,
                 landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
-                density = resources.displayMetrics.density,
+                density = density,
             )
         }
     }
@@ -138,9 +234,14 @@ class OverlayService : AccessibilityService() {
 
     fun openSearch() {
         if (search != null) return
+        if (phase.value != OverlayPhase.RUNNING) { dev.searchlight.lookout.SummonActivity.openFallback(this); return }
         Haptics.open(this)
         _env.update { it.copy(searchOpen = true) }
-        search = SearchWindow(this).also { it.attach() }
+        search = Diag.guard(Step.SEARCH) { SearchWindow(this).also { it.attach() } }
+        if (search == null) {
+            _env.update { it.copy(searchOpen = false) }
+            dev.searchlight.lookout.SummonActivity.openFallback(this)
+        }
     }
 
     fun closeSearch() { search?.close() }
@@ -151,6 +252,7 @@ class OverlayService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        Diag.info("Service unbound")
         teardown()
         return super.onUnbind(intent)
     }
@@ -163,10 +265,10 @@ class OverlayService : AccessibilityService() {
     private fun teardown() {
         if (instance == null) return
         instance = null
-        search?.destroy(); search = null
-        pill?.destroy(); pill = null
-        juice?.destroy(); juice = null
-        runCatching { monitors.stop() }
+        phase.value = OverlayPhase.STARTING
+        destroyOverlays()
+        runCatching { monitors?.stop() }
+        Diag.clearOverlayStart()
         scope.cancel()
     }
 }

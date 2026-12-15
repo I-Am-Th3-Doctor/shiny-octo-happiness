@@ -1,0 +1,213 @@
+package dev.searchlight.lookout.ui.settings
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.searchlight.lookout.live.LookoutNotificationListener
+import dev.searchlight.lookout.overlay.OverlayPhase
+import dev.searchlight.lookout.overlay.OverlayService
+import dev.searchlight.lookout.system.Diag
+import kotlinx.coroutines.delay
+
+private val Green = Color(0xFF4CD964)
+private val Red = Color(0xFFFF5252)
+private val Amber = Color(0xFFFFB300)
+private val Grey = Color(0xFF9E9E9E)
+
+private enum class Mark(val label: String, val color: Color) {
+    OK("OK", Green), TODO("To do", Amber), FAIL("Problem", Red), UNKNOWN("Unknown", Grey), OPTIONAL("Optional", Grey)
+}
+
+private fun Context.go(i: Intent) = runCatching { startActivity(i) }.onFailure {
+    Toast.makeText(this, "Couldn't open that screen", Toast.LENGTH_SHORT).show()
+}
+
+private fun Context.copy(text: String) {
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Lookout diagnostics", text))
+    Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+}
+
+/** Number of required steps not yet done (for the Home badge). */
+fun setupIssues(ctx: Context): Int {
+    var n = 0
+    if (!(SetupProbe.a11yEnabledInSettings(ctx) && OverlayService.instance != null)) n++
+    if (!SetupProbe.overlayPermission(ctx)) n++
+    if (!Status.listener(ctx)) n++
+    return n
+}
+
+@Composable
+fun SetupScreen() {
+    val ctx = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
+    val phase by OverlayService.phase.collectAsState()
+    val steps by Diag.steps.collectAsState()
+    val log by Diag.log.collectAsState()
+    @Suppress("UNUSED_EXPRESSION") tick
+
+    val (restricted, restrictedDetail) = SetupProbe.restrictedSettings(ctx)
+    val enabled = SetupProbe.a11yEnabledInSettings(ctx)
+    val running = OverlayService.instance != null
+    val crash = Diag.lastCrash()
+    val overlayPerm = SetupProbe.overlayPermission(ctx)
+    val listener = Status.listener(ctx)
+    val battery = SetupProbe.batteryUnrestricted(ctx)
+    val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+
+    Note("Status refreshes every second. Work top to bottom; the first step that isn't OK is the one that's failing.")
+
+    Card {
+        StatusRow(1, "Restricted settings",
+            when (restricted) { SetupProbe.Tri.YES -> Mark.OK; SetupProbe.Tri.NO -> Mark.FAIL; else -> Mark.UNKNOWN },
+            restrictedDetail, "Open App info") { ctx.go(appInfo) }
+
+        val a11yMark = when {
+            enabled && running && phase == OverlayPhase.RUNNING -> Mark.OK
+            enabled && running -> Mark.TODO
+            enabled && !running -> Mark.FAIL
+            crash != null -> Mark.FAIL
+            else -> Mark.TODO
+        }
+        val a11yDetail = when {
+            enabled && running -> "Enabled and running · overlay: ${phaseText(phase)}"
+            enabled && !running -> "Enabled in Settings but the service isn't running — it crashed or Android hasn't bound it yet. Check “Last crash” below."
+            crash != null -> "Off. Lookout crashed recently, which makes Android switch the service off — see “Last crash” below, then turn it on again."
+            else -> "Off. Settings › Accessibility › Lookout overlay"
+        }
+        StatusRow(2, "Accessibility service", a11yMark, a11yDetail, "Accessibility settings") {
+            ctx.go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
+        StatusRow(3, "Display over other apps", if (overlayPerm) Mark.OK else Mark.TODO,
+            if (overlayPerm) "Granted" else "Needed before Lookout draws the pill and Juice. The overlay waits here until it's granted.",
+            "Grant") {
+            ctx.go(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+        }
+
+        StatusRow(4, "Notification access", if (listener) Mark.OK else Mark.TODO,
+            if (listener) "Granted" else "For music, calls, timers and notification peeks",
+            "Grant") {
+            ctx.go(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    ComponentName(ctx, LookoutNotificationListener::class.java).flattenToString()))
+        }
+
+        StatusRow(5, "Battery: unrestricted", if (battery) Mark.OK else Mark.OPTIONAL,
+            if (battery) "Android won't stop Lookout in the background" else "Recommended on Motorola: App info › App battery usage › Unrestricted",
+            "Open App info") { ctx.go(appInfo) }
+    }
+
+    SectionTitle("Overlay start-up")
+    Card {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Phase: ${phaseText(phase)}", Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            val svc = OverlayService.instance
+            if (svc != null) FilledTonalButton({ svc.retryOverlays() }) { Text("Retry overlay") }
+        }
+        if (phase == OverlayPhase.SAFE_MODE) {
+            Note("Safe mode: Lookout crashed within seconds of drawing its overlay last time, so it kept the service on without drawing. Read “Last crash”, then tap Retry overlay.")
+        }
+        if (steps.isEmpty()) Note(if (running) "No steps recorded yet." else "The service hasn't started in this app session.")
+        Diag.Step.entries.forEach { s ->
+            val st = steps[s] ?: return@forEach
+            val mark = when (st.state) {
+                Diag.State.OK -> Mark.OK
+                Diag.State.FAILED -> Mark.FAIL
+                Diag.State.WAITING, Diag.State.PENDING -> Mark.TODO
+                Diag.State.SKIPPED -> Mark.UNKNOWN
+            }
+            StatusRow(null, s.title, mark, st.detail.ifEmpty { st.state.name.lowercase() }, null, null)
+        }
+    }
+
+    if (crash != null) {
+        SectionTitle("Last crash")
+        Card {
+            Text(crash.lines().drop(1).take(28).joinToString("\n"), fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp))
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ ctx.copy(crash) }) { Text("Copy") }
+                OutlinedButton({ Diag.clearCrash(); tick++ }) { Text("Clear") }
+            }
+        }
+    }
+
+    SectionTitle("Diagnostic log")
+    Card {
+        Text(log.takeLast(40).joinToString("\n").ifEmpty { "(empty)" }, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp))
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton({ ctx.copy(Diag.report()) }) { Text("Copy full report") }
+            OutlinedButton({ Diag.clearLog() }) { Text("Clear log") }
+        }
+    }
+    Note("The report stays on this phone unless you paste it somewhere yourself.")
+}
+
+private fun phaseText(p: OverlayPhase) = when (p) {
+    OverlayPhase.STARTING -> "starting"
+    OverlayPhase.WAITING_FOR_PERMISSION -> "waiting for “Display over other apps”"
+    OverlayPhase.RUNNING -> "running"
+    OverlayPhase.SAFE_MODE -> "safe mode (not drawing)"
+    OverlayPhase.FAILED -> "failed — see steps"
+}
+
+@Composable
+private fun StatusRow(n: Int?, title: String, mark: Mark, detail: String, action: String?, onAction: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 2.dp).size(26.dp).clip(CircleShape).background(mark.color.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+            Text(n?.toString() ?: "•", color = mark.color, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(mark.label, color = mark.color, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(mark.color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp))
+            }
+            Text(detail, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (action != null && onAction != null && mark != Mark.OK) {
+                OutlinedButton(onAction, Modifier.padding(top = 6.dp)) { Text(action) }
+            }
+        }
+    }
+}

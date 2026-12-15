@@ -17,8 +17,14 @@ class SummonActivity : Activity() {
     companion object {
         fun summon(ctx: android.content.Context) {
             val svc = OverlayService.instance
-            if (svc != null) svc.openSearch()
-            else ctx.startActivity(Intent(ctx, SearchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (svc != null && OverlayService.overlayReady) svc.openSearch() else openFallback(ctx)
+        }
+
+        /** Search in a regular activity — used when the overlay isn't running. */
+        fun openFallback(ctx: android.content.Context) {
+            runCatching {
+                ctx.startActivity(Intent(ctx, SearchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { dev.searchlight.lookout.system.Diag.error("openFallback", it) }
         }
     }
 }

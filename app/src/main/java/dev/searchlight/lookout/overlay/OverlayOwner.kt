@@ -55,7 +55,7 @@ class OverlayRoot(ctx: Context, private val onBack: (() -> Unit)? = null) : Fram
     }
 }
 
-fun overlayParams(focusable: Boolean): WindowManager.LayoutParams {
+fun overlayParams(focusable: Boolean, type: Int = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY): WindowManager.LayoutParams {
     var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
     if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -63,7 +63,7 @@ fun overlayParams(focusable: Boolean): WindowManager.LayoutParams {
     return WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        type,
         flags,
         PixelFormat.TRANSLUCENT,
     ).apply {
@@ -83,4 +83,25 @@ fun WindowManager.LayoutParams.preferHighRefresh(display: Display?) {
         .maxByOrNull { it.refreshRate } ?: return
     preferredDisplayModeId = best.modeId
     preferredRefreshRate = best.refreshRate
+}
+
+/**
+ * Adds an overlay window. Tries the accessibility overlay type first (needs no extra permission
+ * while the service is bound); if the system refuses it, falls back to TYPE_APPLICATION_OVERLAY,
+ * which needs "Display over other apps". Throws if both fail, so callers can record the step.
+ */
+fun OverlayService.addOverlayWindow(view: View, params: WindowManager.LayoutParams) {
+    params.type = preferredWindowType
+    try {
+        wm.addView(view, params)
+    } catch (first: Throwable) {
+        dev.searchlight.lookout.system.Diag.error("addView(type=${params.type})", first)
+        if (params.type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY ||
+            !android.provider.Settings.canDrawOverlays(this)) throw first
+        runCatching { wm.removeViewImmediate(view) }
+        params.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        wm.addView(view, params)
+        preferredWindowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        dev.searchlight.lookout.system.Diag.info("Fell back to TYPE_APPLICATION_OVERLAY")
+    }
 }

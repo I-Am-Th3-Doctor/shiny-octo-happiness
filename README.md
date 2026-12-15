@@ -19,17 +19,31 @@ Built for a Motorola Razr Fold (cover and inner screens) running Android 14+. It
 3. **Turn on the overlay (accessibility):**
    *Settings › Accessibility › Lookout overlay › On*.
    This draws the pill, Juice and the search card over other apps. See [Privacy](#privacy) for exactly what it does and doesn't do.
-4. **Turn on notification access:**
+4. **Allow "Display over other apps":**
+   *Settings › Apps › Lookout › Display over other apps › Allow*, or use the **Grant** button in *Lookout › Setup & diagnostics*.
+   Lookout waits for this before drawing anything.
+5. **Turn on notification access:**
    *Settings › Notifications › Device & app notifications › Lookout › Allow*.
    This powers music, call and timer live activities and notification peeks.
    Lookout's home screen links straight to both screens and shows a tick once each one is on.
-5. **Stop Motorola from killing it (recommended):**
+6. **Stop Motorola from killing it (recommended):**
    *Settings › Apps › Lookout › App battery usage › Unrestricted*.
-6. **Line up the pill:** in *Lookout › Pill*, the pill is outlined while you're on that screen. Use the sliders to fit it around the camera. **Do this once on the cover screen and once on the inner screen**; each screen remembers its own alignment. *Snap to camera* resets the pill to the cutout Android reports.
-7. **Optional, Quick Settings tiles:** pull down Quick Settings, tap ✏️ and add **Lookout search** and **Pause Lookout**.
-8. **Optional, power-button hold to search:**
+7. **Line up the pill:** in *Lookout › Pill*, the pill is outlined while you're on that screen. Use the sliders to fit it around the camera. **Do this once on the cover screen and once on the inner screen**; each screen remembers its own alignment. *Snap to camera* resets the pill to the cutout Android reports.
+8. **Optional, Quick Settings tiles:** pull down Quick Settings, tap ✏️ and add **Lookout search** and **Pause Lookout**.
+9. **Optional, power-button hold to search:**
    - *Settings › Apps › Default apps › Digital assistant app › Default digital assistant app › Lookout*
    - Motorola: also check *Settings › System › Gestures › Power button long press › Digital assistant*.
+
+### If a step won't stick
+
+Open **Lookout › Setup & diagnostics**. It shows the live status of every step, in order. The first one that isn't **OK** is the one failing.
+
+The screen also shows:
+- each overlay start-up step, such as pill window or Juice window, with the exact error if one failed
+- the **last crash** with its stack trace
+- a diagnostic log, with a *Copy full report* button so you can paste it into an issue or chat
+
+If the accessibility toggle flips back off by itself, Lookout crashed. After a crash, the next start runs in **safe mode**, so the service stays on and the error is visible on that screen. Tap **Retry overlay** after reading it.
 
 Contacts, calendar and phone-call permissions are **not** requested up front. Each is asked for the first time you use that source, from a row in the results, and each source can be switched off in *Search sources*.
 
@@ -60,6 +74,8 @@ Contacts, calendar and phone-call permissions are **not** requested up front. Ea
 - **No internet permission.** It is removed explicitly in the manifest, so a library can't add it, and CI checks the built APK.
 - No accounts, ads, analytics, crash reporting or tracking.
 - **Accessibility service.** It has two uses: hosting the overlay windows, and reading the *package name* of the foreground app from window-state events. The package name is used for hide rules (full-screen, games, apps you pick) and to show "Already open" when the app you search for is already in front. `canRetrieveWindowContent` is false, so it cannot read anything on screen. It performs no gestures or taps.
+- **Display over other apps.** Lookout waits for this before drawing. It is also the fallback window type if Android refuses the accessibility overlay type.
+- **Diagnostics.** The log and crash report stay in Lookout's private storage. They leave the phone only if you copy them out yourself.
 - **Notification listener.** It feeds live activities, peeks, and the weather app's notification used for Juice's outfit. Nothing is saved.
 - **Backups.** They go only to a file you pick. Android's cloud backup is disabled for the app (`allowBackup=false`).
 - **Privacy receipt.** *Lookout › Privacy receipt* lists every permission with why it exists and its live state. It also shows the permissions read back from the installed manifest.
@@ -79,7 +95,7 @@ Some requested features hit limits Android puts on apps. Here is what Lookout do
 | Call timer | Reading call state directly needs phone-state permission | Read from the dialer's **ongoing call notification** |
 | Calling from a contact row | Placing a call needs `CALL_PHONE` | Requested the first time you tap call. If you decline, the **dialer opens with the number filled in**. |
 | Currency conversion | Needs live rates from the network | Not offered. Units, temperature, data, time, area and speed all work offline. |
-| Power-button hold | Only the default assistant app receives it | Lookout registers as a minimal **assistant** (no voice, ignores screen context). Choose it in Default apps (setup step 8). |
+| Power-button hold | Only the default assistant app receives it | Lookout registers as a minimal **assistant** (no voice, ignores screen context). Choose it in Default apps (setup step 9). |
 | Pill on the lock screen | Overlays over the keyguard are a security risk | The pill and Juice hide while the phone is locked |
 
 ## Building locally

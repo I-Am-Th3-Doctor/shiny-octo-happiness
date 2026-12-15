@@ -111,7 +111,12 @@ class JuiceWindow(private val svc: OverlayService) {
             }
         }
         recompute()
-        svc.wm.addView(root, params)
+        try {
+            svc.addOverlayWindow(root, params)
+        } catch (t: Throwable) {
+            owner.destroy()
+            throw t
+        }
         attached = true
         listOf(svc.env, prefs.version, LiveStore.media, LiveStore.headphones, LiveStore.weather).forEach { f ->
             svc.scope.launch { f.collect { recompute() } }

@@ -39,7 +39,7 @@ class LookoutNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         instance = this
         LiveStore.listenerConnected.value = true
-        setupMedia()
+        runCatching { setupMedia() }.onFailure { dev.searchlight.lookout.system.Diag.error("setupMedia", it) }
         runCatching { activeNotifications?.forEach { process(it, initial = true) } }
     }
 
@@ -53,7 +53,9 @@ class LookoutNotificationListener : NotificationListenerService() {
         LiveStore.clearNotifications()
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) = process(sbn, initial = false)
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        runCatching { process(sbn, initial = false) }.onFailure { dev.searchlight.lookout.system.Diag.error("onNotificationPosted", it) }
+    }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         LiveStore.remove(sbn.key)
@@ -142,13 +144,13 @@ class LookoutNotificationListener : NotificationListenerService() {
 
     // ---- media sessions
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
-        updateControllers(list ?: emptyList())
+        runCatching { updateControllers(list ?: emptyList()) }.onFailure { dev.searchlight.lookout.system.Diag.error("sessionsChanged", it) }
     }
 
     private val mediaCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publishMedia()
-        override fun onMetadataChanged(metadata: MediaMetadata?) = publishMedia()
-        override fun onSessionDestroyed() = publishMedia()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = safePublish()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = safePublish()
+        override fun onSessionDestroyed() = safePublish()
     }
 
     private fun setupMedia() {
@@ -166,6 +168,10 @@ class LookoutNotificationListener : NotificationListenerService() {
         controllers = list
         list.forEach { runCatching { it.registerCallback(mediaCallback, handler) } }
         publishMedia()
+    }
+
+    private fun safePublish() {
+        runCatching { publishMedia() }.onFailure { dev.searchlight.lookout.system.Diag.error("publishMedia", it) }
     }
 
     private var lastArtKey: String? = null

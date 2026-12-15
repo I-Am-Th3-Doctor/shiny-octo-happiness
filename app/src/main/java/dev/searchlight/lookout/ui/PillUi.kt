@@ -141,8 +141,10 @@ fun PillHost(
         else -> PillMode.Idle
     }
 
-    val h = geo.hDp
-    val wide = minOf(geo.screenWDp - 16f, 380f)
+    val h = geo.hDp.coerceAtLeast(8f)
+    // Never let a bad/zero screen width produce a negative size (that throws in layout).
+    val screenW = if (geo.screenWDp > 100f) geo.screenWDp else 400f
+    val wide = maxOf(geo.wDp, minOf(screenW - 16f, 380f))
     val side = maxOf(h + 6f, 46f)
     val (tw, th) = when (mode) {
         PillMode.Idle -> geo.wDp to h

@@ -3,6 +3,7 @@ package dev.searchlight.lookout
 import android.app.Application
 import dev.searchlight.lookout.data.Prefs
 import dev.searchlight.lookout.search.AppIndex
+import dev.searchlight.lookout.system.Diag
 import dev.searchlight.lookout.system.Torch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,10 +19,11 @@ class LookoutApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Diag.init(this)
         prefs = Prefs(this)
         apps = AppIndex(this, scope)
-        apps.start()
-        Torch.init(this)
+        runCatching { apps.start() }.onFailure { Diag.error("AppIndex.start", it) }
+        runCatching { Torch.init(this) }.onFailure { Diag.error("Torch.init", it) }
     }
 
     companion object {

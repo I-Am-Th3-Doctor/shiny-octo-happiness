@@ -57,7 +57,12 @@ class PillWindow(private val svc: OverlayService) {
         }
         params.width = winW
         params.height = winH
-        svc.wm.addView(root, params)
+        try {
+            svc.addOverlayWindow(root, params)
+        } catch (t: Throwable) {
+            owner.destroy()
+            throw t
+        }
         attached = true
         svc.scope.launch {
             combine(svc.env, prefs.version, UiFlags.alignGuide) { e, _, g -> e to g }.collect { (e, guide) -> update(e, guide) }

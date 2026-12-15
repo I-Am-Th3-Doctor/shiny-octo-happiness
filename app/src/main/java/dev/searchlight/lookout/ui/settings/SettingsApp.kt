@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
@@ -105,7 +106,7 @@ import java.time.LocalDate
 import java.util.Date
 
 private enum class Screen(val title: String) {
-    HOME("Lookout"), SOURCES("Search sources"), PILL("Pill"), JUICE("Juice"), PRIVACY("Privacy receipt"), BACKUP("Backup & restore")
+    HOME("Lookout"), SETUP("Setup & diagnostics"), SOURCES("Search sources"), PILL("Pill"), JUICE("Juice"), PRIVACY("Privacy receipt"), BACKUP("Backup & restore")
 }
 
 @Composable
@@ -131,6 +132,7 @@ fun SettingsApp() {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
                 when (s) {
                     Screen.HOME -> Home(tick) { screen = it }
+                    Screen.SETUP -> SetupScreen()
                     Screen.SOURCES -> Sources(tick)
                     Screen.PILL -> PillSettings()
                     Screen.JUICE -> JuiceSettings()
@@ -189,15 +191,19 @@ private fun Home(tick: Int, go: (Screen) -> Unit) {
         }
     }
 
-    if (!overlay || !listener || !assistant) {
-        SectionTitle("Setup")
-        Card {
-            Note("Android blocks accessibility and notification access for sideloaded apps until you allow it. If a switch below is greyed out: App info › ⋮ › Allow restricted settings, then come back.")
-            Row(Modifier.padding(horizontal = 20.dp)) { OutlinedButton({ ctx.appInfo() }) { Text("Open App info") } }
-            SetupRow(Icons.Rounded.Accessibility, "Overlay (accessibility)", "Draws the pill and Juice over other apps", overlay) { ctx.a11ySettings() }
-            SetupRow(Icons.Rounded.Notifications, "Notification access", "Music, calls, timers and notification peeks", listener) { ctx.listenerSettings() }
-            SetupRow(Icons.Rounded.Mic, "Default assistant (optional)", "Hold power to open Lookout", assistant) { ctx.assistantSettings() }
-        }
+    val issues = setupIssues(ctx)
+    val crashed = dev.searchlight.lookout.system.Diag.lastCrash() != null
+    SectionTitle("Setup")
+    Card {
+        NavRow("Setup & diagnostics",
+            when {
+                crashed -> "A crash was recorded — tap to see what failed"
+                issues > 0 -> "Live status of each step: restricted settings, accessibility, overlay, notifications"
+                else -> "Everything's on. Status and logs live here."
+            },
+            Icons.Rounded.Accessibility,
+            trailing = when { crashed -> "Crash"; issues > 0 -> "$issues to do"; else -> "All good" }) { go(Screen.SETUP) }
+        if (!assistant) SetupRow(Icons.Rounded.Mic, "Default assistant (optional)", "Hold power to open Lookout", false) { ctx.assistantSettings() }
     }
 
     SectionTitle("Settings")
@@ -425,6 +431,10 @@ private fun Privacy(tick: Int) {
             if (internet) "DECLARED (unexpected!)" else "Not declared", !internet, null),
         Receipt(Icons.Rounded.Accessibility, "Accessibility service", "Draws the pill, Juice and search over other apps, and reads only the foreground app's package name to apply hide rules and spot “already open”. Cannot read screen content; never taps.",
             if (Status.overlay(ctx)) "On" else "Off", true) { ctx.a11ySettings() },
+        Receipt(Icons.Rounded.Layers, "Display over other apps", "Lookout waits for this before drawing the pill and Juice, and uses it as a fallback window type if Android refuses the accessibility overlay.",
+            if (android.provider.Settings.canDrawOverlays(ctx)) "Granted" else "Not granted", true) {
+            ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+        },
         Receipt(Icons.Rounded.Notifications, "Notification access", "Live activities (music, calls, timers), notification peeks, and the weather app's notification for Juice's outfit. Nothing is stored.",
             if (Status.listener(ctx)) "On" else "Off", true) { ctx.listenerSettings() },
         Receipt(Icons.Rounded.Contacts, "Contacts", "Name search with call/text buttons. Asked the first time you search contacts.",

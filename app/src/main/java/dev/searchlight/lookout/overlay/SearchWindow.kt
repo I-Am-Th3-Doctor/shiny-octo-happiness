@@ -46,7 +46,13 @@ class SearchWindow(private val svc: OverlayService) {
                 SearchScreen(anchor, controller, c, onRequestClose = { close() }, onClosed = ::finish)
             }
         }
-        svc.wm.addView(root, params)
+        try {
+            svc.addOverlayWindow(root, params)
+        } catch (t: Throwable) {
+            owner.destroy()
+            scope.cancel()
+            throw t
+        }
         attached = true
     }
 

@@ -78,6 +78,7 @@ fun Juice(look: JuiceLook, modifier: Modifier = Modifier, animate: Boolean = tru
 
 fun DrawScope.drawJuice(look: JuiceLook, bob: Float, blink: Float, glow: Float, lift: Float) {
     val s = size.minDimension
+    if (s < 4f) return // gradients throw on a zero radius
     val dir = if (look.facingLeft) -1f else 1f
     val scale = 1f + 0.1f * lift
     val cx = size.width / 2
