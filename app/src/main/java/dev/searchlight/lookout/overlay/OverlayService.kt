@@ -1,6 +1,8 @@
 package dev.searchlight.lookout.overlay
 
+import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -65,7 +67,14 @@ class OverlayService : AccessibilityService() {
 
         /** True when search can open as an overlay (otherwise use SearchActivity). */
         val overlayReady: Boolean get() = instance != null && phase.value == OverlayPhase.RUNNING
+
+        /** Whether the system accessibility button (floating button / nav-bar icon) is claimed and shown. */
+        val button = MutableStateFlow(ButtonState.NOT_CLAIMED)
     }
+
+    enum class ButtonState { NOT_CLAIMED, CLAIMED_HIDDEN, CLAIMED_AVAILABLE }
+
+    private var buttonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
 
     lateinit var wm: WindowManager
         private set
@@ -92,6 +101,7 @@ class OverlayService : AccessibilityService() {
                 runCatching { getSystemService(InputMethodManager::class.java).inputMethodList.forEach { add(it.packageName) } }
             }
             Diag.guard(Step.METRICS) { updateMetrics() }
+            Diag.guard(Step.A11Y_BUTTON) { claimAccessibilityButton() }
             monitors = Diag.guard(Step.MONITORS) {
                 SystemMonitors(this).also { m ->
                     m.start()
@@ -123,6 +133,47 @@ class OverlayService : AccessibilityService() {
             Diag.error("onServiceConnected", t)
             phase.value = OverlayPhase.FAILED
         }
+    }
+
+    /**
+     * Claims the system accessibility button (floating button or nav-bar icon) as a search trigger.
+     * Once claimed, a tap on it opens/closes search instead of toggling the service. Turning the
+     * service itself on or off lives in Settings › Accessibility › Installed apps.
+     */
+    private fun claimAccessibilityButton() {
+        // The XML already declares flagRequestAccessibilityButton; set it at runtime too in case an
+        // older cached service info is in effect.
+        serviceInfo?.let { info ->
+            if (info.flags and AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON == 0) {
+                info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON
+                serviceInfo = info
+            }
+        }
+        val controller = accessibilityButtonController
+        val cb = object : AccessibilityButtonController.AccessibilityButtonCallback() {
+            override fun onClicked(controller: AccessibilityButtonController) {
+                Diag.info("Accessibility button tapped")
+                try { toggleSearch() } catch (t: Throwable) {
+                    Diag.error("accessibility button", t)
+                    runCatching { dev.searchlight.lookout.SummonActivity.openFallback(this@OverlayService) }
+                }
+            }
+            override fun onAvailabilityChanged(controller: AccessibilityButtonController, available: Boolean) {
+                updateButtonState(available)
+            }
+        }
+        controller.registerAccessibilityButtonCallback(cb)
+        buttonCallback = cb
+        updateButtonState(controller.isAccessibilityButtonAvailable)
+    }
+
+    private fun updateButtonState(available: Boolean) {
+        button.value = if (available) ButtonState.CLAIMED_AVAILABLE else ButtonState.CLAIMED_HIDDEN
+        Diag.step(
+            Step.A11Y_BUTTON, State.OK,
+            if (available) "claimed — tapping the system button opens search"
+            else "claimed — not shown right now (add Lookout to the accessibility button/shortcut)",
+        )
     }
 
     /** Waits for "Display over other apps", then creates the pill and Juice windows. */
@@ -267,6 +318,9 @@ class OverlayService : AccessibilityService() {
         instance = null
         phase.value = OverlayPhase.STARTING
         destroyOverlays()
+        buttonCallback?.let { cb -> runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(cb) } }
+        buttonCallback = null
+        button.value = ButtonState.NOT_CLAIMED
         runCatching { monitors?.stop() }
         Diag.clearOverlayStart()
         scope.cancel()

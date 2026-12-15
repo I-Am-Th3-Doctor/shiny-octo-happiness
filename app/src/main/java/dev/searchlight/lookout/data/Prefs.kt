@@ -150,9 +150,9 @@ class Prefs(context: Context) {
     fun attire(a: Attire) = b("attire_${a.key}", true)
     fun setAttire(a: Attire, on: Boolean) = setB("attire_${a.key}", on)
 
-    fun juiceRight(s: ScreenKind) = b("juice_right_${s.key}", true)
+    fun juiceRight(s: ScreenKind) = b("juice_right_${s.key}", false)
     fun setJuiceRight(s: ScreenKind, right: Boolean) = setB("juice_right_${s.key}", right)
-    fun juiceY(s: ScreenKind) = f("juice_y_${s.key}", 0.42f)
+    fun juiceY(s: ScreenKind) = f("juice_y_${s.key}", 0.30f)
     fun setJuiceY(s: ScreenKind, v: Float) = setF("juice_y_${s.key}", v)
     fun resetJuice(s: ScreenKind) = sp.edit().remove("juice_right_${s.key}").remove("juice_y_${s.key}").apply()
 

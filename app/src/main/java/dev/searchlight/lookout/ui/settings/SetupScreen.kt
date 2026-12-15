@@ -64,6 +64,14 @@ private fun Context.copy(text: String) {
     Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
 }
 
+/** Lookout's own page in accessibility settings (falls back to the list). */
+private fun Context.openServicePage() {
+    val cn = ComponentName(this, OverlayService::class.java).flattenToString()
+    val detail = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, cn)
+    runCatching { startActivity(detail.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+}
+
 /** Number of required steps not yet done (for the Home badge). */
 fun setupIssues(ctx: Context): Int {
     var n = 0
@@ -79,6 +87,7 @@ fun SetupScreen() {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
     val phase by OverlayService.phase.collectAsState()
+    val button by OverlayService.button.collectAsState()
     val steps by Diag.steps.collectAsState()
     val log by Diag.log.collectAsState()
     @Suppress("UNUSED_EXPRESSION") tick
@@ -110,7 +119,7 @@ fun SetupScreen() {
             enabled && running -> "Enabled and running · overlay: ${phaseText(phase)}"
             enabled && !running -> "Enabled in Settings but the service isn't running — it crashed or Android hasn't bound it yet. Check “Last crash” below."
             crash != null -> "Off. Lookout crashed recently, which makes Android switch the service off — see “Last crash” below, then turn it on again."
-            else -> "Off. Settings › Accessibility › Lookout overlay"
+            else -> "Off. Settings › Accessibility › Installed apps › Lookout overlay"
         }
         StatusRow(2, "Accessibility service", a11yMark, a11yDetail, "Accessibility settings") {
             ctx.go(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -133,6 +142,21 @@ fun SetupScreen() {
         StatusRow(5, "Battery: unrestricted", if (battery) Mark.OK else Mark.OPTIONAL,
             if (battery) "Android won't stop Lookout in the background" else "Recommended on Motorola: App info › App battery usage › Unrestricted",
             "Open App info") { ctx.go(appInfo) }
+
+        val (btnMark, btnDetail) = when {
+            !running -> Mark.UNKNOWN to "Claimed once the service is running."
+            button == OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK to "Claimed and showing — tap the system button to open search."
+            button == OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.OPTIONAL to "Claimed, but not shown. To use it, turn on the Lookout overlay shortcut (accessibility button) on Lookout's page in accessibility settings."
+            else -> Mark.TODO to "Not claimed yet — tap Retry overlay below, or turn the service off and on."
+        }
+        StatusRow(6, "Accessibility button", btnMark, btnDetail, "Open service page") { ctx.openServicePage() }
+    }
+
+    SectionTitle("System button vs. service switch")
+    Card {
+        Note("• System accessibility button (floating button or nav-bar icon) = opens search, once Lookout has claimed it (row 6). Tap again to close.\n" +
+            "• Turning the service on or off lives in Settings › Accessibility › Installed apps › Lookout overlay — not on the button.\n" +
+            "• Juice is a separate tap target and works with or without the system button. He starts on the left edge so he doesn't sit under the floating button (which Android puts on the right).")
     }
 
     SectionTitle("Overlay start-up")

@@ -20,6 +20,7 @@ object Diag {
 
     enum class Step(val title: String) {
         SERVICE("Accessibility service connected"),
+        A11Y_BUTTON("Accessibility button claimed"),
         METRICS("Screen & cutout metrics"),
         MONITORS("Battery / ringer / headphone monitors"),
         OVERLAY_PERMISSION("Overlay permission"),

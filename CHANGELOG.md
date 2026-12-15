@@ -2,6 +2,16 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — accessibility button opens search
+
+- **The system accessibility button now opens search.** Lookout claims the button (`flagRequestAccessibilityButton`, declared in the service XML and also set at runtime). Tapping the floating button or nav-bar icon opens search, and tapping it again closes it. If the overlay isn't running, it opens the in-app search screen instead. Lookout tracks when the button appears and disappears.
+- **Turning the service on or off** now lives only in *Settings › Accessibility › Installed apps › Lookout overlay*.
+- **Juice stays a separate tap target.** By default he now sits on the **left** edge, a little higher up (30% down instead of 42%), so he doesn't spawn under Android's floating button on the right. If you already dragged him somewhere, that position is kept. *Juice › Reset positions* applies the new default.
+- ***Setup & diagnostics***:
+  - new row 6, *Accessibility button*, shows whether the button is claimed and showing, with a shortcut to Lookout's service page
+  - new section that explains the difference: the system button opens search, and the switch in Installed apps turns the service on and off
+  - new start-up step: *Accessibility button claimed*
+
 ## 0.1.x — accessibility service stays on
 
 - **Fix: the accessibility toggle flipped itself back off.** Nothing in the service's start-up was guarded, so any exception, either while connecting or while creating the overlay windows, killed the app, and Android switched the service off. Each start-up step is now guarded, logged, and reported in the app instead of crashing it.

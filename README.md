@@ -17,7 +17,7 @@ Built for a Motorola Razr Fold (cover and inner screens) running Android 14+. It
    *Settings › Apps › Lookout › ⋮ (top right) › Allow restricted settings*.
    If ⋮ doesn't show yet, try step 3 once, then come back here. Lookout's home screen also has an **Open App info** button that goes straight there.
 3. **Turn on the overlay (accessibility):**
-   *Settings › Accessibility › Lookout overlay › On*.
+   *Settings › Accessibility › Installed apps › Lookout overlay › On*. This switch is the only place the service turns on or off.
    This draws the pill, Juice and the search card over other apps. See [Privacy](#privacy) for exactly what it does and doesn't do.
 4. **Allow "Display over other apps":**
    *Settings › Apps › Lookout › Display over other apps › Allow*, or use the **Grant** button in *Lookout › Setup & diagnostics*.
@@ -51,9 +51,10 @@ Contacts, calendar and phone-call permissions are **not** requested up front. Ea
 
 | To | Do |
 |---|---|
-| Open search | Tap the pill or Juice, use the QS tile, or hold power (if Lookout is the assistant) |
+| Open search | Tap the pill or Juice, tap the system accessibility button, use the QS tile, or hold power (if Lookout is the assistant) |
+| Accessibility button | Lookout claims the system accessibility button (floating button or nav-bar icon) as a search trigger: tap to open search, tap again to close. To show it, turn on the *Lookout overlay shortcut* on Lookout's page in accessibility settings. *Setup & diagnostics* shows whether it's claimed. |
 | Close search | Tap outside, swipe the card up, or press back |
-| Move Juice | Long-press him, drag, and let go. He snaps to the nearest edge, with a separate position on each screen. |
+| Move Juice | Long-press him, drag, and let go. He snaps to the nearest edge, with a separate position on each screen. He starts on the **left** edge, about a third of the way down, so he isn't under Android's floating accessibility button, which docks on the right. |
 | Media controls | Long-press the pill while music is playing |
 | Pause for an hour | *Pause 1 hour* on Lookout's home screen, or the *Pause Lookout* tile. Tap again to resume. |
 

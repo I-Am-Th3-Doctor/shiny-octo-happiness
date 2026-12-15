@@ -369,7 +369,7 @@ private fun JuiceSettings() {
         }
     }
     Card {
-        ToggleRow("Show Juice", "Tap him to search. Long-press to drag; he snaps to the nearest edge.", prefs.juiceEnabled) { prefs.juiceEnabled = it }
+        ToggleRow("Show Juice", "Tap him to search. Long-press to drag; he snaps to the nearest edge. He starts on the left so he stays clear of the system accessibility button.", prefs.juiceEnabled) { prefs.juiceEnabled = it }
         SliderRow("Size", prefs.juiceSize, 40f..96f) { prefs.juiceSize = it }
     }
     SectionTitle("Edge")
