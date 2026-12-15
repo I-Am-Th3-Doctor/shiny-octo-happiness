@@ -193,6 +193,43 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_MUSIC_FRONT, true)
         set(value) = sp.edit().putBoolean(KEY_MUSIC_FRONT, value).apply()
 
+    // ---- Island ----
+
+    /** Home's island at the top of the screen. */
+    var islandOn: Boolean
+        get() = sp.getBoolean(KEY_ISLAND_ON, true)
+        set(value) = sp.edit().putBoolean(KEY_ISLAND_ON, value).apply()
+
+    /** What the island does with nothing going on. */
+    var islandIdle: io.github.iamth3doctor.searchlight.island.IslandModel.Idle
+        get() = io.github.iamth3doctor.searchlight.island.IslandModel.Idle.entries.firstOrNull { it.name == sp.getString(KEY_ISLAND_IDLE, null) }
+            ?: io.github.iamth3doctor.searchlight.island.IslandModel.Idle.MINIMAL
+        set(value) = sp.edit().putString(KEY_ISLAND_IDLE, value.name).apply()
+
+    /** Accent colours from the artwork or the notification's own colour. */
+    var islandDynamicColor: Boolean
+        get() = sp.getBoolean(KEY_ISLAND_DYNAMIC, true)
+        set(value) = sp.edit().putBoolean(KEY_ISLAND_DYNAMIC, value).apply()
+
+    /** New notifications show in the island. */
+    var islandNotifications: Boolean
+        get() = sp.getBoolean(KEY_ISLAND_NOTES, true)
+        set(value) = sp.edit().putBoolean(KEY_ISLAND_NOTES, value).apply()
+
+    /** Apps whose notifications stay out of the island. */
+    var islandMutedApps: Set<String>
+        get() = sp.getStringSet(KEY_ISLAND_MUTED, null)?.toSet().orEmpty()
+        set(value) = sp.edit().putStringSet(KEY_ISLAND_MUTED, value).apply()
+
+    /** Per-app island colours, "package|background|text". */
+    var islandAppColors: Set<String>
+        get() = sp.getStringSet(KEY_ISLAND_COLORS, null)?.toSet().orEmpty()
+        set(value) = sp.edit().putStringSet(KEY_ISLAND_COLORS, value).apply()
+
+    /** The island's position nudge ("x,y" dp) for one display (the cover and inner screens each have their own). */
+    fun islandNudge(display: String): String? = sp.getString(KEY_ISLAND_NUDGE + display, null)
+    fun setIslandNudge(display: String, value: String?) = sp.edit().putString(KEY_ISLAND_NUDGE + display, value).apply()
+
     /** Package name of the music app the Music tile binds to; null = whatever is playing. */
     var defaultMusicPackage: String?
         get() = sp.getString(KEY_MUSIC_PACKAGE, null)
@@ -586,6 +623,13 @@ class Prefs(context: Context) {
         private const val KEY_DISABLED_CARDS = "cards_disabled"
         private const val KEY_IDLE_CARD = "idle_card"
         private const val KEY_MUSIC_FRONT = "music_auto_front"
+        private const val KEY_ISLAND_ON = "island_on"
+        private const val KEY_ISLAND_IDLE = "island_idle"
+        private const val KEY_ISLAND_DYNAMIC = "island_dynamic_color"
+        private const val KEY_ISLAND_NOTES = "island_notifications"
+        private const val KEY_ISLAND_MUTED = "island_muted_apps"
+        private const val KEY_ISLAND_COLORS = "island_app_colors"
+        private const val KEY_ISLAND_NUDGE = "island_nudge_"
         private const val KEY_MUSIC_PACKAGE = "music_default_package"
         private const val KEY_QA_SLOTS = "quick_action_slots"
         private const val KEY_LEGACY_WIDGETS = "widgets"

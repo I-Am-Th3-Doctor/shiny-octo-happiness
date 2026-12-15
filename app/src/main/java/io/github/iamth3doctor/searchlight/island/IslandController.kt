@@ -3,42 +3,65 @@ package io.github.iamth3doctor.searchlight.island
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
 import io.github.iamth3doctor.searchlight.R
 import io.github.iamth3doctor.searchlight.cards.MusicCard
+import io.github.iamth3doctor.searchlight.island.IslandModel.Item
 import io.github.iamth3doctor.searchlight.island.IslandModel.Kind
+import io.github.iamth3doctor.searchlight.searchlight
+import io.github.iamth3doctor.searchlight.ui.BoxBlur
+import io.github.iamth3doctor.searchlight.weather.SceneModel
+import io.github.iamth3doctor.searchlight.weather.Temperature
 import kotlin.math.hypot
 
 /**
- * Home's island: what it shows ([IslandModel]), from the Music tile's own media session, the
- * notification listener's calls and timers ([IslandAlerts]) and the battery; its taps and
- * swipes; and dragging the playing Music tile into it ([MusicCard.DragHandler]).
+ * Home's island: the live activities ([IslandModel] orders them), from the Music tile's own
+ * media session, the notification listener ([IslandFeed]: calls, alarms, timers, navigation,
+ * live updates, notifications), the battery, Bluetooth audio devices, screen recording and the
+ * weather; its taps, swipes, carousel and side bubble; the long-press panel ([IslandPanel]);
+ * where it sits (under the camera, calibrated per display); and dragging the playing Music
+ * tile into it ([MusicCard.DragHandler]).
  *
  * Docked, the tile leaves the strip and the island carries its artwork, title, a waveform and
- * play/pause, all through the tile's same MediaController (the session is never restarted or
+ * controls, all through the tile's same MediaController (the session is never restarted or
  * rebound). Swipe the island down, or "Back to the strip", and the tile returns.
  *
  * Video: Android only lets an app put itself into picture-in-picture, so a video app that
  * supports it enters PiP on its own when you go home; the island then carries its controls.
  * The island never shows another app's video: tapping it opens that app.
+ *
+ * This is home's island only: it shows while Searchlight's home screen is open.
  */
 class IslandController(
     private val activity: Activity,
@@ -49,9 +72,14 @@ class IslandController(
     private val musicInStrip: () -> Boolean,
     /** Docked or back: the strip is rebuilt without, or with, the Music tile. */
     private val onDockChanged: (docked: Boolean) -> Unit,
+    /** The panel's clipboard "Search". */
+    onSearch: (String) -> Unit,
 ) : MusicCard.DragHandler {
 
     val view = IslandView(activity)
+    private val bubble = IslandBubble(activity)
+    private val panel = IslandPanel(activity, onSearch, ::nudge)
+    private val prefs get() = activity.searchlight.prefs
     private val main = Handler(Looper.getMainLooper())
     private val density = activity.resources.displayMetrics.density
     private fun dp(v: Float) = v * density
@@ -61,36 +89,63 @@ class IslandController(
         private set
     private var started = false
     private var editing = false
-    private var dismissed = false
+    private var statusBarVisible = true
+
+    // What's showing.
+    private var entries: List<Entry> = emptyList()
+    private var front: Entry? = null
+    private var pinned: String? = null
+    private var lastKeys: Set<String> = emptySet()
+    private val hidden = HashSet<String>()
     private var expanded = false
-    private var lastKind: Kind? = null
-    private var kind: Kind? = null
-    private var charging: IslandModel.Charging? = null
+    private var collapsed = false
+
+    // Sources kept here.
+    private var plugged = false
+    private var level = -1
+    private var btName: String? = null
+    private var btLevel = -1
+    private var btUntil = 0L
+    private var recording = false
+
+    /** One live activity, with what it came from. */
+    private class Entry(val item: Item, val pkg: String?, val live: IslandFeed.Live? = null) {
+        val key get() = item.key
+        val kind get() = item.kind
+    }
 
     init {
+        root.clipToPadding = false // a nudge up can take the pill round the camera, into the status bar
         root.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, dp(IslandView.COMPACT_DP).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-        ).apply { topMargin = dp(8f).toInt() }) // in the edit pill's lane, above the widgets
+        ).apply { topMargin = dp(TOP_DP).toInt() })
+        val b = dp(IslandView.BUBBLE_DP).toInt()
+        root.addView(bubble, FrameLayout.LayoutParams(b, b, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(TOP_DP).toInt() })
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeBubble() }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
+
         view.onTap = ::tap
+        view.onLongPress = { panel.show(view) }
         view.onSwipeUp = {
-            dismissed = true
-            expanded = false
+            if (expanded) expanded = false else collapsed = true
             render()
         }
         view.onSwipeDown = {
             when {
-                kind == Kind.MEDIA && docked -> undock()
-                view.mode == IslandView.Mode.MINIMAL -> { dismissed = false; render() }
-                else -> { expanded = true; render() }
+                front?.kind == Kind.MEDIA && docked -> undock()
+                collapsed -> { collapsed = false; render() }
+                !expanded && front != null -> { expanded = true; render() }
             }
         }
-        view.onPlayPause {
-            val c = music()?.mediaController ?: return@onPlayPause
-            if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
+        view.onSwipeSide = ::side
+        view.onPlayPause = ::playPause
+        bubble.setOnClickListener {
+            val next = bubbleEntry ?: return@setOnClickListener
+            pinned = next.key
+            expanded = false
+            collapsed = false
+            render()
         }
-        view.prev.setOnClickListener { music()?.mediaController?.transportControls?.skipToPrevious() }
-        view.next.setOnClickListener { music()?.mediaController?.transportControls?.skipToNext() }
-        view.action.setOnClickListener { action() }
     }
 
     // ------------------------------------------------------------------ lifecycle
@@ -99,8 +154,12 @@ class IslandController(
         if (started) return
         started = true
         ContextCompat.registerReceiver(activity, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-            ?.let { readBattery(it) }
-        IslandAlerts.addListener(alertsChanged)
+            ?.let { readBattery(it, first = true) }
+        IslandFeed.addListener(changed)
+        activity.searchlight.weather.addListener(changed)
+        startBluetooth()
+        startRecording()
+        place()
         mediaChanged() // the session may have ended while home was away
     }
 
@@ -108,34 +167,189 @@ class IslandController(
         if (!started) return
         started = false
         try { activity.unregisterReceiver(battery) } catch (e: Exception) { /* not registered */ }
-        IslandAlerts.removeListener(alertsChanged)
+        IslandFeed.removeListener(changed)
+        activity.searchlight.weather.removeListener(changed)
+        stopBluetooth()
+        stopRecording()
         main.removeCallbacks(tick)
+        main.removeCallbacks(headsUpEnd)
+        panel.dismiss()
         expanded = false
     }
 
     /** Arranging widgets: the island steps aside (the edit pill uses its lane). */
     fun setEditing(on: Boolean) {
         editing = on
+        if (on) panel.dismiss()
         render()
     }
 
-    private val alertsChanged: () -> Unit = { render() }
+    /** The window's insets: full screen (no status bar) hides the island; the cutout places it. */
+    fun onInsets(insets: WindowInsetsCompat) {
+        statusBarVisible = insets.isVisible(WindowInsetsCompat.Type.statusBars())
+        place()
+        render()
+    }
+
+    private val changed: () -> Unit = { render() }
+    private val tick = Runnable { render() }
+    private val headsUpEnd = Runnable { IslandFeed.headsUpDone() }
+
+    // ------------------------------------------------------------------ battery, Bluetooth, recording
 
     private val battery = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            readBattery(intent)
+            readBattery(intent, first = false)
             render()
         }
     }
 
-    private fun readBattery(intent: Intent) {
-        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    private fun readBattery(intent: Intent, first: Boolean) {
+        val was = plugged
+        plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        val l = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-        charging = if (plugged && level >= 0) IslandModel.Charging(level * 100 / scale) else null
+        level = if (l >= 0) l * 100 / scale else -1
+        if (plugged && !was && !first) main.postDelayed({ view.sweep() }, 350) // the charger just went in
+        if (!plugged) hidden.remove(KEY_CHARGING)
     }
 
-    private val tick = Runnable { render() }
+    private val audio get() = activity.getSystemService(AudioManager::class.java)
+    private val knownDevices = HashSet<String>()
+
+    private val audioDevices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            for (d in added) {
+                if (!d.isSink || d.type !in BLUETOOTH_TYPES) continue
+                val name = d.productName?.toString()?.takeIf { it.isNotBlank() } ?: continue
+                if (!knownDevices.add(name)) continue
+                btName = name
+                btLevel = bluetoothLevel(name)
+                btUntil = System.currentTimeMillis() + BLUETOOTH_SHOW_MS
+                hidden.remove(KEY_BLUETOOTH)
+                main.postDelayed({ render() }, BLUETOOTH_SHOW_MS + 100)
+                render()
+            }
+        }
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            for (d in removed) d.productName?.toString()?.let { knownDevices.remove(it) }
+        }
+    }
+
+    /** A headset's battery, reported by Android while Bluetooth access is allowed (optional). */
+    private val btBattery = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val l = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
+            if (l < 0) return
+            @Suppress("DEPRECATION")
+            val device = intent.getParcelableExtra<android.bluetooth.BluetoothDevice>(android.bluetooth.BluetoothDevice.EXTRA_DEVICE)
+            val name = try { device?.name } catch (e: SecurityException) { null }
+            if (name != null && name == btName) {
+                btLevel = l
+                btUntil = maxOf(btUntil, System.currentTimeMillis() + BLUETOOTH_SHOW_MS / 2)
+                main.postDelayed({ render() }, BLUETOOTH_SHOW_MS / 2 + 100)
+                render()
+            }
+        }
+    }
+    private var btBatteryRegistered = false
+
+    private fun bluetoothAllowed() = Build.VERSION.SDK_INT < 31 ||
+        activity.checkSelfPermission(BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun startBluetooth() {
+        val am = audio ?: return
+        // Devices already connected aren't news: only ones that connect while home is open.
+        knownDevices.clear()
+        am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).forEach { d -> d.productName?.toString()?.let { knownDevices += it } }
+        am.registerAudioDeviceCallback(audioDevices, main)
+        if (bluetoothAllowed()) {
+            ContextCompat.registerReceiver(activity, btBattery, IntentFilter(ACTION_BATTERY_LEVEL_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+            btBatteryRegistered = true
+        }
+    }
+
+    private fun stopBluetooth() {
+        audio?.unregisterAudioDeviceCallback(audioDevices)
+        if (btBatteryRegistered) try { activity.unregisterReceiver(btBattery) } catch (e: Exception) { /* fine */ }
+        btBatteryRegistered = false
+    }
+
+    /** The connected headset's battery, when Android will say (Bluetooth access allowed): else -1. */
+    @Suppress("MissingPermission")
+    private fun bluetoothLevel(name: String): Int {
+        if (!bluetoothAllowed()) return -1
+        return try {
+            val adapter = activity.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter ?: return -1
+            val device = adapter.bondedDevices.firstOrNull { it.name == name } ?: return -1
+            (device.javaClass.getMethod("getBatteryLevel").invoke(device) as? Int)?.takeIf { it in 0..100 } ?: -1
+        } catch (e: Exception) { -1 }
+    }
+
+    private var recordingCallback: Any? = null
+
+    /** Android 15+: tells an app when its own windows are being recorded, i.e. home is on a recording. */
+    private fun startRecording() {
+        if (Build.VERSION.SDK_INT < 35) return
+        try {
+            val cb = java.util.function.Consumer<Int> { state ->
+                recording = state == android.view.WindowManager.SCREEN_RECORDING_STATE_VISIBLE
+                render()
+            }
+            val state = activity.windowManager.addScreenRecordingCallback(activity.mainExecutor, cb)
+            recording = state == android.view.WindowManager.SCREEN_RECORDING_STATE_VISIBLE
+            recordingCallback = cb
+        } catch (e: Exception) { recordingCallback = null }
+    }
+
+    private fun stopRecording() {
+        if (Build.VERSION.SDK_INT < 35) return
+        @Suppress("UNCHECKED_CAST")
+        val cb = recordingCallback as? java.util.function.Consumer<Int> ?: return
+        try { activity.windowManager.removeScreenRecordingCallback(cb) } catch (e: Exception) { /* fine */ }
+        recordingCallback = null
+        recording = false
+    }
+
+    // ------------------------------------------------------------------ where it sits
+
+    /** The display this is (the cover and the inner screen differ): its calibration key. */
+    private fun displayKey(): String {
+        val c = activity.resources.configuration
+        return IslandModel.displayKey(c.smallestScreenWidthDp, c.screenWidthDp, c.screenHeightDp)
+    }
+
+    private fun nudge(): Pair<Int, Int> = IslandModel.parseNudge(prefs.islandNudge(displayKey()))
+
+    private fun nudge(dx: Int, dy: Int, reset: Boolean) {
+        val (x, y) = nudge()
+        prefs.setIslandNudge(displayKey(), if (reset) null else IslandModel.formatNudge(x + dx, y + dy))
+        place()
+    }
+
+    /** Under the camera when it's near the middle, else centred; plus this display's nudge. */
+    private fun place() {
+        if (root.width == 0) return
+        val (nx, ny) = nudge()
+        val loc = IntArray(2).also { root.getLocationInWindow(it) }
+        val naturalCentre = loc[0] + root.paddingLeft + (root.width - root.paddingLeft - root.paddingRight) / 2f
+        val cutout = root.rootWindowInsets?.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty }
+        val target = IslandModel.centreX(root.rootView.width, cutout?.left, cutout?.right, dp(nx.toFloat()).toInt())
+        view.setBaseX(target - naturalCentre)
+        val top = dp(TOP_DP + ny).toInt()
+        for (v in listOf(view, bubble)) {
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            if (lp.topMargin != top) { lp.topMargin = top; v.layoutParams = lp }
+        }
+        placeBubble()
+    }
+
+    private fun placeBubble() {
+        val gap = dp(6f)
+        bubble.translationX = view.translationX + view.width / 2f + gap + bubble.width / 2f
+        // Level with the pill's middle.
+        bubble.translationY = (view.height - bubble.height) / 2f
+    }
 
     // ------------------------------------------------------------------ what it shows
 
@@ -150,113 +364,515 @@ class IslandController(
         render()
     }
 
+    private fun collect(now: Long): List<Entry> {
+        val out = ArrayList<Entry>()
+        for (l in IslandFeed.live) {
+            if (l.kind == Kind.TIMER && l.endsAt != 0L && l.endsAt <= now) continue
+            out += Entry(Item(l.kind, l.key), l.pkg, l)
+        }
+        if (recording) out += Entry(Item(Kind.RECORDING, KEY_RECORDING), null)
+        val c = music()?.mediaController
+        if (c != null && IslandModel.mediaShows(isPlaying(c), docked, musicInStrip())) {
+            out += Entry(Item(Kind.MEDIA, "media:" + c.packageName), c.packageName)
+        }
+        if (plugged && level >= 0) out += Entry(Item(Kind.CHARGING, KEY_CHARGING), null)
+        if (btName != null && now < btUntil) out += Entry(Item(Kind.BLUETOOTH, KEY_BLUETOOTH), null)
+        if (prefs.islandNotifications) {
+            val muted = prefs.islandMutedApps
+            IslandFeed.fresh.lastOrNull { it.pkg !in muted }?.let { out += Entry(Item(Kind.NOTIFICATION, it.key), it.pkg, it) }
+        }
+        if (out.isEmpty() && prefs.islandIdle == IslandModel.Idle.WEATHER && activity.searchlight.weather.state.data != null) {
+            out += Entry(Item(Kind.WEATHER, KEY_WEATHER), null)
+        }
+        return out
+    }
+
+    private var bubbleEntry: Entry? = null
+    private var headsUpTimed: String? = null
+    private var shownKey: String? = null
+    private var shownStamp: String? = null
+    private var mediaCard: IslandCards.Media? = null
+
     fun render() {
         if (!started) return
         val now = System.currentTimeMillis()
-        val controller = music()?.mediaController
-        val inputs = IslandModel.Inputs(
-            call = IslandAlerts.call?.call,
-            timer = IslandAlerts.timer?.timer?.takeIf { it.endsAt > now },
-            media = controller?.let {
-                IslandModel.Media(it.playbackState?.state == PlaybackState.STATE_PLAYING, docked, musicInStrip())
-            },
-            charging = charging,
-        )
-        val k = if (editing) null else IslandModel.active(inputs)
-        if (k != lastKind) {
-            // Something new: it shows, compact (even if the last thing was swiped away).
-            dismissed = false
-            expanded = false
-            lastKind = k
-        }
-        kind = k
+        val all = collect(now)
+        val byKey = all.associateBy { it.key }
+        val keys = byKey.keys
+        val arrived = keys - lastKeys
+        lastKeys = keys
+        hidden.retainAll(keys)
+        entries = IslandModel.order(all.filter { it.key !in hidden }.map { it.item }).mapNotNull { byKey[it.key] }
+        if (arrived.any { it !in hidden }) collapsed = false
+
+        val i = IslandModel.front(entries.map { it.item }, pinned, arrived)
+        val f = entries.getOrNull(i)
+        if (f?.key != front?.key) expanded = false
+        front = f
+        pinned = f?.key
+
         main.removeCallbacks(tick)
-        when (k) {
-            null -> Unit
-            Kind.MEDIA -> showMedia()
-            Kind.CALL -> {
-                val pkg = inputs.call!!.pkg
-                val words = activity.getString(R.string.island_incoming_call)
-                view.show(appIcon(pkg), IslandView.Glyph.PHONE, words, words, label(pkg), media = false, playing = false,
-                    actionText = activity.getString(R.string.island_open_app, label(pkg)), accent = GREEN)
-            }
-            Kind.TIMER -> {
-                val t = inputs.timer!!
-                val left = IslandModel.timeLeft(t.endsAt, now)
-                view.show(null, IslandView.Glyph.TIMER, left, left, activity.getString(R.string.island_timer, label(t.pkg)),
-                    media = false, playing = false, actionText = activity.getString(R.string.island_open_app, label(t.pkg)), accent = ORANGE)
-                main.postDelayed(tick, 1000 - now % 1000 + 10)
-            }
-            Kind.CHARGING -> {
-                val level = inputs.charging!!.level
-                val title = activity.getString(if (level >= 100) R.string.island_charged else R.string.island_charging)
-                view.show(null, IslandView.Glyph.BOLT, "$level%", title, "$level%", media = false, playing = false,
-                    actionText = activity.getString(R.string.island_battery), accent = GREEN)
-            }
+        val off = editing || !prefs.islandOn || IslandModel.autoHidden(
+            statusBarVisible,
+            activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+            activity.resources.configuration.smallestScreenWidthDp,
+        )
+        if (off) {
+            panel.dismiss()
+            view.setMode(IslandView.Mode.HIDDEN)
+            bubble.visibility = View.GONE
+            return
         }
-        view.setMode(when {
-            k == null -> IslandView.Mode.HIDDEN
-            dismissed -> IslandView.Mode.MINIMAL
+        if (f == null) {
+            idle()
+            return
+        }
+        val colors = colorsFor(f)
+        view.setColors(colors.bg, colors.fg, colors.accent, colors.gradient)
+        view.showCompact(compactFor(f, now))
+        view.setStubDot(true)
+        val mode = when {
+            collapsed -> IslandView.Mode.MINIMAL
             expanded -> IslandView.Mode.EXPANDED
             else -> IslandView.Mode.COMPACT
-        })
-    }
-
-    private fun showMedia() {
-        val c = music()?.mediaController ?: return
-        val meta = c.metadata
-        val track = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: label(c.packageName)
-        val by = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: ""
-        val bmp: Bitmap? = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        val picture: Drawable? = bmp?.let { BitmapDrawable(activity.resources, it) } ?: appIcon(c.packageName)
-        val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
-        val actionText = if (docked) activity.getString(R.string.island_back_to_strip) else activity.getString(R.string.island_open_app, label(c.packageName))
-        view.show(picture, IslandView.Glyph.MUSIC, track, track, by, media = true, playing = playing, actionText = actionText, accent = GREEN)
-    }
-
-    // ------------------------------------------------------------------ taps
-
-    private fun tap() {
-        when (view.mode) {
-            IslandView.Mode.MINIMAL -> dismissed = false
-            IslandView.Mode.COMPACT -> expanded = true
-            IslandView.Mode.EXPANDED -> { open(); return }
-            IslandView.Mode.HIDDEN -> return
         }
-        render()
+        if (mode == IslandView.Mode.EXPANDED) expandedFor(f, colors, now) else { shownKey = null; mediaCard = null }
+        view.setMode(mode)
+
+        // A second thing going on: the side bubble (not while expanded or collapsed).
+        val next = if (entries.size > 1 && mode == IslandView.Mode.COMPACT) entries[IslandModel.turn(i, entries.size, 1)] else null
+        bubbleEntry = next
+        if (next != null) {
+            val nc = colorsFor(next)
+            val c = compactFor(next, now)
+            bubble.show(c.picture, c.glyph, c.emoji, nc.bg, nc.accent, c.text)
+            bubble.visibility = View.VISIBLE
+            placeBubble()
+        } else {
+            bubble.visibility = View.GONE
+        }
+
+        // Live numbers tick: timers, stopwatches, a call's length, the track's position.
+        val ticking = entries.any { it.kind == Kind.TIMER || (it.kind == Kind.CALL && (it.live?.since ?: 0L) > 0L) } ||
+            (mode == IslandView.Mode.EXPANDED && f.kind == Kind.MEDIA) || (btName != null && now < btUntil)
+        if (ticking) main.postDelayed(tick, if (mode == IslandView.Mode.EXPANDED && f.kind == Kind.MEDIA) 500L else 1000L - now % 1000 + 10)
+
+        // A new notification shows big for a moment, then shrinks to its app icon.
+        val heads = IslandFeed.headsUp
+        if (heads != headsUpTimed) {
+            headsUpTimed = heads
+            main.removeCallbacks(headsUpEnd)
+            if (heads != null) main.postDelayed(headsUpEnd, HEADS_UP_MS)
+        }
     }
 
-    /** The expanded island's button. */
-    private fun action() {
-        if (kind == Kind.MEDIA && docked) undock() else open()
+    /** Nothing going on: hidden, or the small idle pill (tinted with the weather). */
+    private fun idle() {
+        bubble.visibility = View.GONE
+        shownKey = null
+        mediaCard = null
+        expanded = false
+        when (prefs.islandIdle) {
+            IslandModel.Idle.HIDDEN -> view.setMode(IslandView.Mode.HIDDEN)
+            else -> {
+                val look = weatherLook()
+                if (look != null) view.setColors(IslandView.BLACK, IslandView.WHITE, look.accent, look.top to look.bottom)
+                else view.setColors(IslandView.BLACK, IslandView.WHITE, IslandView.GREEN)
+                view.setStubDot(false)
+                view.setMode(IslandView.Mode.MINIMAL)
+            }
+        }
     }
 
-    /** Opens the thing the island is carrying: the player (its own screen), the call, the clock, the Battery page. */
-    private fun open() {
+    // ------------------------------------------------------------------ colours
+
+    private class Colors(val bg: Int, val fg: Int, val accent: Int, val gradient: Pair<Int, Int>? = null)
+
+    private fun colorsFor(e: Entry): Colors {
+        if (e.kind == Kind.WEATHER) {
+            val look = weatherLook() ?: IslandModel.WeatherLook.CLOUD
+            val ink = if (look == IslandModel.WeatherLook.SNOW) 0xFF111111.toInt() else IslandView.WHITE
+            return Colors(look.top, ink, look.accent, look.top to look.bottom)
+        }
+        val dynamic = prefs.islandDynamicColor
+        var accent = when (e.kind) {
+            Kind.CALL, Kind.CHARGING -> GREEN
+            Kind.ALARM, Kind.TIMER -> ORANGE
+            Kind.RECORDING -> RED
+            Kind.NAVIGATION, Kind.BLUETOOTH -> BLUE
+            Kind.MEDIA -> (if (dynamic) artColor() else null) ?: GREEN
+            Kind.LIVE, Kind.NOTIFICATION -> e.live?.color?.takeIf { dynamic && it != 0 }?.let { IslandModel.lift(it) } ?: IslandView.WHITE
+            Kind.WEATHER -> IslandView.WHITE
+        }
+        if (e.kind == Kind.CHARGING && level in 0..15) accent = ORANGE
+        val app = e.pkg?.let { appColors()[it] }
+        return if (app != null) Colors(app.background, app.text, if (IslandModel.luminance(app.background) > 0.45) app.text else accent)
+        else Colors(IslandView.BLACK, IslandView.WHITE, accent)
+    }
+
+    private var appColorsSource: Set<String>? = null
+    private var appColorsMap: Map<String, IslandModel.AppColors> = emptyMap()
+    private fun appColors(): Map<String, IslandModel.AppColors> {
+        val s = prefs.islandAppColors
+        if (s != appColorsSource) { appColorsSource = s; appColorsMap = IslandModel.parseAppColors(s) }
+        return appColorsMap
+    }
+
+    private fun weatherLook(): IslandModel.WeatherLook? {
+        val d = activity.searchlight.weather.state.data ?: return null
+        val falling = SceneModel.isWet(d.weatherCode) || SceneModel.isSnow(d.weatherCode)
+        return IslandModel.weatherLook(d.weatherCode, d.isDay, falling)
+    }
+
+    // ------------------------------------------------------------------ compact
+
+    private fun compactFor(e: Entry, now: Long): IslandView.Compact {
+        val l = e.live
+        return when (e.kind) {
+            Kind.CALL -> {
+                val talking = l != null && l.since > 0
+                IslandView.Compact(
+                    picture = l?.largeIcon?.loadDrawable(activity),
+                    glyph = IslandView.Glyph.PHONE,
+                    text = l?.title?.takeIf { it.isNotBlank() } ?: str(R.string.island_incoming_call),
+                    trailing = if (talking) IslandModel.elapsed(l!!.since, now) else null,
+                )
+            }
+            Kind.ALARM -> IslandView.Compact(glyph = IslandView.Glyph.ALARM, text = l?.title?.takeIf { it.isNotBlank() } ?: str(R.string.island_alarm))
+            Kind.TIMER -> IslandView.Compact(
+                glyph = IslandView.Glyph.TIMER,
+                text = if (l != null && l.endsAt > 0) IslandModel.timeLeft(l.endsAt, now) else IslandModel.elapsed(l?.since ?: now, now),
+            )
+            Kind.RECORDING -> IslandView.Compact(glyph = IslandView.Glyph.RECORD, text = str(R.string.island_recording))
+            Kind.MEDIA -> {
+                val c = music()?.mediaController
+                IslandView.Compact(
+                    picture = artBitmap(c)?.let { BitmapDrawable(activity.resources, it) } ?: c?.packageName?.let { appIcon(it) },
+                    glyph = IslandView.Glyph.MUSIC,
+                    text = c?.let { trackTitle(it) } ?: "",
+                    media = true,
+                    playing = c != null && isPlaying(c),
+                )
+            }
+            Kind.NAVIGATION -> IslandView.Compact(
+                picture = l?.largeIcon?.loadDrawable(activity),
+                glyph = IslandView.Glyph.NAV,
+                text = l?.title ?: label(e.pkg),
+                trailing = l?.sub ?: l?.text,
+            )
+            Kind.LIVE -> IslandView.Compact(
+                picture = e.pkg?.let { appIcon(it) },
+                glyph = IslandView.Glyph.LIVE,
+                text = l?.title ?: label(e.pkg),
+                trailing = l?.sub,
+            )
+            Kind.CHARGING -> IslandView.Compact(glyph = IslandView.Glyph.BOLT, text = "$level%")
+            Kind.BLUETOOTH -> IslandView.Compact(
+                glyph = IslandView.Glyph.BLUETOOTH,
+                text = btName ?: "",
+                trailing = if (btLevel >= 0) "$btLevel%" else str(R.string.island_bluetooth_connected),
+            )
+            Kind.NOTIFICATION -> {
+                val heads = IslandFeed.headsUp == e.key
+                val more = IslandFeed.fresh.count { it.pkg !in prefs.islandMutedApps } - 1
+                IslandView.Compact(
+                    picture = e.pkg?.let { appIcon(it) },
+                    glyph = IslandView.Glyph.BELL,
+                    // Heads-up: who and what; after, just the app's icon and a dot.
+                    text = if (heads) listOfNotNull(l?.title, l?.text).joinToString(": ") else "",
+                    trailing = if (!heads && more > 0) activity.getString(R.string.island_more, more) else null,
+                    dot = !heads,
+                )
+            }
+            Kind.WEATHER -> {
+                val d = activity.searchlight.weather.state.data
+                IslandView.Compact(
+                    emoji = d?.emoji,
+                    text = d?.let { temp(it.temperatureC) } ?: "",
+                    trailing = d?.condition,
+                )
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ expanded
+
+    private fun expandedFor(e: Entry, colors: Colors, now: Long) {
+        val stamp = stampOf(e)
+        if (e.key == shownKey && stamp == shownStamp) {
+            // Same card: update it in place (a reply being typed, a seek bar held, keep their state).
+            mediaCard?.let { updateMedia(it) }
+            val l = e.live
+            if (e.kind == Kind.TIMER && l != null) {
+                view.findViewWithTag<android.widget.TextView>(TAG_CLOCK)?.text =
+                    if (l.endsAt > 0) IslandModel.timeLeft(l.endsAt, now) else IslandModel.elapsed(l.since, now)
+            }
+            return
+        }
+        shownKey = e.key
+        shownStamp = stamp
+        mediaCard = null
+        val cards = IslandCards(activity, colors.fg, colors.accent)
+        view.noSwipe.clear()
+        var backdrop: Bitmap? = null
+        val l = e.live
+        val content: View = when (e.kind) {
+            Kind.MEDIA -> {
+                val c = music()?.mediaController
+                val art = artBitmap(c)
+                backdrop = art?.let { blurred(it) }
+                val custom = c?.let { customActions(it) }.orEmpty()
+                val footer = if (docked) IslandCards.Button(str(R.string.island_back_to_strip)) { undock() }
+                else IslandCards.Button(activity.getString(R.string.island_open_app, label(c?.packageName))) { open(e) }
+                val m = cards.media(
+                    art = art?.let { BitmapDrawable(activity.resources, it) } ?: c?.packageName?.let { appIcon(it) },
+                    title = c?.let { trackTitle(it) } ?: "",
+                    artist = c?.let { artist(it) } ?: "",
+                    playing = c != null && isPlaying(c),
+                    custom = custom,
+                    onPrev = { music()?.mediaController?.transportControls?.skipToPrevious() },
+                    onPlay = ::playPause,
+                    onNext = { music()?.mediaController?.transportControls?.skipToNext() },
+                    onSeek = { music()?.mediaController?.transportControls?.seekTo(it) },
+                    footer = footer,
+                )
+                mediaCard = m
+                view.noSwipe += m.seek
+                updateMedia(m)
+                m.view
+            }
+            Kind.CALL -> {
+                val col = cards.column()
+                val talking = l != null && l.since > 0
+                cards.run {
+                    col.add(header(l?.largeIcon?.loadDrawable(activity), IslandView.Glyph.PHONE, null,
+                        l?.title?.takeIf { it.isNotBlank() } ?: str(R.string.island_incoming_call),
+                        if (talking) activity.getString(R.string.island_on_call, IslandModel.elapsed(l!!.since, now)) else label(e.pkg)))
+                    val row = android.widget.LinearLayout(activity).apply { gravity = Gravity.CENTER }
+                    val answer = l?.action(IslandFeed.Role.ANSWER)
+                    val decline = l?.action(IslandFeed.Role.DECLINE) ?: l?.action(IslandFeed.Role.HANG_UP)
+                    if (decline != null) row.addView(round(R.drawable.ic_call, if (talking) R.string.island_hang_up else R.string.island_decline,
+                        IslandCards.RED, IslandCards.WHITE, 60f, rotate = 135f) { send(decline.intent) }.apply {
+                        (layoutParams as android.widget.LinearLayout.LayoutParams).marginEnd = (48 * activity.resources.displayMetrics.density).toInt()
+                    })
+                    if (answer != null && !talking) row.addView(round(R.drawable.ic_call, R.string.island_answer, IslandCards.GREEN, IslandCards.WHITE, 60f) { send(answer.intent) })
+                    if (row.childCount > 0) col.add(row, 14f)
+                    col.add(buttons(listOf(IslandCards.Button(activity.getString(R.string.island_open_app, label(e.pkg))) { open(e) })), 12f)
+                }
+                col
+            }
+            Kind.ALARM -> feedCard(cards, e, IslandView.Glyph.ALARM, l?.title ?: str(R.string.island_alarm), l?.text, now,
+                listOfNotNull(
+                    l?.action(IslandFeed.Role.SNOOZE)?.let { a -> IslandCards.Button(a.title) { send(a.intent); collapseAfterAction() } },
+                    l?.action(IslandFeed.Role.DISMISS)?.let { a -> IslandCards.Button(a.title, IslandCards.Tone.ACCENT) { send(a.intent); collapseAfterAction() } },
+                ))
+            Kind.TIMER -> {
+                val col = cards.column()
+                val time = if (l != null && l.endsAt > 0) IslandModel.timeLeft(l.endsAt, now) else IslandModel.elapsed(l?.since ?: now, now)
+                cards.run {
+                    col.add(header(null, IslandView.Glyph.TIMER, null, l?.title?.takeIf { it.isNotBlank() } ?: label(e.pkg), label(e.pkg)))
+                    col.add(text(time, 44f, bold = true).apply { gravity = Gravity.CENTER; tag = TAG_CLOCK }, 6f)
+                    col.add(buttons(actionButtons(l) + IslandCards.Button(str(R.string.island_open)) { open(e) }), 10f)
+                }
+                col
+            }
+            Kind.RECORDING -> feedCard(cards, e, IslandView.Glyph.RECORD, str(R.string.island_recording), str(R.string.island_recording_detail), now, emptyList(), withOpen = false)
+            Kind.NAVIGATION -> feedCard(cards, e, IslandView.Glyph.NAV, l?.title ?: label(e.pkg), l?.text, now, actionButtons(l), third = l?.sub, picture = l?.largeIcon?.loadDrawable(activity))
+            Kind.LIVE -> feedCard(cards, e, IslandView.Glyph.LIVE, l?.title ?: label(e.pkg), l?.text, now, actionButtons(l), third = l?.sub, picture = e.pkg?.let { appIcon(it) })
+            Kind.CHARGING -> {
+                val col = cards.column()
+                val left = activity.getSystemService(BatteryManager::class.java)?.computeChargeTimeRemaining() ?: -1L
+                cards.run {
+                    col.add(header(null, IslandView.Glyph.BOLT, null, "$level%",
+                        if (left > 0) activity.getString(R.string.island_full_in, duration(left)) else str(if (level >= 100) R.string.island_charged else R.string.island_charging)))
+                    col.add(batteryBar(level, true), 12f)
+                    col.add(buttons(listOf(IslandCards.Button(str(R.string.island_battery)) { open(e) })), 14f)
+                }
+                col
+            }
+            Kind.BLUETOOTH -> {
+                val col = cards.column()
+                cards.run {
+                    col.add(header(null, IslandView.Glyph.BLUETOOTH, null, btName ?: "",
+                        if (btLevel >= 0) activity.getString(R.string.island_bluetooth_battery, btLevel) else str(R.string.island_bluetooth_connected)))
+                    if (btLevel >= 0) col.add(batteryBar(btLevel, false), 12f)
+                    col.add(buttons(listOf(IslandCards.Button(str(R.string.island_bluetooth_settings)) { open(e) })), 14f)
+                }
+                col
+            }
+            Kind.NOTIFICATION -> {
+                val col = cards.column()
+                cards.run {
+                    col.add(header(l?.largeIcon?.loadDrawable(activity) ?: e.pkg?.let { appIcon(it) }, IslandView.Glyph.BELL, null,
+                        l?.title ?: label(e.pkg), l?.text, label(e.pkg)))
+                    val replyAct = l?.reply
+                    if (replyAct != null && replyAct.inputs != null) {
+                        val (row, box) = reply(str(R.string.island_reply_hint)) { t -> sendReply(e, replyAct, t) }
+                        view.noSwipe += box
+                        col.add(row, 12f)
+                    }
+                    val others = l?.actions.orEmpty().filter { it.role != IslandFeed.Role.REPLY }.take(2)
+                        .map { a -> IslandCards.Button(a.title) { send(a.intent); IslandFeed.seen(e.key) } }
+                    col.add(buttons(others + IslandCards.Button(str(R.string.island_open), IslandCards.Tone.ACCENT) { open(e) }), 10f)
+                }
+                col
+            }
+            Kind.WEATHER -> {
+                val col = cards.column()
+                val d = activity.searchlight.weather.state.data
+                cards.run {
+                    col.add(header(null, IslandView.Glyph.NONE, d?.emoji, d?.let { temp(it.temperatureC) + " · " + it.condition } ?: "",
+                        d?.let { activity.getString(R.string.weather_hi_lo, temp(it.highC), temp(it.lowC)) }, d?.locationName, big = true))
+                    col.add(buttons(listOf(IslandCards.Button(str(R.string.island_weather_open)) { open(e) })), 12f)
+                }
+                col
+            }
+        }
+        view.setExpanded(content, backdrop)
+    }
+
+    /** What makes an expanded card stale: a new track, a new message, play/pause flips. */
+    private fun stampOf(e: Entry): String = when (e.kind) {
+        Kind.MEDIA -> music()?.mediaController?.let { "${trackTitle(it)}|${artist(it)}|${docked}|${it.playbackState?.customActions?.size}" } ?: ""
+        Kind.TIMER -> "timer|${e.live?.actions?.map { it.title }}" // the clock ticks in place
+        Kind.CALL -> e.live?.let { "${it.title}|${it.since}|${if (it.since > 0) (System.currentTimeMillis() - it.since) / 1000 else 0}" } ?: ""
+        Kind.CHARGING -> "$level"
+        Kind.BLUETOOTH -> "$btName|$btLevel"
+        Kind.WEATHER -> activity.searchlight.weather.state.data?.fetchedAt?.toString() ?: ""
+        else -> e.live?.let { "${it.postedAt}|${it.title}|${it.text}|${it.sub}|${it.since > 0}" } ?: ""
+    }
+
+    /** A card for a notification-driven activity: header, its buttons, and Open. */
+    private fun feedCard(
+        cards: IslandCards, e: Entry, glyph: IslandView.Glyph, title: CharSequence, text: CharSequence?, now: Long,
+        extra: List<IslandCards.Button>, third: CharSequence? = null, picture: Drawable? = null, withOpen: Boolean = true,
+    ): View {
+        val col = cards.column()
+        cards.run {
+            col.add(header(picture, glyph, null, title, text, third))
+            val all = extra + if (withOpen) listOf(IslandCards.Button(str(R.string.island_open)) { open(e) }) else emptyList()
+            if (all.isNotEmpty()) col.add(buttons(all), 12f)
+        }
+        return col
+    }
+
+    private fun actionButtons(l: IslandFeed.Live?): List<IslandCards.Button> =
+        l?.actions.orEmpty().filter { it.role == IslandFeed.Role.OTHER || it.role == IslandFeed.Role.DISMISS }.take(2)
+            .map { a -> IslandCards.Button(a.title) { send(a.intent) } }
+
+    private fun collapseAfterAction() {
         expanded = false
         render()
-        when (kind) {
-            Kind.MEDIA -> music()?.openPlayer()
-            Kind.CALL -> send(IslandAlerts.call?.open)
-            Kind.TIMER -> send(IslandAlerts.timer?.open)
-            Kind.CHARGING -> activity.startActivity(Intent(activity, io.github.iamth3doctor.searchlight.battery.BatteryActivity::class.java))
-            null -> Unit
-        }
     }
 
-    private fun send(pi: PendingIntent?) {
+    private fun updateMedia(m: IslandCards.Media) {
+        val c = music()?.mediaController ?: return
+        val s = c.playbackState
+        val playing = s?.state == PlaybackState.STATE_PLAYING
+        m.play.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        m.wave.playing = playing
+        val duration = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        var position = s?.position ?: 0L
+        if (playing && s != null && s.lastPositionUpdateTime > 0) {
+            position += ((SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong()
+        }
+        IslandCards(activity, 0, 0).setProgress(m, position.coerceIn(0L, if (duration > 0) duration else Long.MAX_VALUE), duration)
+    }
+
+    // ------------------------------------------------------------------ gestures
+
+    private fun tap() {
+        val f = front
+        when {
+            f == null -> Unit // the idle pill
+            view.mode == IslandView.Mode.MINIMAL -> collapsed = false
+            view.mode == IslandView.Mode.COMPACT -> expanded = true
+            view.mode == IslandView.Mode.EXPANDED -> { open(f); return }
+        }
+        render()
+    }
+
+    /** Sideways: the next activity; with only one, it's dismissed. */
+    private fun side(step: Int) {
+        val f = front ?: return
+        if (entries.size > 1) {
+            val i = entries.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
+            pinned = entries[IslandModel.turn(i, entries.size, step)].key
+            expanded = false
+            render()
+            return
+        }
+        dismiss(f)
+    }
+
+    private fun dismiss(e: Entry) {
+        when {
+            e.kind == Kind.NOTIFICATION && e.live != null -> IslandFeed.dismiss(e.live)
+            e.kind == Kind.MEDIA && docked -> { undock(); return }
+            e.kind == Kind.BLUETOOTH -> btUntil = 0
+            else -> hidden += e.key
+        }
+        expanded = false
+        render()
+    }
+
+    private fun playPause() {
+        val c = music()?.mediaController ?: return
+        if (isPlaying(c)) c.transportControls.pause() else c.transportControls.play()
+    }
+
+    /** Opens what the island is carrying: the player, the call, the clock, the map, the Battery page... */
+    private fun open(e: Entry) {
+        expanded = false
+        when (e.kind) {
+            Kind.MEDIA -> music()?.openPlayer()
+            Kind.CHARGING -> start(Intent(activity, io.github.iamth3doctor.searchlight.battery.BatteryActivity::class.java))
+            Kind.BLUETOOTH -> start(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            Kind.WEATHER -> start(Intent(activity, io.github.iamth3doctor.searchlight.weatherapp.WeatherActivity::class.java))
+            Kind.RECORDING -> Unit
+            else -> {
+                val l = e.live
+                if (l != null) {
+                    send(l.open)
+                    if (e.kind == Kind.NOTIFICATION) {
+                        if (l.autoCancel) IslandFeed.dismiss(l) else IslandFeed.seen(l.key)
+                    }
+                }
+            }
+        }
+        render()
+    }
+
+    private fun start(intent: Intent) {
+        try { activity.startActivity(intent) } catch (e: Exception) { /* nothing handles it */ }
+    }
+
+    private fun send(pi: PendingIntent?, fill: Intent? = null) {
         pi ?: return
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 val opts = ActivityOptions.makeBasic()
                     .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                pi.send(activity, 0, null, null, null, null, opts.toBundle())
+                pi.send(activity, 0, fill, null, null, null, opts.toBundle())
             } else {
-                pi.send()
+                pi.send(activity, 0, fill)
             }
         } catch (e: Exception) { /* cancelled meanwhile */ }
+    }
+
+    /** An inline reply, the way the shade sends one: the text as the action's remote input. */
+    private fun sendReply(e: Entry, a: IslandFeed.Act, text: String) {
+        val inputs = a.inputs ?: return
+        val fill = Intent()
+        val results = Bundle()
+        for (ri in inputs) results.putCharSequence(ri.resultKey, text)
+        RemoteInput.addResultsToIntent(inputs, fill, results)
+        send(a.intent, fill)
+        activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+        Toast.makeText(activity, R.string.island_sent, Toast.LENGTH_SHORT).show()
+        IslandFeed.seen(e.key)
+        expanded = false
+        render()
     }
 
     // ------------------------------------------------------------------ docking
@@ -271,8 +887,10 @@ class IslandController(
 
     private fun dock() {
         docked = true
-        dismissed = false
+        collapsed = false
         expanded = false
+        val c = music()?.mediaController
+        if (c != null) pinned = "media:" + c.packageName
         onDockChanged(true)
         render()
     }
@@ -287,9 +905,10 @@ class IslandController(
     private var startY = 0f
     private var armed = false
 
-    override fun canStart(): Boolean = started && !editing && !docked && ghost == null
+    override fun canStart(): Boolean = started && !editing && !docked && ghost == null && prefs.islandOn
 
     override fun start(card: View, rawX: Float, rawY: Float) {
+        panel.dismiss()
         val rootLoc = IntArray(2).also { root.getLocationOnScreen(it) }
         val cardLoc = IntArray(2).also { card.getLocationOnScreen(it) }
         val bmp = Bitmap.createBitmap(card.width.coerceAtLeast(1), card.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
@@ -302,8 +921,9 @@ class IslandController(
             tag = "home_island_drag"
         }
         root.addView(g, FrameLayout.LayoutParams(card.width, card.height, Gravity.TOP or Gravity.START))
-        startX = (cardLoc[0] - rootLoc[0]).toFloat()
-        startY = (cardLoc[1] - rootLoc[1]).toFloat()
+        // The root's padding offsets its children: place the ghost exactly over the card.
+        startX = (cardLoc[0] - rootLoc[0] - root.paddingLeft).toFloat()
+        startY = (cardLoc[1] - rootLoc[1] - root.paddingTop).toFloat()
         g.translationX = startX
         g.translationY = startY
         grabX = rawX - cardLoc[0]
@@ -318,8 +938,8 @@ class IslandController(
     override fun move(rawX: Float, rawY: Float) {
         val g = ghost ?: return
         val rootLoc = IntArray(2).also { root.getLocationOnScreen(it) }
-        g.translationX = rawX - grabX - rootLoc[0]
-        g.translationY = rawY - grabY - rootLoc[1]
+        g.translationX = rawX - grabX - rootLoc[0] - root.paddingLeft
+        g.translationY = rawY - grabY - rootLoc[1] - root.paddingTop
         val (cx, cy) = islandCentre()
         val d = hypot(rawX - cx, rawY - cy)
         val pull = IslandModel.pull(d, dp(ARMED_DP), dp(REACH_DP))
@@ -343,10 +963,10 @@ class IslandController(
             g.pivotX = g.width / 2f
             g.pivotY = g.height / 2f
             g.animate()
-                .translationX(cx - rootLoc[0] - g.width / 2f)
-                .translationY(cy - rootLoc[1] - g.height / 2f)
+                .translationX(cx - rootLoc[0] - root.paddingLeft - g.width / 2f)
+                .translationY(cy - rootLoc[1] - root.paddingTop - g.height / 2f)
                 .scaleX(s).scaleY(s).alpha(0f)
-                .setDuration(240)
+                .setDuration(260)
                 .withEndAction {
                     root.removeView(g)
                     card?.alpha = 1f
@@ -374,18 +994,126 @@ class IslandController(
         return (loc[0] + view.width / 2f) to (loc[1] + view.height / 2f)
     }
 
-    // ------------------------------------------------------------------ helpers
+    // ------------------------------------------------------------------ media helpers
 
-    private fun label(pkg: String): String = try {
-        activity.packageManager.getApplicationLabel(activity.packageManager.getApplicationInfo(pkg, 0)).toString()
-    } catch (e: Exception) { pkg }
+    private fun isPlaying(c: MediaController) = c.playbackState?.state == PlaybackState.STATE_PLAYING
 
-    private fun appIcon(pkg: String): Drawable? = try { activity.packageManager.getApplicationIcon(pkg) } catch (e: Exception) { null }
+    private fun trackTitle(c: MediaController): CharSequence {
+        val m = c.metadata
+        return m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: label(c.packageName)
+    }
+
+    private fun artist(c: MediaController): CharSequence {
+        val m = c.metadata
+        return m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: ""
+    }
+
+    private fun artBitmap(c: MediaController?): Bitmap? {
+        val m = c?.metadata ?: return null
+        return m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+    }
+
+    private var colorFor: Bitmap? = null
+    private var colorOf: Int? = null
+
+    /** The artwork's vivid colour (cached per picture). */
+    private fun artColor(): Int? {
+        val art = artBitmap(music()?.mediaController) ?: return null
+        if (art !== colorFor) {
+            colorFor = art
+            colorOf = try {
+                val small = Bitmap.createScaledBitmap(art, 16, 16, true)
+                val px = IntArray(16 * 16)
+                small.getPixels(px, 0, 16, 0, 0, 16, 16)
+                IslandModel.vivid(px)
+            } catch (e: Exception) { null }
+        }
+        return colorOf
+    }
+
+    private var blurFor: Bitmap? = null
+    private var blurOf: Bitmap? = null
+
+    /** The artwork, small and blurred: the expanded card's backdrop. */
+    private fun blurred(art: Bitmap): Bitmap? {
+        if (art === blurFor) return blurOf
+        blurFor = art
+        blurOf = try {
+            val w = 48
+            val h = 48
+            val small = Bitmap.createScaledBitmap(art, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
+            val px = IntArray(w * h)
+            small.getPixels(px, 0, w, 0, 0, w, h)
+            BoxBlur.blur(px, w, h, 4)
+            small.setPixels(px, 0, w, 0, 0, w, h)
+            small
+        } catch (e: Exception) { null }
+        return blurOf
+    }
+
+    /** The player's own extra buttons (like, favourite, shuffle), up to two, with its own icons. */
+    private fun customActions(c: MediaController): List<Pair<Drawable?, Pair<CharSequence, () -> Unit>>> {
+        val actions = c.playbackState?.customActions.orEmpty().take(2)
+        if (actions.isEmpty()) return emptyList()
+        val res = try { activity.packageManager.getResourcesForApplication(c.packageName) } catch (e: Exception) { null }
+        return actions.map { a ->
+            val icon = try { res?.getDrawable(a.icon, null) } catch (e: Exception) { null }
+            icon to (a.name to { c.transportControls.sendCustomAction(a, null) })
+        }
+    }
+
+    // ------------------------------------------------------------------ small helpers
+
+    private fun str(id: Int) = activity.getString(id)
+
+    private fun temp(c: Double): String {
+        val unit = prefs.tempUnit
+        return Temperature.format(c, unit) + unit.symbol.removePrefix("°")
+    }
+
+    private fun duration(ms: Long): String {
+        val min = ((ms + 59_999) / 60_000).toInt()
+        return if (min >= 60) activity.getString(R.string.island_hours_minutes, min / 60, min % 60) else activity.getString(R.string.island_minutes, min)
+    }
+
+    private val labels = HashMap<String, String>()
+    private fun label(pkg: String?): String {
+        pkg ?: return ""
+        return labels.getOrPut(pkg) {
+            try {
+                activity.packageManager.getApplicationLabel(activity.packageManager.getApplicationInfo(pkg, 0)).toString()
+            } catch (e: Exception) { pkg }
+        }
+    }
+
+    private val icons = HashMap<String, Drawable?>()
+    private fun appIcon(pkg: String): Drawable? = icons.getOrPut(pkg) {
+        try { activity.packageManager.getApplicationIcon(pkg) } catch (e: Exception) { null }
+    }
 
     private companion object {
         const val GREEN = 0xFF34C759.toInt()
         const val ORANGE = 0xFFFF9F0A.toInt()
+        const val RED = 0xFFFF3B30.toInt()
+        const val BLUE = 0xFF0A84FF.toInt()
+        const val TOP_DP = 8f
         const val ARMED_DP = 96f
         const val REACH_DP = 360f
+        const val HEADS_UP_MS = 4000L
+        const val BLUETOOTH_SHOW_MS = 6000L
+        const val KEY_CHARGING = "charging"
+        const val KEY_BLUETOOTH = "bluetooth"
+        const val KEY_RECORDING = "recording"
+        const val KEY_WEATHER = "weather"
+        const val TAG_CLOCK = "island_clock"
+        const val BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT"
+        const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
+        val BLUETOOTH_TYPES = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_HEARING_AID,
+            26 /* TYPE_BLE_HEADSET */, 27 /* TYPE_BLE_SPEAKER */,
+        )
     }
 }

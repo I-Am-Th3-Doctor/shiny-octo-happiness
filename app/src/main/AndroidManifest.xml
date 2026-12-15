@@ -62,8 +62,21 @@
          Photos come through the system photo picker, which needs no storage permission. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
+    <!-- Home's island: a Bluetooth headset's battery %. Optional: asked only if you turn on
+         "Headphone battery" in the Widget Center's Island section. Without it the island still
+         shows a headset connecting, by name. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Home's island: the recording dot. Android 15+ tells an app when its own screen is being
+         recorded; granted at install, never asked for, and nothing else is learned. -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
+
     <!-- Android 11+ package visibility: let us see every launchable app. -->
     <queries>
+        <!-- The island's quick panel: "New note" (Keep and other notes apps). -->
+        <intent>
+            <action android:name="com.google.android.gms.actions.CREATE_NOTE" />
+            <data android:mimeType="text/plain" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

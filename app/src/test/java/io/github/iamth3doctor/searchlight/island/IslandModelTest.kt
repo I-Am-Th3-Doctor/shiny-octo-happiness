@@ -1,50 +1,70 @@
 package io.github.iamth3doctor.searchlight.island
 
+import io.github.iamth3doctor.searchlight.island.IslandModel.Item
 import io.github.iamth3doctor.searchlight.island.IslandModel.Kind
+import io.github.iamth3doctor.searchlight.island.IslandModel.WeatherLook
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IslandModelTest {
 
-    private val playingTile = IslandModel.Media(playing = true, docked = false, tileShown = true)
-
     @Test
-    fun nothingActiveHidesTheIsland() {
-        assertNull(IslandModel.active(IslandModel.Inputs()))
-        // Playing with its tile in the strip: the tile shows it, not the island.
-        assertNull(IslandModel.active(IslandModel.Inputs(media = playingTile)))
+    fun theQueueRunsCallTimerMediaNavigationChargingNotification() {
+        val q = IslandModel.order(listOf(
+            Item(Kind.NOTIFICATION, "n"), Item(Kind.CHARGING, "c"), Item(Kind.NAVIGATION, "nav"),
+            Item(Kind.MEDIA, "m"), Item(Kind.TIMER, "t"), Item(Kind.CALL, "call"),
+        ))
+        assertEquals(listOf("call", "t", "m", "nav", "c", "n"), q.map { it.key })
     }
 
     @Test
-    fun oneThingAtATimeByPriority() {
-        val all = IslandModel.Inputs(
-            call = IslandModel.Call("dialer"),
-            timer = IslandModel.Timer("clock", 1_000L),
-            media = playingTile.copy(docked = true),
-            charging = IslandModel.Charging(72),
-        )
-        assertEquals(Kind.CALL, IslandModel.active(all))
-        assertEquals(Kind.TIMER, IslandModel.active(all.copy(call = null)))
-        assertEquals(Kind.MEDIA, IslandModel.active(all.copy(call = null, timer = null)))
-        assertEquals(Kind.CHARGING, IslandModel.active(all.copy(call = null, timer = null, media = null)))
+    fun withinAKindTheOrderGivenIsKept() {
+        val q = IslandModel.order(listOf(Item(Kind.TIMER, "a"), Item(Kind.CALL, "x"), Item(Kind.TIMER, "b")))
+        assertEquals(listOf("x", "a", "b"), q.map { it.key })
+    }
+
+    @Test
+    fun theCarouselKeepsItsPlaceUntilSomethingMoreImportantArrives() {
+        val q = listOf(Item(Kind.TIMER, "t"), Item(Kind.MEDIA, "m"), Item(Kind.CHARGING, "c"))
+        assertEquals(0, IslandModel.front(q, pinned = null, arrived = emptySet()))
+        assertEquals(2, IslandModel.front(q, pinned = "c", arrived = emptySet()))
+        // A new timer outranks charging: it comes to the front.
+        assertEquals(0, IslandModel.front(q, pinned = "c", arrived = setOf("t")))
+        // Something less important arriving doesn't move it.
+        assertEquals(1, IslandModel.front(q, pinned = "m", arrived = setOf("c")))
+        // The pinned one went away: the first.
+        assertEquals(0, IslandModel.front(q, pinned = "gone", arrived = emptySet()))
+    }
+
+    @Test
+    fun theCarouselWraps() {
+        assertEquals(1, IslandModel.turn(0, 3, +1))
+        assertEquals(2, IslandModel.turn(0, 3, -1))
+        assertEquals(0, IslandModel.turn(2, 3, +1))
+        assertEquals(0, IslandModel.turn(0, 0, +1))
     }
 
     @Test
     fun mediaShowsDockedOrWithoutATile() {
-        assertEquals(Kind.MEDIA, IslandModel.active(IslandModel.Inputs(media = playingTile.copy(docked = true))))
-        // Docked and paused: it stays, so play can resume from the island.
-        assertEquals(Kind.MEDIA, IslandModel.active(IslandModel.Inputs(media = IslandModel.Media(false, docked = true, tileShown = true))))
-        assertEquals(Kind.MEDIA, IslandModel.active(IslandModel.Inputs(media = playingTile.copy(tileShown = false))))
-        assertNull(IslandModel.active(IslandModel.Inputs(media = IslandModel.Media(false, docked = false, tileShown = false))))
+        assertTrue(IslandModel.mediaShows(playing = true, docked = true, tileShown = true))
+        assertTrue(IslandModel.mediaShows(playing = false, docked = true, tileShown = true))
+        assertTrue(IslandModel.mediaShows(playing = true, docked = false, tileShown = false))
+        assertFalse(IslandModel.mediaShows(playing = true, docked = false, tileShown = true))
+        assertFalse(IslandModel.mediaShows(playing = false, docked = false, tileShown = false))
     }
 
     @Test
-    fun timeLeftReads() {
+    fun timesRead() {
         assertEquals("4:05", IslandModel.timeLeft(245_000L, 0L))
         assertEquals("1:02:03", IslandModel.timeLeft(3_723_000L, 0L))
         assertEquals("0:01", IslandModel.timeLeft(500L, 0L))
         assertEquals("0:00", IslandModel.timeLeft(0L, 5_000L))
+        assertEquals("0:42", IslandModel.elapsed(1_000L, 43_500L))
+        assertEquals("0:00", IslandModel.elapsed(10_000L, 0L))
+        assertEquals("3:45", IslandModel.trackTime(225_000L))
     }
 
     @Test
@@ -52,5 +72,70 @@ class IslandModelTest {
         assertEquals(1f, IslandModel.pull(50f, armedPx = 100f, reachPx = 400f), 0f)
         assertEquals(0.5f, IslandModel.pull(250f, armedPx = 100f, reachPx = 400f), 1e-6f)
         assertEquals(0f, IslandModel.pull(600f, armedPx = 100f, reachPx = 400f), 0f)
+    }
+
+    @Test
+    fun itHidesFullScreenAndInPhoneLandscape() {
+        assertFalse(IslandModel.autoHidden(statusBarVisible = true, landscape = false, smallestWidthDp = 360))
+        assertTrue(IslandModel.autoHidden(statusBarVisible = false, landscape = false, smallestWidthDp = 360))
+        assertTrue(IslandModel.autoHidden(statusBarVisible = true, landscape = true, smallestWidthDp = 360))
+        // A big inner screen turned sideways keeps it.
+        assertFalse(IslandModel.autoHidden(statusBarVisible = true, landscape = true, smallestWidthDp = 700))
+    }
+
+    @Test
+    fun itCentresUnderAMiddleCutoutElseOnTheScreen() {
+        assertEquals(500f, IslandModel.centreX(1000, 480, 520, 0), 0f)
+        assertEquals(530f, IslandModel.centreX(1000, 510, 550, 0), 0f)
+        // A corner camera: the screen's middle.
+        assertEquals(500f, IslandModel.centreX(1000, 880, 940, 0), 0f)
+        assertEquals(500f, IslandModel.centreX(1000, null, null, 0), 0f)
+        assertEquals(512f, IslandModel.centreX(1000, null, null, 12), 0f)
+    }
+
+    @Test
+    fun nudgesRoundTripAndStayInRange() {
+        assertEquals(4 to -2, IslandModel.parseNudge(IslandModel.formatNudge(4, -2)))
+        assertEquals(0 to 0, IslandModel.parseNudge(null))
+        assertEquals(0 to 0, IslandModel.parseNudge("x,1"))
+        assertEquals(IslandModel.NUDGE_MAX_DP to 0, IslandModel.parseNudge("999,0"))
+    }
+
+    @Test
+    fun appColorsRoundTrip() {
+        val c = IslandModel.AppColors(0xFF123456.toInt(), 0xFFFFFFFF.toInt())
+        val parsed = IslandModel.parseAppColors(setOf(IslandModel.formatAppColors("com.x", c), "bad", "|1|2"))
+        assertEquals(mapOf("com.x" to c), parsed)
+    }
+
+    @Test
+    fun textReadsOnItsBackground() {
+        assertEquals(0xFFFFFFFF.toInt(), IslandModel.readableOn(0xFF000000.toInt()))
+        assertEquals(0xFF111111.toInt(), IslandModel.readableOn(0xFFFFFFFF.toInt()))
+        assertEquals(0xFF111111.toInt(), IslandModel.readableOn(0xFFFFD34D.toInt()))
+    }
+
+    @Test
+    fun vividPicksTheMostColourfulPixel() {
+        val grey = intArrayOf(0xFF808080.toInt(), 0xFF000000.toInt(), 0xFFFFFFFF.toInt())
+        assertNull(IslandModel.vivid(grey))
+        val withRed = grey + 0xFFE02020.toInt()
+        assertEquals(0xFFE02020.toInt(), IslandModel.vivid(withRed))
+        // A dark colour is lifted so it reads on black.
+        val lifted = IslandModel.vivid(intArrayOf(0xFF400060.toInt()))!!
+        assertTrue(((lifted shr 8) and 0xFF).coerceAtLeast(lifted and 0xFF) >= 160)
+    }
+
+    @Test
+    fun weatherLookFollowsTheSky() {
+        assertEquals(WeatherLook.CLEAR_DAY, IslandModel.weatherLook(0, isDay = true, falling = false))
+        assertEquals(WeatherLook.CLEAR_NIGHT, IslandModel.weatherLook(1, isDay = false, falling = false))
+        assertEquals(WeatherLook.CLOUD, IslandModel.weatherLook(3, isDay = true, falling = false))
+        // A rain code with nothing falling is cloud, as in the living scene.
+        assertEquals(WeatherLook.CLOUD, IslandModel.weatherLook(61, isDay = true, falling = false))
+        assertEquals(WeatherLook.RAIN, IslandModel.weatherLook(61, isDay = true, falling = true))
+        assertEquals(WeatherLook.SNOW, IslandModel.weatherLook(73, isDay = true, falling = true))
+        assertEquals(WeatherLook.STORM, IslandModel.weatherLook(95, isDay = false, falling = true))
+        assertEquals(WeatherLook.FOG, IslandModel.weatherLook(45, isDay = true, falling = false))
     }
 }

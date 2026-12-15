@@ -1,12 +1,17 @@
 package io.github.iamth3doctor.searchlight.island
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.transition.ChangeBounds
 import android.transition.TransitionManager
@@ -17,6 +22,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -28,94 +34,104 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * The island: a black pill at the top centre of home. Hidden with nothing going on; a small
- * stub once swiped up; compact (an icon, a few words, for media a waveform and play/pause);
- * expanded on a tap (artwork, title, controls). Swipe up: back to the stub. Swipe down: the
- * owner decides (media: the tile goes back to the strip).
+ * The island: a fully rounded capsule anchored at the top of home, with a soft shadow. Hidden
+ * or a small idle pill with nothing going on; compact (an icon or artwork, a few words, for
+ * media a waveform and play/pause); expanded on a tap (a full card, built by the controller).
+ * Swipe up: collapse. Swipe down: expand (or, for docked media, the tile goes back). Swipe
+ * sideways: the next activity (or, with just one, dismiss it). Long-press: the quick panel.
  */
 class IslandView(context: Context) : FrameLayout(context) {
 
     enum class Mode { HIDDEN, MINIMAL, COMPACT, EXPANDED }
 
-    /** What a glyph shows when there's no picture: a bolt, a timer, a phone. */
-    enum class Glyph { BOLT, TIMER, PHONE, MUSIC }
+    /** What a glyph shows when there's no picture. */
+    enum class Glyph { NONE, BOLT, TIMER, PHONE, MUSIC, ALARM, RECORD, NAV, BLUETOOTH, LIVE, BELL }
+
+    /** What the compact pill carries. */
+    class Compact(
+        val picture: Drawable? = null,
+        val glyph: Glyph = Glyph.NONE,
+        /** An emoji in place of a picture (the weather). */
+        val emoji: String? = null,
+        val text: CharSequence = "",
+        /** A second, quieter piece of text at the end ("12 min", "80%"). */
+        val trailing: CharSequence? = null,
+        val media: Boolean = false,
+        val playing: Boolean = false,
+        /** A dot in the accent colour after the icon: something new from this app. */
+        val dot: Boolean = false,
+    )
 
     var onTap: (() -> Unit)? = null
+    var onLongPress: (() -> Unit)? = null
     var onSwipeUp: (() -> Unit)? = null
     var onSwipeDown: (() -> Unit)? = null
+    /** Swiped sideways: +1 to the left (next), -1 to the right (previous). */
+    var onSwipeSide: ((Int) -> Unit)? = null
+    /** The compact play/pause. */
+    var onPlayPause: (() -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
 
-    private val bg = GradientDrawable().apply { setColor(0xFF000000.toInt()); cornerRadius = 999f }
+    private val bg = GradientDrawable().apply { setColor(BLACK); cornerRadius = 999f }
 
-    // Compact: [art or glyph] [text] [waveform] [play/pause]
+    // Compact: [art | glyph | emoji] [dot] [text] [trailing] [waveform] [play/pause]
     private val compact = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8f), 0, dp(10f), 0)
+        setPadding(dp(8f), 0, dp(12f), 0)
+        minimumWidth = dp(MIN_COMPACT_W_DP)
     }
     private val art = ImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
-        outlineProvider = round()
+        outlineProvider = oval()
         clipToOutline = true
     }
     private val glyph = GlyphView(context)
+    private val emoji = TextView(context).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); includeFontPadding = false }
+    private val dot = View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(GREEN) } }
     private val text = TextView(context).apply {
-        setTextColor(0xFFFFFFFF.toInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
         maxWidth = dp(170f)
+        setTextColor(WHITE)
     }
-    val wave = WaveformView(context)
-    private val play = button(R.drawable.ic_play, R.string.island_play_pause)
-
-    // Expanded: art + title/subtitle, then controls, then an action.
-    private val expanded = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(16f), dp(14f), dp(16f), dp(12f))
-    }
-    private val bigArt = ImageView(context).apply {
-        scaleType = ImageView.ScaleType.CENTER_CROP
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, 12 * density)
-        }
-        clipToOutline = true
-    }
-    private val bigGlyph = GlyphView(context)
-    private val title = TextView(context).apply {
-        setTextColor(0xFFFFFFFF.toInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-        isSingleLine = true
-        ellipsize = TextUtils.TruncateAt.END
-    }
-    private val subtitle = TextView(context).apply {
-        setTextColor(0xB3FFFFFF.toInt())
+    private val trailing = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         isSingleLine = true
+        maxWidth = dp(90f)
         ellipsize = TextUtils.TruncateAt.END
+        setTextColor(0xB3FFFFFF.toInt())
     }
-    val bigWave = WaveformView(context)
-    private val controls = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-    val prev = button(R.drawable.ic_skip_prev, R.string.island_previous)
-    val bigPlay = button(R.drawable.ic_play, R.string.island_play_pause)
-    val next = button(R.drawable.ic_skip_next, R.string.island_next)
-    /** The expanded island's one action ("Back to the strip", "Open"). */
-    val action = TextView(context).apply {
-        setTextColor(0xFFFFFFFF.toInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-        gravity = Gravity.CENTER
-        background = GradientDrawable().apply { setColor(0x33FFFFFF); cornerRadius = 999f }
-        setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+    private val wave = WaveformView(context)
+    private val play = ImageButton(context).apply {
+        setImageResource(R.drawable.ic_play)
+        setColorFilter(WHITE)
+        background = null
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        val p = dp(6f)
+        setPadding(p, p, p, p)
+        contentDescription = context.getString(R.string.island_play_pause)
+        setOnClickListener { onPlayPause?.invoke() }
     }
 
-    // Minimal: a short stub with a dot in the active thing's colour.
+    // Expanded: a backdrop (blurred artwork, under a scrim) and the controller's card.
+    private val backdrop = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
+    private val scrim = View(context).apply { setBackgroundColor(0x8C000000.toInt()); visibility = View.GONE }
+    private val expandedSlot = FrameLayout(context)
+
+    // Minimal: a short pill with a dot in the active thing's colour (none while idle).
     private val stub = View(context).apply {
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF34C759.toInt()) }
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(GREEN) }
+    }
+
+    // Charging: a sweep of light across the capsule as the charger goes in.
+    private val sweep = View(context).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x0034C759, 0x9934C759.toInt(), 0x0034C759))
+        visibility = View.GONE
     }
 
     var mode = Mode.HIDDEN
@@ -124,83 +140,110 @@ class IslandView(context: Context) : FrameLayout(context) {
     /** While a tile is dragged: the island shows as a drop target, growing as it nears ([pull]). */
     private var dropTarget = false
 
+    /** Minimal: show the accent dot (something's going on) or not (idle). */
+    private var stubDotOn = true
+
+    /** Views a sideways drag belongs to (a seek bar, a reply box), not the carousel. */
+    val noSwipe = ArrayList<View>()
+
     init {
         background = bg
-        elevation = 12 * density
+        elevation = 10 * density
+        if (Build.VERSION.SDK_INT >= 28) {
+            outlineAmbientShadowColor = 0x55000000
+            outlineSpotShadowColor = 0x66000000
+        }
         clipToOutline = true
         outlineProvider = ViewOutlineProvider.BACKGROUND
         tag = "home_island"
         isClickable = true
+        isLongClickable = true
         contentDescription = context.getString(R.string.island_desc)
+
+        addView(backdrop, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(scrim, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        addView(sweep, LayoutParams(dp(80f), ViewGroup.LayoutParams.MATCH_PARENT))
 
         compact.addView(art, LinearLayout.LayoutParams(dp(24f), dp(24f)))
         compact.addView(glyph, LinearLayout.LayoutParams(dp(22f), dp(22f)))
+        compact.addView(emoji, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        compact.addView(dot, LinearLayout.LayoutParams(dp(7f), dp(7f)).apply { marginStart = dp(4f); gravity = Gravity.TOP; topMargin = dp(8f) })
         compact.addView(text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
-        compact.addView(wave, LinearLayout.LayoutParams(dp(26f), dp(16f)).apply { marginStart = dp(10f) })
+        compact.addView(trailing, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8f) })
+        compact.addView(wave, LinearLayout.LayoutParams(dp(24f), dp(16f)).apply { marginStart = dp(10f) })
         compact.addView(play, LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { marginStart = dp(4f) })
         addView(compact, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(COMPACT_DP), Gravity.CENTER))
 
-        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(bigArt, LinearLayout.LayoutParams(dp(56f), dp(56f)))
-        head.addView(bigGlyph, LinearLayout.LayoutParams(dp(40f), dp(40f)))
-        val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        words.addView(title)
-        words.addView(subtitle)
-        head.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12f) })
-        head.addView(bigWave, LinearLayout.LayoutParams(dp(30f), dp(20f)).apply { marginStart = dp(8f) })
-        expanded.addView(head)
-        controls.addView(prev, LinearLayout.LayoutParams(dp(48f), dp(48f)))
-        controls.addView(bigPlay, LinearLayout.LayoutParams(dp(56f), dp(56f)).apply { marginStart = dp(20f); marginEnd = dp(20f) })
-        controls.addView(next, LinearLayout.LayoutParams(dp(48f), dp(48f)))
-        expanded.addView(controls, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
-        expanded.addView(action, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(6f)
-        })
-        addView(expanded, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
+        addView(expandedSlot, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(stub, LayoutParams(dp(6f), dp(6f), Gravity.CENTER))
         visibility = View.GONE
         applyMode(Mode.HIDDEN, animate = false)
     }
 
-    /** What the island carries now: [picture] or a [glyphKind], the words, and media's play state. */
-    fun show(picture: Drawable?, glyphKind: Glyph, line: CharSequence, title: CharSequence, subtitle: CharSequence,
-             media: Boolean, playing: Boolean, actionText: CharSequence?, accent: Int) {
-        val hasArt = picture != null
-        art.setImageDrawable(picture)
-        bigArt.setImageDrawable(picture)
-        art.visibility = if (hasArt) View.VISIBLE else View.GONE
-        bigArt.visibility = if (hasArt) View.VISIBLE else View.GONE
-        glyph.kind = glyphKind
-        glyph.color = accent
-        bigGlyph.kind = glyphKind
-        bigGlyph.color = accent
-        glyph.visibility = if (hasArt) View.GONE else View.VISIBLE
-        bigGlyph.visibility = if (hasArt) View.GONE else View.VISIBLE
-        text.text = line
-        text.setTextColor(if (media) 0xFFFFFFFF.toInt() else accent)
-        this.title.text = title
-        this.subtitle.text = subtitle
-        this.subtitle.visibility = if (subtitle.isEmpty()) View.GONE else View.VISIBLE
-        for (w in listOf(wave, bigWave)) {
-            w.visibility = if (media) View.VISIBLE else View.GONE
-            w.playing = playing
+    // ------------------------------------------------------------------ content
+
+    /** The capsule's colours: a solid [background] (or a diagonal [gradient]), [textColor], [accentColor]. */
+    fun setColors(background: Int, textColor: Int, accentColor: Int, gradient: Pair<Int, Int>? = null) {
+        if (gradient != null) {
+            bg.orientation = GradientDrawable.Orientation.TL_BR
+            bg.colors = intArrayOf(gradient.first, gradient.second)
+        } else {
+            bg.colors = null
+            bg.setColor(background)
         }
-        val icon = if (playing) R.drawable.ic_pause else R.drawable.ic_play
-        play.setImageResource(icon)
-        bigPlay.setImageResource(icon)
-        play.visibility = if (media) View.VISIBLE else View.GONE
-        controls.visibility = if (media) View.VISIBLE else View.GONE
-        action.text = actionText
-        action.visibility = if (actionText == null) View.GONE else View.VISIBLE
-        (stub.background as GradientDrawable).setColor(accent)
-        contentDescription = listOf(title, subtitle).filter { it.isNotEmpty() }.joinToString(", ")
+        text.setTextColor(textColor)
+        trailing.setTextColor((textColor and 0x00FFFFFF) or 0xB3000000.toInt())
+        emoji.setTextColor(textColor)
+        play.setColorFilter(textColor)
+        wave.color = accentColor
+        glyph.color = accentColor
+        (dot.background as GradientDrawable).setColor(accentColor)
+        (stub.background as GradientDrawable).setColor(accentColor)
     }
 
-    /** The compact play/pause and the expanded controls' taps. */
-    fun onPlayPause(l: () -> Unit) {
-        play.setOnClickListener { l() }
-        bigPlay.setOnClickListener { l() }
+    fun showCompact(c: Compact) {
+        val hasArt = c.picture != null
+        art.setImageDrawable(c.picture)
+        art.visibility = if (hasArt) View.VISIBLE else View.GONE
+        glyph.kind = c.glyph
+        glyph.visibility = if (!hasArt && c.emoji == null && c.glyph != Glyph.NONE) View.VISIBLE else View.GONE
+        emoji.text = c.emoji
+        emoji.visibility = if (!hasArt && c.emoji != null) View.VISIBLE else View.GONE
+        dot.visibility = if (c.dot) View.VISIBLE else View.GONE
+        text.text = c.text
+        text.visibility = if (c.text.isEmpty()) View.GONE else View.VISIBLE
+        trailing.text = c.trailing
+        trailing.visibility = if (c.trailing.isNullOrEmpty()) View.GONE else View.VISIBLE
+        wave.visibility = if (c.media) View.VISIBLE else View.GONE
+        wave.playing = c.playing
+        play.visibility = if (c.media) View.VISIBLE else View.GONE
+        play.setImageResource(if (c.playing) R.drawable.ic_pause else R.drawable.ic_play)
+        contentDescription = listOfNotNull(c.text.takeIf { it.isNotEmpty() }, c.trailing).joinToString(", ")
+            .ifEmpty { context.getString(R.string.island_desc) }
+    }
+
+    /** The expanded card ([content], built by the controller) over an optional blurred [art]. */
+    fun setExpanded(content: View?, art: Bitmap?) {
+        expandedSlot.removeAllViews()
+        if (content != null) expandedSlot.addView(content, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        backdrop.setImageBitmap(art)
+        val show = art != null && mode == Mode.EXPANDED
+        backdrop.visibility = if (show) View.VISIBLE else View.GONE
+        scrim.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    /** The charger went in: a sweep of green across the pill. */
+    fun sweep() {
+        if (mode == Mode.HIDDEN || width == 0) return
+        sweep.visibility = View.VISIBLE
+        val a = ValueAnimator.ofFloat(-dp(80f).toFloat(), width.toFloat())
+        a.duration = 900
+        a.interpolator = DecelerateInterpolator()
+        a.addUpdateListener { sweep.translationX = it.animatedValue as Float }
+        a.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) { sweep.visibility = View.GONE }
+        })
+        a.start()
     }
 
     fun setMode(m: Mode, animate: Boolean = true) {
@@ -211,28 +254,42 @@ class IslandView(context: Context) : FrameLayout(context) {
     private fun applyMode(m: Mode, animate: Boolean) {
         val parent = parent as? ViewGroup
         if (animate && parent != null && isLaidOut) {
-            TransitionManager.beginDelayedTransition(parent, ChangeBounds().apply { duration = 240; addTarget(this@IslandView) })
+            TransitionManager.beginDelayedTransition(parent, ChangeBounds().apply {
+                duration = 280
+                interpolator = DecelerateInterpolator(1.6f)
+                addTarget(this@IslandView)
+            })
         }
         mode = m
         val shown = m != Mode.HIDDEN || dropTarget
         visibility = if (shown) View.VISIBLE else View.GONE
         val effective = if (m == Mode.HIDDEN && dropTarget) Mode.MINIMAL else m
         compact.visibility = if (effective == Mode.COMPACT) View.VISIBLE else View.GONE
-        expanded.visibility = if (effective == Mode.EXPANDED) View.VISIBLE else View.GONE
-        stub.visibility = if (effective == Mode.MINIMAL && !dropTarget) View.VISIBLE else View.GONE
-        bg.cornerRadius = if (effective == Mode.EXPANDED) 28 * density else 999f
+        expandedSlot.visibility = if (effective == Mode.EXPANDED) View.VISIBLE else View.GONE
+        val withArt = effective == Mode.EXPANDED && backdrop.drawable != null
+        backdrop.visibility = if (withArt) View.VISIBLE else View.GONE
+        scrim.visibility = if (withArt) View.VISIBLE else View.GONE
+        stub.visibility = if (effective == Mode.MINIMAL && !dropTarget && stubDotOn) View.VISIBLE else View.GONE
+        // Generous corners: a full capsule compact; a deep 32dp round when it opens into a card.
+        bg.cornerRadius = if (effective == Mode.EXPANDED) 32 * density else 999f
         val lp = layoutParams as? LayoutParams ?: return
         when (effective) {
             Mode.MINIMAL -> { lp.width = dp(MINIMAL_W_DP); lp.height = dp(MINIMAL_H_DP) }
             Mode.COMPACT -> { lp.width = ViewGroup.LayoutParams.WRAP_CONTENT; lp.height = dp(COMPACT_DP) }
             Mode.EXPANDED -> {
-                lp.width = min(dp(380f), (parent?.width ?: dp(380f)) - dp(32f)).coerceAtLeast(dp(240f))
+                lp.width = min(dp(EXPANDED_MAX_W_DP), (parent?.width ?: dp(EXPANDED_MAX_W_DP)) - dp(32f)).coerceAtLeast(dp(260f))
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
             }
             Mode.HIDDEN -> Unit
         }
         layoutParams = lp
-        for (w in listOf(wave, bigWave)) w.invalidate()
+        wave.invalidate()
+    }
+
+    /** Minimal: show the accent dot (something's going on) or not (the idle pill). */
+    fun setStubDot(on: Boolean) {
+        stubDotOn = on
+        stub.visibility = if (mode == Mode.MINIMAL && !dropTarget && on) View.VISIBLE else View.GONE
     }
 
     /** A tile is being dragged ([on]): show as a drop target; [pull] 0..1 as it nears; [armed]: a drop lands here. */
@@ -244,45 +301,96 @@ class IslandView(context: Context) : FrameLayout(context) {
         val s = if (on) 1f + 0.35f * pull else 1f
         scaleX = s
         scaleY = s
-        bg.setStroke(if (on) (2 * density).toInt() else 0, if (armed) 0xFF34C759.toInt() else ((0x66 + (0x99 * pull).toInt()) shl 24) or 0xFFFFFF)
+        bg.setStroke(if (on) (2 * density).toInt() else 0, if (armed) GREEN else ((0x66 + (0x99 * pull).toInt()) shl 24) or 0xFFFFFF)
     }
 
-    // ------------------------------------------------------------------ swipes and taps
+    // ------------------------------------------------------------------ swipes, taps, long-press
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
-    private var swiping = false
+    private var dragging = false
+    private var longPressed = false
+    private var downOnNoSwipe = false
+    private val longPress = Runnable {
+        if (!dragging) {
+            longPressed = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onLongPress?.invoke()
+        }
+    }
+
+    /** Where the controller centred the pill (under the cutout, calibrated), px. */
+    private var baseX = 0f
+    private var offsetX = 0f
+
+    fun setBaseX(x: Float) {
+        baseX = x
+        translationX = baseX + offsetX
+    }
+
+    private fun down(e: MotionEvent) {
+        downX = e.rawX
+        downY = e.rawY
+        dragging = false
+        longPressed = false
+        val r = Rect()
+        downOnNoSwipe = noSwipe.any { it.isShown && it.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt()) }
+        removeCallbacks(longPress)
+        if (mode != Mode.EXPANDED) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
+    private fun moved(e: MotionEvent) = abs(e.rawY - downY) > slop || abs(e.rawX - downX) > slop
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; swiping = false }
-            MotionEvent.ACTION_MOVE -> if (abs(e.rawY - downY) > slop && abs(e.rawY - downY) > abs(e.rawX - downX)) swiping = true
+            MotionEvent.ACTION_DOWN -> down(e)
+            MotionEvent.ACTION_MOVE -> if (!downOnNoSwipe && moved(e)) { dragging = true; removeCallbacks(longPress) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
         }
-        return swiping
+        return dragging
     }
 
     @android.annotation.SuppressLint("ClickableViewAccessibility") // a tap is performClick
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; swiping = false; return true }
+            MotionEvent.ACTION_DOWN -> { down(e); return true }
             MotionEvent.ACTION_MOVE -> {
-                val dy = e.rawY - downY
-                if (abs(dy) > slop) swiping = true
+                if (moved(e)) { dragging = true; removeCallbacks(longPress) }
                 // A little give as the finger pulls it.
-                translationY = (dy * 0.25f).coerceIn(-dp(12f).toFloat(), dp(16f).toFloat())
+                val dx = e.rawX - downX
+                val dy = e.rawY - downY
+                if (abs(dy) >= abs(dx)) {
+                    translationY = (dy * 0.25f).coerceIn(-dp(12f).toFloat(), dp(16f).toFloat())
+                    offsetX = 0f
+                } else {
+                    offsetX = (dx * 0.3f).coerceIn(-dp(28f).toFloat(), dp(28f).toFloat())
+                }
+                translationX = baseX + offsetX
             }
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
                 translationY = 0f
+                offsetX = 0f
+                translationX = baseX
+                val dx = e.rawX - downX
                 val dy = e.rawY - downY
                 when {
+                    longPressed -> Unit
+                    abs(dx) > abs(dy) && abs(dx) > dp(SWIPE_DP) -> onSwipeSide?.invoke(if (dx < 0) +1 else -1)
                     dy < -dp(SWIPE_DP) -> onSwipeUp?.invoke()
                     dy > dp(SWIPE_DP) -> onSwipeDown?.invoke()
-                    !swiping -> performClick()
+                    !dragging -> performClick()
                 }
-                swiping = false
+                dragging = false
             }
-            MotionEvent.ACTION_CANCEL -> { translationY = 0f; swiping = false }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPress)
+                translationY = 0f
+                offsetX = 0f
+                translationX = baseX
+                dragging = false
+            }
         }
         return true
     }
@@ -293,25 +401,66 @@ class IslandView(context: Context) : FrameLayout(context) {
         return true
     }
 
-    private fun button(icon: Int, desc: Int) = ImageButton(context).apply {
-        setImageResource(icon)
-        setColorFilter(0xFFFFFFFF.toInt())
-        background = null
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        val p = dp(6f)
-        setPadding(p, p, p, p)
-        contentDescription = context.getString(desc)
-    }
-
-    private fun round() = object : ViewOutlineProvider() {
+    private fun oval() = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height)
     }
 
     companion object {
         const val COMPACT_DP = 36f
-        const val MINIMAL_W_DP = 72f
-        const val MINIMAL_H_DP = 22f
-        const val SWIPE_DP = 24f
+        const val MIN_COMPACT_W_DP = 96f
+        const val MINIMAL_W_DP = 64f
+        const val MINIMAL_H_DP = 20f
+        const val EXPANDED_MAX_W_DP = 380f
+        const val SWIPE_DP = 28f
+        const val BUBBLE_DP = 36f
+        const val BLACK = 0xFF000000.toInt()
+        const val WHITE = 0xFFFFFFFF.toInt()
+        const val GREEN = 0xFF34C759.toInt()
+    }
+}
+
+/**
+ * The side bubble: a small circle beside the pill showing the next activity (a second thing
+ * going on). Tap: bring it to the front.
+ */
+class IslandBubble(context: Context) : FrameLayout(context) {
+    private val density = resources.displayMetrics.density
+    private val bg = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(IslandView.BLACK) }
+    private val art = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height)
+        }
+        clipToOutline = true
+    }
+    private val glyph = GlyphView(context)
+    private val emoji = TextView(context).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); gravity = Gravity.CENTER; includeFontPadding = false }
+
+    init {
+        background = bg
+        elevation = 10 * density
+        if (Build.VERSION.SDK_INT >= 28) {
+            outlineAmbientShadowColor = 0x55000000
+            outlineSpotShadowColor = 0x66000000
+        }
+        tag = "home_island_bubble"
+        val inset = (6 * density).toInt()
+        addView(art, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(inset, inset, inset, inset) })
+        addView(glyph, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(inset + 2, inset + 2, inset + 2, inset + 2) })
+        addView(emoji, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        visibility = View.GONE
+    }
+
+    fun show(picture: Drawable?, kind: IslandView.Glyph, emojiText: String?, background: Int, accent: Int, description: CharSequence) {
+        bg.setColor(background)
+        art.setImageDrawable(picture)
+        art.visibility = if (picture != null) View.VISIBLE else View.GONE
+        glyph.kind = kind
+        glyph.color = accent
+        glyph.visibility = if (picture == null && emojiText == null) View.VISIBLE else View.GONE
+        emoji.text = emojiText
+        emoji.visibility = if (picture == null && emojiText != null) View.VISIBLE else View.GONE
+        contentDescription = description
     }
 }
 
@@ -322,7 +471,8 @@ class IslandView(context: Context) : FrameLayout(context) {
 class WaveformView(context: Context) : View(context) {
     var playing = false
         set(value) { field = value; invalidate() }
-    var color: Int = 0xFF34C759.toInt()
+    var color: Int = IslandView.GREEN
+        set(value) { field = value; invalidate() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
     override fun onDraw(canvas: Canvas) {
@@ -344,16 +494,17 @@ class WaveformView(context: Context) : View(context) {
     }
 }
 
-/** A plain glyph in one colour: a bolt (charging), a stopwatch (timer), a phone, a note. */
+/** A plain glyph in one colour, drawn for each kind of activity. */
 class GlyphView(context: Context) : View(context) {
     var kind = IslandView.Glyph.MUSIC
         set(value) { field = value; invalidate() }
-    var color: Int = 0xFFFFFFFF.toInt()
+    var color: Int = IslandView.WHITE
         set(value) { field = value; invalidate() }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val phone: Drawable? = context.getDrawable(R.drawable.ic_call)
-    private val note: Drawable? = context.getDrawable(R.drawable.ic_music)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val drawables = HashMap<Int, Drawable?>()
+
+    private fun icon(res: Int): Drawable? = drawables.getOrPut(res) { context.getDrawable(res)?.mutate() }
 
     override fun onDraw(canvas: Canvas) {
         val s = min(width, height).toFloat()
@@ -363,6 +514,7 @@ class GlyphView(context: Context) : View(context) {
         line.color = color
         line.strokeWidth = s * 0.11f
         when (kind) {
+            IslandView.Glyph.NONE -> Unit
             IslandView.Glyph.BOLT -> canvas.drawPath(Path().apply {
                 moveTo(cx + s * 0.08f, cy - s * 0.45f)
                 lineTo(cx - s * 0.28f, cy + s * 0.06f)
@@ -378,11 +530,51 @@ class GlyphView(context: Context) : View(context) {
                 canvas.drawLine(cx, cy + s * 0.06f, cx, cy - s * 0.14f, line)
                 canvas.drawLine(cx - s * 0.1f, cy - s * 0.42f, cx + s * 0.1f, cy - s * 0.42f, line)
             }
-            IslandView.Glyph.PHONE, IslandView.Glyph.MUSIC -> (if (kind == IslandView.Glyph.PHONE) phone else note)?.let { d ->
-                d.setTint(color)
-                d.setBounds(0, 0, width, height)
-                d.draw(canvas)
+            IslandView.Glyph.ALARM -> {
+                val r = s * 0.3f
+                canvas.drawCircle(cx, cy + s * 0.05f, r, line)
+                canvas.drawLine(cx, cy + s * 0.05f, cx, cy - s * 0.12f, line)
+                canvas.drawLine(cx, cy + s * 0.05f, cx + s * 0.12f, cy + s * 0.12f, line)
+                canvas.drawArc(RectF(cx - s * 0.48f, cy - s * 0.48f, cx - s * 0.12f, cy - s * 0.12f), 200f, 70f, false, line)
+                canvas.drawArc(RectF(cx + s * 0.12f, cy - s * 0.48f, cx + s * 0.48f, cy - s * 0.12f), 270f, 70f, false, line)
+            }
+            IslandView.Glyph.RECORD -> {
+                fill.color = RED
+                canvas.drawCircle(cx, cy, s * 0.28f, fill)
+                line.color = RED
+                line.strokeWidth = s * 0.07f
+                canvas.drawCircle(cx, cy, s * 0.44f, line)
+            }
+            IslandView.Glyph.NAV -> canvas.drawPath(Path().apply {
+                moveTo(cx, cy - s * 0.44f)
+                lineTo(cx + s * 0.36f, cy + s * 0.4f)
+                lineTo(cx, cy + s * 0.22f)
+                lineTo(cx - s * 0.36f, cy + s * 0.4f)
+                close()
+            }, fill)
+            IslandView.Glyph.LIVE -> {
+                canvas.drawCircle(cx, cy, s * 0.14f, fill)
+                val oval = RectF(cx - s * 0.36f, cy - s * 0.36f, cx + s * 0.36f, cy + s * 0.36f)
+                canvas.drawArc(oval, -50f, 100f, false, line)
+                canvas.drawArc(oval, 130f, 100f, false, line)
+            }
+            IslandView.Glyph.PHONE, IslandView.Glyph.MUSIC, IslandView.Glyph.BLUETOOTH, IslandView.Glyph.BELL -> {
+                val res = when (kind) {
+                    IslandView.Glyph.PHONE -> R.drawable.ic_call
+                    IslandView.Glyph.MUSIC -> R.drawable.ic_music
+                    IslandView.Glyph.BLUETOOTH -> R.drawable.ic_bluetooth
+                    else -> R.drawable.ic_alert
+                }
+                icon(res)?.let { d ->
+                    d.setTint(color)
+                    d.setBounds(0, 0, width, height)
+                    d.draw(canvas)
+                }
             }
         }
+    }
+
+    private companion object {
+        const val RED = 0xFFFF3B30.toInt()
     }
 }

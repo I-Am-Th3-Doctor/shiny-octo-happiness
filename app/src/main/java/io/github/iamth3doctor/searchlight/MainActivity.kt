@@ -122,7 +122,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         favoritesPopup.rerenderIfShowing() // e.g. a fresh automatic ranking landed while it's open
     }
     private var cardsStarted = false
-    /** Home's island: calls, timers, charging and media, at the top (see [IslandController]). */
+    /** Home's island: calls, alarms, timers, media, navigation, charging and more, at the top (see [IslandController]). */
     private lateinit var island: IslandController
     private val musicDocked get() = ::island.isInitialized && island.docked
 
@@ -161,6 +161,11 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             music = { cards.firstOrNull { it is MusicCard } as MusicCard? },
             musicInStrip = { tiles().any { it is MusicCard } },
             onDockChanged = ::onMusicDockChanged,
+            onSearch = { text ->
+                binding.searchInput.setText(text)
+                binding.searchInput.setSelection(binding.searchInput.text.length)
+                showKeyboard()
+            },
         )
         calendarActions = io.github.iamth3doctor.searchlight.widgets.CalendarEventActions(
             this, prefs, io.github.iamth3doctor.searchlight.calendar.CalendarWriter(this),
@@ -450,6 +455,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, max(bars.bottom, ime.bottom))
             binding.widgetGrid.imeVisible = ime.bottom > 0
+            if (::island.isInitialized) island.onInsets(insets) // full screen hides it; the cutout places it
             WindowInsetsCompat.CONSUMED
         }
     }

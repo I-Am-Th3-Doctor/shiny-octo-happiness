@@ -105,6 +105,8 @@ class WidgetCenterActivity : Activity() {
             else getString(R.string.weather_updated, DateFormat.getTimeFormat(this).format(Date(data.fetchedAt))) + " · " + data.locationName,
         ) { app.weather.refresh() }
         help(R.string.wc_weather_privacy)
+
+        islandSection()
         // Each section folds open and shut under its title (state kept across re-renders and restarts).
         CollapsibleSections.apply(content, SCREEN, prefs)
     }
@@ -206,6 +208,7 @@ class WidgetCenterActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_BLUETOOTH) render()
         if (requestCode == REQUEST_LOCATION) {
             if (!app.weather.hasLocationPermission()) Toast.makeText(this, R.string.wc_location_denied, Toast.LENGTH_LONG).show()
             app.weather.refresh()
@@ -245,6 +248,94 @@ class WidgetCenterActivity : Activity() {
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ island
+
+    private fun islandSection() {
+        section(R.string.wc_section_island, "island")
+        help(R.string.wc_island_help)
+        switchRow(R.string.wc_island_on, prefs.islandOn) { prefs.islandOn = it }
+        row(getString(R.string.wc_island_idle), getString(idleLabel(prefs.islandIdle))) { pickIslandIdle() }
+        switchRow(R.string.wc_island_dynamic, prefs.islandDynamicColor) { prefs.islandDynamicColor = it }
+        switchRow(R.string.wc_island_notifications, prefs.islandNotifications) { prefs.islandNotifications = it }
+        val muted = prefs.islandMutedApps.size
+        row(getString(R.string.wc_island_muted), if (muted == 0) getString(R.string.wc_island_muted_none) else resources.getQuantityString(R.plurals.wc_island_muted_count, muted, muted)) { pickMutedApps() }
+        val colored = prefs.islandAppColors.size
+        row(getString(R.string.wc_island_colors), if (colored == 0) getString(R.string.wc_island_colors_none) else resources.getQuantityString(R.plurals.wc_island_colors_count, colored, colored)) { pickAppForColors() }
+        val btOn = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        row(getString(R.string.wc_island_headphones), getString(if (btOn) R.string.wc_island_headphones_on else R.string.wc_island_headphones_off)) {
+            if (!btOn) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQUEST_BLUETOOTH)
+        }
+        help(R.string.wc_island_position_help)
+    }
+
+    private fun idleLabel(i: io.github.iamth3doctor.searchlight.island.IslandModel.Idle) = when (i) {
+        io.github.iamth3doctor.searchlight.island.IslandModel.Idle.HIDDEN -> R.string.wc_island_idle_hidden
+        io.github.iamth3doctor.searchlight.island.IslandModel.Idle.MINIMAL -> R.string.wc_island_idle_minimal
+        io.github.iamth3doctor.searchlight.island.IslandModel.Idle.WEATHER -> R.string.wc_island_idle_weather
+    }
+
+    private fun pickIslandIdle() {
+        val choices = io.github.iamth3doctor.searchlight.island.IslandModel.Idle.entries
+        AlertDialog.Builder(this)
+            .setTitle(R.string.wc_island_idle)
+            .wrappingSingleChoice(choices.map { getString(idleLabel(it)) }, choices.indexOf(prefs.islandIdle)) { d, which ->
+                prefs.islandIdle = choices[which]
+                d.dismiss()
+                render()
+            }
+            .show()
+    }
+
+    /** Launchable apps by package (one row per app), sorted by name. */
+    private fun appChoices(): List<Pair<String, String>> = app.apps.apps
+        .filter { !it.isSelf }
+        .distinctBy { it.component.packageName }
+        .map { it.component.packageName to it.label }
+
+    private fun pickMutedApps() {
+        val apps = appChoices()
+        val muted = prefs.islandMutedApps.toMutableSet()
+        val checked = BooleanArray(apps.size) { apps[it].first in muted }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.wc_island_muted)
+            .setMultiChoiceItems(apps.map { it.second }.toTypedArray(), checked) { _, which, on ->
+                if (on) muted += apps[which].first else muted -= apps[which].first
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                prefs.islandMutedApps = muted
+                render()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun pickAppForColors() {
+        val apps = appChoices()
+        val set = io.github.iamth3doctor.searchlight.island.IslandModel.parseAppColors(prefs.islandAppColors)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.wc_island_colors)
+            .wrappingItems(apps.map { (pkg, label) -> if (pkg in set) "$label ●" else label }) { _, which -> pickColors(apps[which]) }
+            .show()
+    }
+
+    /** A background for this app's island, from a few swatches (text picks itself: white or black). */
+    private fun pickColors(app: Pair<String, String>) {
+        val names = resources.getStringArray(R.array.wc_island_swatch_names).toList()
+        val choices = listOf(getString(R.string.wc_island_colors_default)) + names
+        AlertDialog.Builder(this)
+            .setTitle(app.second)
+            .wrappingItems(choices) { _, which ->
+                val others = prefs.islandAppColors.filterNot { it.startsWith(app.first + "|") }.toSet()
+                prefs.islandAppColors = if (which == 0) others else {
+                    val bg = ISLAND_SWATCHES[which - 1]
+                    val c = io.github.iamth3doctor.searchlight.island.IslandModel.AppColors(bg, io.github.iamth3doctor.searchlight.island.IslandModel.readableOn(bg))
+                    others + io.github.iamth3doctor.searchlight.island.IslandModel.formatAppColors(app.first, c)
+                }
+                render()
+            }
             .show()
     }
 
@@ -312,5 +403,11 @@ class WidgetCenterActivity : Activity() {
     private companion object {
         const val SCREEN = "widget_center"
         const val REQUEST_LOCATION = 1
+        const val REQUEST_BLUETOOTH = 2
+        /** Island backgrounds, in the order of wc_island_swatch_names. */
+        val ISLAND_SWATCHES = intArrayOf(
+            0xFF1C1C1E.toInt(), 0xFF0A84FF.toInt(), 0xFF30B0C7.toInt(), 0xFF34C759.toInt(),
+            0xFFFFD60A.toInt(), 0xFFFF9F0A.toInt(), 0xFFFF375F.toInt(), 0xFFBF5AF2.toInt(), 0xFFF2F2F7.toInt(),
+        )
     }
 }

@@ -809,4 +809,83 @@
     <string name="island_battery">Battery</string>
     <string name="island_open_app">Open %1$s</string>
     <string name="island_back_to_strip">Back to the strip</string>
+    <string name="island_alarm">Alarm</string>
+    <string name="island_answer">Answer</string>
+    <string name="island_decline">Decline</string>
+    <string name="island_hang_up">Hang up</string>
+    <string name="island_on_call">On a call · %1$s</string>
+    <string name="island_open">Open</string>
+    <string name="island_more">+%1$d</string>
+    <string name="island_recording">Recording</string>
+    <string name="island_recording_detail">This screen is being recorded or shared</string>
+    <string name="island_full_in">Full in %1$s</string>
+    <string name="island_minutes">%1$d min</string>
+    <string name="island_hours_minutes">%1$d h %2$d min</string>
+    <string name="island_bluetooth_connected">Connected</string>
+    <string name="island_bluetooth_battery">Connected · battery %1$d%%</string>
+    <string name="island_bluetooth_settings">Bluetooth settings</string>
+    <string name="island_reply_hint">Reply</string>
+    <string name="island_send">Send</string>
+    <string name="island_sent">Sent</string>
+    <string name="island_seek">Position in the track</string>
+    <string name="island_weather_open">Open Weather</string>
+    <string name="island_qa_calculator">Calculator</string>
+    <string name="island_qa_clipboard">Clipboard</string>
+    <string name="island_qa_note">New note</string>
+    <string name="island_qa_flashlight">Flashlight</string>
+    <string name="island_qa_position">Position</string>
+    <string name="island_qa_none">Nothing on this phone opens that</string>
+    <string name="island_qa_no_notes">No notes app found</string>
+    <string name="island_qa_clipboard_empty">The clipboard is empty</string>
+    <string name="island_qa_search">Search</string>
+    <string name="island_qa_share">Share</string>
+    <string name="island_qa_no_torch">The flashlight isn\'t available</string>
+    <string name="island_qa_dnd_on">Do Not Disturb on</string>
+    <string name="island_qa_dnd_off">Do Not Disturb off</string>
+    <string name="island_position_help">Nudge the island so it sits right under this screen\'s camera. The cover screen and the inner screen each keep their own position.</string>
+    <string name="island_position_up">Move up</string>
+    <string name="island_position_down">Move down</string>
+    <string name="island_position_left">Move left</string>
+    <string name="island_position_right">Move right</string>
+    <string name="island_position_reset">Automatic position</string>
+    <string name="island_position_done">Done</string>
+
+    <!-- Widget Center: the island -->
+    <string name="wc_section_island">Island</string>
+    <string name="wc_island_help">A pill at the top of home for what\'s going on now: calls, alarms, timers, music, directions, charging, headphones and new notifications. Tap to open it up, swipe up to tuck it away, swipe sideways for the next thing, long-press for quick actions. Long-press the playing Music tile and drag it up to put it in the island.</string>
+    <string name="wc_island_on">Show the island</string>
+    <string name="wc_island_idle">With nothing going on</string>
+    <string name="wc_island_idle_hidden">Hidden</string>
+    <string name="wc_island_idle_minimal">A small pill</string>
+    <string name="wc_island_idle_weather">The weather</string>
+    <string name="wc_island_dynamic">Colors from artwork and apps</string>
+    <string name="wc_island_notifications">New notifications in the island</string>
+    <string name="wc_island_muted">Keep these apps out</string>
+    <string name="wc_island_muted_none">None: every app can show</string>
+    <plurals name="wc_island_muted_count">
+        <item quantity="one">%d app kept out</item>
+        <item quantity="other">%d apps kept out</item>
+    </plurals>
+    <string name="wc_island_colors">App colors</string>
+    <string name="wc_island_colors_none">Every app in black</string>
+    <plurals name="wc_island_colors_count">
+        <item quantity="one">%d app has its own color</item>
+        <item quantity="other">%d apps have their own color</item>
+    </plurals>
+    <string name="wc_island_colors_default">Default (black)</string>
+    <string-array name="wc_island_swatch_names">
+        <item>Graphite</item>
+        <item>Blue</item>
+        <item>Teal</item>
+        <item>Green</item>
+        <item>Yellow</item>
+        <item>Orange</item>
+        <item>Pink</item>
+        <item>Purple</item>
+        <item>White</item>
+    </string-array>
+    <string name="wc_island_headphones">Headphone battery</string>
+    <string name="wc_island_headphones_on">On: shown when a headset connects</string>
+    <string name="wc_island_headphones_off">Off: tap to allow Bluetooth access (only the headset\'s name and battery are read)</string>
+    <string name="wc_island_position_help">To line the island up with the camera on this screen, long-press it and choose Position. Videos: an app that supports picture-in-picture puts itself there when you go home; the island carries its controls and opens the app, and never shows another app\'s video itself.</string>
 </resources>
