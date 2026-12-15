@@ -43,6 +43,15 @@ The screen also shows:
 - the **last crash** with its stack trace
 - a diagnostic log, with a *Copy full report* button so you can paste it into an issue or chat
 
+If Juice doesn't show or respond over other apps while the pill works, open the **Juice (live)** section of *Setup & diagnostics*. It shows:
+- whether his window is attached and which window type it uses
+- where it sits compared with the real screen size, and whether that's on screen
+- when it last drew
+- which hide rule, if any, is hiding him (a hidden Juice can't be tapped)
+- when he last got a touch and a tap
+
+**Force show 2 min** ignores the hide rules so you can test him over another app. Then come back and check *Touches*. **Reset position** puts him back on the default left edge.
+
 If the accessibility toggle flips back off by itself, Lookout crashed. After a crash, the next start runs in **safe mode**, so the service stays on and the error is visible on that screen. Tap **Retry overlay** after reading it.
 
 Contacts, calendar and phone-call permissions are **not** requested up front. Each is asked for the first time you use that source, from a row in the results, and each source can be switched off in *Search sources*.
@@ -52,7 +61,7 @@ Contacts, calendar and phone-call permissions are **not** requested up front. Ea
 | To | Do |
 |---|---|
 | Open search | Tap the pill or Juice, tap the system accessibility button, use the QS tile, or hold power (if Lookout is the assistant) |
-| Accessibility button | Lookout claims the system accessibility button (floating button or nav-bar icon) as a search trigger: tap to open search, tap again to close. To show it, turn on the *Lookout overlay shortcut* on Lookout's page in accessibility settings. *Setup & diagnostics* shows whether it's claimed. |
+| Accessibility button | Lookout claims the system accessibility button (`flagRequestAccessibilityButton` plus a button callback): tapping the **navigation-area** button opens or closes search. Android's **floating** accessibility shortcut may still just switch the service on and off, depending on how the shortcut is set up. Apps can't override that, so **Juice is the main tap target**. *Setup & diagnostics* row 6 shows whether the button is claimed. |
 | Close search | Tap outside, swipe the card up, or press back |
 | Move Juice | Long-press him, drag, and let go. He snaps to the nearest edge, with a separate position on each screen. He starts on the **left** edge, about a third of the way down, so he isn't under Android's floating accessibility button, which docks on the right. |
 | Media controls | Long-press the pill while music is playing |

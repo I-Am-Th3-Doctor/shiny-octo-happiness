@@ -21,6 +21,7 @@ import dev.searchlight.lookout.data.Attire
 import dev.searchlight.lookout.data.WeatherMode
 import dev.searchlight.lookout.live.LiveStore
 import dev.searchlight.lookout.live.Weather
+import dev.searchlight.lookout.system.Diag
 import dev.searchlight.lookout.system.Haptics
 import dev.searchlight.lookout.ui.Juice
 import dev.searchlight.lookout.ui.JuiceLook
@@ -51,12 +52,26 @@ class DragFrame(
     private var lifted = false
     private val longPress = Runnable { lifted = true; onLift() }
 
+    /** For Setup & diagnostics: when the window last drew and last received a touch. */
+    var lastDrawAt = 0L
+        private set
+    var lastTouchAt = 0L
+        private set
+    var lastTapAt = 0L
+        private set
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        lastDrawAt = System.currentTimeMillis()
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent) = true
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                lastTouchAt = System.currentTimeMillis()
                 downX = ev.rawX; downY = ev.rawY; lastX = downX; lastY = downY
                 moved = false; lifted = false
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
@@ -71,7 +86,7 @@ class DragFrame(
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
-                if (lifted) onDrop() else if (!moved) { performClick(); onTap() }
+                if (lifted) onDrop() else if (!moved) { lastTapAt = System.currentTimeMillis(); performClick(); onTap() }
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress)
@@ -84,11 +99,47 @@ class DragFrame(
     override fun performClick(): Boolean { super.performClick(); return true }
 }
 
+/** A snapshot of Juice's window for Setup & diagnostics. */
+data class JuiceStatus(
+    val attached: Boolean,
+    val windowType: String,
+    val shown: Boolean,
+    val hiddenBecause: List<String>,
+    val forced: Boolean,
+    val x: Int, val y: Int, val size: Int,
+    val screenW: Int, val screenH: Int,
+    val screenSource: String,
+    val onScreenX: Int?, val onScreenY: Int?,
+    val laidOutW: Int, val laidOutH: Int,
+    val lastDrawAt: Long, val lastTouchAt: Long, val lastTapAt: Long,
+) {
+    /** True when the laid-out window overlaps the screen by at least half of Juice. */
+    val visibleOnScreen: Boolean? get() {
+        val ox = onScreenX ?: return null
+        val oy = onScreenY ?: return null
+        if (laidOutW <= 0 || laidOutH <= 0) return false
+        val ix = minOf(ox + laidOutW, screenW) - maxOf(ox, 0)
+        val iy = minOf(oy + laidOutH, screenH) - maxOf(oy, 0)
+        return ix > 0 && iy > 0 && ix * iy * 2 >= laidOutW * laidOutH
+    }
+}
+
 class JuiceWindow(private val svc: OverlayService) {
     private val owner = OverlayOwner()
     private val compose = ComposeView(svc)
     private val root = DragFrame(svc, onTap = { svc.toggleSearch() }, onLift = ::lift, onDrag = ::dragBy, onDrop = ::drop)
-    private val params = overlayParams(focusable = false)
+    // No FLAG_LAYOUT_NO_LIMITS: if our idea of the screen size is stale (fold/unfold, cover vs.
+    // inner screen), the window manager clamps Juice back onto the screen instead of letting him
+    // sit off the edge, which looked like "Juice isn't drawing" while the cutout-anchored pill was fine.
+    private val params = overlayParams(focusable = false).apply {
+        flags = flags and WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS.inv()
+    }
+    private val jobs = mutableListOf<kotlinx.coroutines.Job>()
+    private var hiddenBecause: List<String> = emptyList()
+    private var forceUntil = 0L
+    private var screenSource = "service metrics"
+    private var screenW = 0
+    private var screenH = 0
     private val look = MutableStateFlow(JuiceLook())
     private val visible = MutableStateFlow(true)
     private var dragging = false
@@ -119,20 +170,66 @@ class JuiceWindow(private val svc: OverlayService) {
         }
         attached = true
         listOf(svc.env, prefs.version, LiveStore.media, LiveStore.headphones, LiveStore.weather).forEach { f ->
-            svc.scope.launch { f.collect { recompute() } }
+            jobs += svc.scope.launch { f.collect { recompute() } }
         }
-        svc.scope.launch { while (true) { delay(60_000); recompute() } }
+        jobs += svc.scope.launch { while (true) { delay(60_000); recompute() } }
+        // Once the window has a real display, re-place against the display's live size.
+        root.post { recompute() }
+    }
+
+    /** Ignore hide rules for a while, so Juice can be tested over other apps from Setup. */
+    fun forceShow(ms: Long) {
+        forceUntil = System.currentTimeMillis() + ms
+        recompute()
+        jobs += svc.scope.launch { delay(ms + 50); recompute() }
+    }
+
+    fun resetPosition() {
+        prefs.resetJuice(svc.env.value.screen)
+        recompute()
+    }
+
+    fun status(): JuiceStatus {
+        val loc = IntArray(2)
+        val laid = root.isAttachedToWindow
+        if (laid) root.getLocationOnScreen(loc)
+        return JuiceStatus(
+            attached = attached && laid,
+            windowType = when (params.type) {
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY -> "accessibility overlay"
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY -> "app overlay"
+                else -> params.type.toString()
+            },
+            shown = visible.value,
+            hiddenBecause = hiddenBecause,
+            forced = System.currentTimeMillis() < forceUntil,
+            x = params.x, y = params.y, size = sizePx,
+            screenW = screenW, screenH = screenH, screenSource = screenSource,
+            onScreenX = if (laid) loc[0] else null, onScreenY = if (laid) loc[1] else null,
+            laidOutW = root.width, laidOutH = root.height,
+            lastDrawAt = root.lastDrawAt, lastTouchAt = root.lastTouchAt, lastTapAt = root.lastTapAt,
+        )
     }
 
     private fun recompute() {
         val e = svc.env.value
         val p = prefs
         val fg = e.foregroundPkg
-        val show = p.juiceEnabled && !e.paused && !e.locked &&
-            !(e.landscape && p.hideJuiceLandscape) &&
-            !(p.hideFullscreen && !e.statusBarVisible && !e.searchOpen) &&
-            !(p.hideGames && LookoutApp.apps.isGame(fg) && !e.searchOpen) &&
-            (fg !in p.hiddenPkgs || e.searchOpen)
+        val reasons = buildList {
+            if (!p.juiceEnabled) add("Juice is switched off (Juice › Show Juice)")
+            if (e.paused) add("Lookout is paused")
+            if (e.locked) add("phone is locked")
+            if (e.landscape && p.hideJuiceLandscape) add("landscape (Juice › Hide in landscape)")
+            if (p.hideFullscreen && !e.statusBarVisible && !e.searchOpen) add("full-screen app — status bar hidden (${fg ?: "unknown app"})")
+            if (p.hideGames && LookoutApp.apps.isGame(fg) && !e.searchOpen) add("game in front: $fg")
+            if (fg in p.hiddenPkgs && !e.searchOpen) add("hidden over $fg")
+        }
+        val forced = System.currentTimeMillis() < forceUntil
+        val show = reasons.isEmpty() || forced
+        if (reasons != hiddenBecause) {
+            Diag.info(if (reasons.isEmpty()) "Juice shown (fg=$fg)" else "Juice hidden: ${reasons.joinToString("; ")}")
+        }
+        hiddenBecause = reasons
         visible.value = show
         params.flags = if (show) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -164,16 +261,36 @@ class JuiceWindow(private val svc: OverlayService) {
         if (!dragging && snap == null) place(e, right)
     }
 
+    /**
+     * The screen Juice actually lives on. The service's cached metrics can lag behind a fold or
+     * unfold, so once the window is attached, ask its display directly.
+     */
+    @Suppress("DEPRECATION")
+    private fun liveBounds(e: OverlayEnv): android.graphics.Rect {
+        val disp = if (root.isAttachedToWindow) root.display else null
+        if (disp != null) {
+            val dm = android.util.DisplayMetrics()
+            disp.getRealMetrics(dm)
+            if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+                screenSource = "Juice's display"
+                return android.graphics.Rect(0, 0, dm.widthPixels, dm.heightPixels)
+            }
+        }
+        screenSource = "service metrics"
+        return e.bounds
+    }
+
     private fun place(e: OverlayEnv, right: Boolean) {
         val d = e.density
-        sizePx = (prefs.juiceSize * d).roundToInt()
+        val b = liveBounds(e)
+        screenW = b.width(); screenH = b.height()
+        sizePx = (prefs.juiceSize * d).roundToInt().coerceIn(24, maxOf(24, minOf(b.width(), b.height()) / 3))
         val margin = (4 * d).roundToInt()
-        val b = e.bounds
         params.width = sizePx
         params.height = sizePx
-        params.x = if (right) b.width() - sizePx - margin else margin
+        params.x = (if (right) b.width() - sizePx - margin else margin).coerceIn(0, maxOf(0, b.width() - sizePx))
         params.y = (prefs.juiceY(e.screen) * (b.height() - sizePx)).roundToInt().coerceIn(0, maxOf(0, b.height() - sizePx))
-        if (attached) runCatching { svc.wm.updateViewLayout(root, params) }
+        if (attached) runCatching { svc.wm.updateViewLayout(root, params) }.onFailure { Diag.error("Juice updateViewLayout", it) }
     }
 
     private fun lift() {
@@ -186,7 +303,7 @@ class JuiceWindow(private val svc: OverlayService) {
     private fun dragBy(dx: Float, dy: Float) {
         params.x += dx.roundToInt()
         params.y += dy.roundToInt()
-        val b = svc.env.value.bounds
+        val b = liveBounds(svc.env.value)
         params.y = params.y.coerceIn(0, maxOf(0, b.height() - sizePx))
         val facingLeft = params.x + sizePx / 2 > b.width() / 2
         if (facingLeft != look.value.facingLeft) look.value = look.value.copy(facingLeft = facingLeft)
@@ -195,7 +312,7 @@ class JuiceWindow(private val svc: OverlayService) {
 
     private fun drop() {
         val e = svc.env.value
-        val b = e.bounds
+        val b = liveBounds(e)
         val margin = (4 * e.density).roundToInt()
         val right = params.x + sizePx / 2 > b.width() / 2
         val targetX = if (right) b.width() - sizePx - margin else margin
@@ -229,6 +346,7 @@ class JuiceWindow(private val svc: OverlayService) {
     fun destroy() {
         if (!attached) return
         attached = false
+        jobs.forEach { it.cancel() }; jobs.clear()
         snap?.cancel()
         runCatching { svc.wm.removeViewImmediate(root) }
         owner.destroy()

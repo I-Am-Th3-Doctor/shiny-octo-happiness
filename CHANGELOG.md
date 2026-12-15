@@ -2,15 +2,27 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
-## 0.1.x — accessibility button opens search
+## 0.1.x — Juice diagnostics; accessibility button wording corrected
 
-- **The system accessibility button now opens search.** Lookout claims the button (`flagRequestAccessibilityButton`, declared in the service XML and also set at runtime). Tapping the floating button or nav-bar icon opens search, and tapping it again closes it. If the overlay isn't running, it opens the in-app search screen instead. Lookout tracks when the button appears and disappears.
-- **Turning the service on or off** now lives only in *Settings › Accessibility › Installed apps › Lookout overlay*.
-- **Juice stays a separate tap target.** By default he now sits on the **left** edge, a little higher up (30% down instead of 42%), so he doesn't spawn under Android's floating button on the right. If you already dragged him somewhere, that position is kept. *Juice › Reset positions* applies the new default.
-- ***Setup & diagnostics***:
-  - new row 6, *Accessibility button*, shows whether the button is claimed and showing, with a shortcut to Lookout's service page
-  - new section that explains the difference: the system button opens search, and the switch in Installed apps turns the service on and off
-  - new start-up step: *Accessibility button claimed*
+- **Juice not drawing or responding over other apps (while the pill works):**
+  - **Likely cause found:** Juice was placed from the service's cached screen size, and his window allowed off-screen positions (`FLAG_LAYOUT_NO_LIMITS`). After a fold or unfold, or a cover/inner screen switch, that size can be stale, which could put him past the screen edge. The pill is anchored to the camera cutout, so it didn't have this problem.
+  - **Fix:** Juice now measures the display his window is actually on, keeps his position within it, and lets the window manager keep him on screen.
+  - The service also listens for display changes, because a fold doesn't always deliver `onConfigurationChanged` to a service.
+  - When the overlay is retried, the old Juice window's update jobs are now stopped.
+- **New *Juice (live)* section in Setup & diagnostics:**
+  - window attached and its type
+  - position compared with the real screen, and whether he's on screen
+  - when he last drew
+  - which hide rule is hiding him (a hidden Juice can't be tapped)
+  - when he last got a touch and a tap
+  - buttons: **Force show 2 min** and **Reset position**
+  - Juice's status is included in *Copy full report*
+- **Start-up check:** 1.5 s after start-up, the *Juice window* step now records whether he really drew on screen. Every change in his hide reasons is logged.
+- **Accessibility button, corrected:**
+  - Lookout claims the button with `flagRequestAccessibilityButton` and an `AccessibilityButtonCallback` registered in `onServiceConnected()`; `onClicked()` calls `toggleSearch()`.
+  - This claims the **navigation-area** button. Android's floating shortcut may still toggle the service, so Juice is the main tap target.
+  - Juice now defaults to the **left** edge, about 30% down the screen, clear of the floating button.
+  - The service switch lives in *Settings › Accessibility › Installed apps › Lookout overlay*.
 
 ## 0.1.x — accessibility service stays on
 

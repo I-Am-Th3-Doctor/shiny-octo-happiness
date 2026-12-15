@@ -89,6 +89,18 @@ class OverlayService : AccessibilityService() {
     private var ignored: Set<String> = emptySet()
     private var overlayJob: Job? = null
 
+    // Folding/unfolding switches the panel under the same logical display; services don't always
+    // get onConfigurationChanged for that, so listen to the display itself.
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY && instance != null) {
+                runCatching { updateMetrics() }.onFailure { Diag.error("onDisplayChanged", it) }
+            }
+        }
+    }
+
     override fun onServiceConnected() {
         try {
             super.onServiceConnected()
@@ -101,6 +113,7 @@ class OverlayService : AccessibilityService() {
                 runCatching { getSystemService(InputMethodManager::class.java).inputMethodList.forEach { add(it.packageName) } }
             }
             Diag.guard(Step.METRICS) { updateMetrics() }
+            runCatching { getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null) }
             Diag.guard(Step.A11Y_BUTTON) { claimAccessibilityButton() }
             monitors = Diag.guard(Step.MONITORS) {
                 SystemMonitors(this).also { m ->
@@ -197,6 +210,18 @@ class OverlayService : AccessibilityService() {
         pill = Diag.guard(Step.PILL, "type=${typeName()}") { PillWindow(this).also { it.attach() } }
         juice = Diag.guard(Step.JUICE, "type=${typeName()}") { JuiceWindow(this).also { it.attach() } }
         phase.value = if (pill == null && juice == null) OverlayPhase.FAILED else OverlayPhase.RUNNING
+        if (juice != null) scope.launch {
+            delay(1500)
+            val st = juice?.status() ?: return@launch
+            val where = "at ${st.onScreenX},${st.onScreenY} size ${st.laidOutW}×${st.laidOutH} on ${st.screenW}×${st.screenH} (${st.windowType})"
+            when {
+                !st.attached -> Diag.step(Step.JUICE, State.FAILED, "window not attached")
+                st.visibleOnScreen == false -> Diag.step(Step.JUICE, State.FAILED, "window is off-screen: $where")
+                st.lastDrawAt == 0L -> Diag.step(Step.JUICE, State.WAITING, "attached but hasn't drawn yet: $where")
+                !st.shown -> Diag.step(Step.JUICE, State.OK, "drawn but hidden: ${st.hiddenBecause.joinToString("; ")}")
+                else -> Diag.step(Step.JUICE, State.OK, "drawn $where")
+            }
+        }
         // If we're still alive after a while, the windows rendered fine: stop counting this start
         // toward crash-loop detection.
         scope.launch { delay(20_000); Diag.clearOverlayStart() }
@@ -281,6 +306,10 @@ class OverlayService : AccessibilityService() {
         return floatArrayOf(cx, top, w, h)
     }
 
+    fun juiceStatus(): JuiceStatus? = juice?.status()
+    fun forceShowJuice(ms: Long) { juice?.forceShow(ms) }
+    fun resetJuicePosition() { juice?.resetPosition() }
+
     fun toggleSearch() { if (search != null) closeSearch() else openSearch() }
 
     fun openSearch() {
@@ -318,6 +347,7 @@ class OverlayService : AccessibilityService() {
         instance = null
         phase.value = OverlayPhase.STARTING
         destroyOverlays()
+        runCatching { getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener) }
         buttonCallback?.let { cb -> runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(cb) } }
         buttonCallback = null
         button.value = ButtonState.NOT_CLAIMED

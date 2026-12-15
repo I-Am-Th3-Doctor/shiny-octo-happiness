@@ -72,6 +72,52 @@ private fun Context.openServicePage() {
         .onFailure { runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 }
 
+private fun ago(t: Long): String {
+    if (t <= 0L) return "never"
+    val s = (System.currentTimeMillis() - t) / 1000
+    return when { s < 2 -> "just now"; s < 120 -> "${s}s ago"; s < 7200 -> "${s / 60} min ago"; else -> "${s / 3600} h ago" }
+}
+
+private fun juiceReport(): String {
+    val st = OverlayService.instance?.juiceStatus() ?: return "Juice: no window"
+    return "Juice: attached=${st.attached} type=${st.windowType} shown=${st.shown} forced=${st.forced} " +
+        "hidden=${st.hiddenBecause} params=${st.x},${st.y} size=${st.size} screen=${st.screenW}x${st.screenH} (${st.screenSource}) " +
+        "laidOut=${st.onScreenX},${st.onScreenY} ${st.laidOutW}x${st.laidOutH} onScreen=${st.visibleOnScreen} " +
+        "drawn=${ago(st.lastDrawAt)} touch=${ago(st.lastTouchAt)} tap=${ago(st.lastTapAt)}"
+}
+
+@Composable
+private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
+    val svc = OverlayService.instance
+    val st = svc?.juiceStatus()
+    if (svc == null || st == null) {
+        StatusRow(null, "Juice window", Mark.FAIL,
+            if (svc == null) "The service isn't running." else "Juice's window wasn't created — see “Overlay start-up” below.", null, null)
+        return
+    }
+    StatusRow(null, "Window", if (st.attached) Mark.OK else Mark.FAIL,
+        if (st.attached) "Attached as ${st.windowType}" else "Not attached to the screen", null, null)
+    val onScreen = st.visibleOnScreen
+    StatusRow(null, "Position", when (onScreen) { true -> Mark.OK; false -> Mark.FAIL; null -> Mark.UNKNOWN },
+        "At ${st.onScreenX ?: "?"}, ${st.onScreenY ?: "?"} · ${st.laidOutW}×${st.laidOutH}px on a ${st.screenW}×${st.screenH} screen (${st.screenSource})" +
+            if (onScreen == false) " — off-screen. Tap Reset position." else "", null, null)
+    StatusRow(null, "Drawing", if (st.lastDrawAt > 0) Mark.OK else Mark.FAIL, "Last frame ${ago(st.lastDrawAt)}", null, null)
+    StatusRow(null, "Visible now",
+        when { st.forced -> Mark.TODO; st.shown -> Mark.OK; else -> Mark.OPTIONAL },
+        when {
+            st.forced -> "Forced visible for testing (hide rules ignored)"
+            st.shown -> "Showing"
+            else -> "Hidden by a rule: " + st.hiddenBecause.joinToString("; ") + ". While hidden he can't be tapped."
+        }, null, null)
+    StatusRow(null, "Touches", if (st.lastTouchAt > 0) Mark.OK else Mark.UNKNOWN,
+        "Last touch ${ago(st.lastTouchAt)} · last tap ${ago(st.lastTapAt)}. Tap Juice over another app, come back, and check this changed.", null, null)
+    Note("This screen is Lookout itself, so the rules here are the in-app ones. To test over another app: tap Force show, switch to that app and tap Juice, then come back and read Touches.")
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ svc.forceShowJuice(120_000) }) { Text("Force show 2 min") }
+        OutlinedButton({ svc.resetJuicePosition() }) { Text("Reset position") }
+    }
+}
+
 /** Number of required steps not yet done (for the Home badge). */
 fun setupIssues(ctx: Context): Int {
     var n = 0
@@ -145,8 +191,8 @@ fun SetupScreen() {
 
         val (btnMark, btnDetail) = when {
             !running -> Mark.UNKNOWN to "Claimed once the service is running."
-            button == OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK to "Claimed and showing — tap the system button to open search."
-            button == OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.OPTIONAL to "Claimed, but not shown. To use it, turn on the Lookout overlay shortcut (accessibility button) on Lookout's page in accessibility settings."
+            button == OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK to "Claimed. Android reports the accessibility button as available, so tapping it should open search."
+            button == OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.OPTIONAL to "Claimed, but Android reports no accessibility button for Lookout right now. Optional — Juice and the pill open search anyway."
             else -> Mark.TODO to "Not claimed yet — tap Retry overlay below, or turn the service off and on."
         }
         StatusRow(6, "Accessibility button", btnMark, btnDetail, "Open service page") { ctx.openServicePage() }
@@ -154,10 +200,13 @@ fun SetupScreen() {
 
     SectionTitle("System button vs. service switch")
     Card {
-        Note("• System accessibility button (floating button or nav-bar icon) = opens search, once Lookout has claimed it (row 6). Tap again to close.\n" +
-            "• Turning the service on or off lives in Settings › Accessibility › Installed apps › Lookout overlay — not on the button.\n" +
-            "• Juice is a separate tap target and works with or without the system button. He starts on the left edge so he doesn't sit under the floating button (which Android puts on the right).")
+        Note("• System accessibility button = opens search once Lookout has claimed it (row 6). This is the navigation-area button. Android's floating shortcut may still just switch the service on and off, depending on how the shortcut is set up. Lookout can't change that.\n" +
+            "• Turning the service on or off lives in Settings › Accessibility › Installed apps › Lookout overlay.\n" +
+            "• Juice is the main way to open search over other apps. He's a separate tap target and starts on the left edge, clear of the floating button on the right.")
     }
+
+    SectionTitle("Juice (live)")
+    Card { JuiceDiagnostics(tick) }
 
     SectionTitle("Overlay start-up")
     Card {
@@ -201,7 +250,7 @@ fun SetupScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ ctx.copy(Diag.report()) }) { Text("Copy full report") }
+            FilledTonalButton({ ctx.copy(Diag.report() + "\n\n" + juiceReport()) }) { Text("Copy full report") }
             OutlinedButton({ Diag.clearLog() }) { Text("Clear log") }
         }
     }
