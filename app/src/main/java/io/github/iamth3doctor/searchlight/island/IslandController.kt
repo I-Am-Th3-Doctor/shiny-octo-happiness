@@ -132,6 +132,7 @@ class IslandController(
         view.onLongPress = ::expandNow
         view.onSwipeUp = {
             when {
+                undoing != null -> commitDismiss()
                 statusOpen -> statusOpen = false
                 expanded -> expanded = false
                 front != null -> collapsed = true
@@ -146,6 +147,7 @@ class IslandController(
             }
         }
         view.onSwipeSide = ::side
+        view.onDismiss = { front?.let(::dismiss) }
         view.onPlayPause = ::playPause
         bubble.setOnClickListener {
             val next = bubbleEntry ?: return@setOnClickListener
@@ -174,6 +176,7 @@ class IslandController(
 
     fun stop() {
         if (!started) return
+        commitDismiss() // leaving home: no undo to come back to
         started = false
         try { activity.unregisterReceiver(battery) } catch (e: Exception) { /* not registered */ }
         IslandFeed.removeListener(changed)
@@ -414,6 +417,22 @@ class IslandController(
             activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
             activity.resources.configuration.smallestScreenWidthDp,
         )
+        view.dismissable = f != null && undoing == null
+        view.downDismissesNow = f?.kind == Kind.NOTIFICATION
+        if (!off) undoing?.let { u ->
+            // "Dismissed · Undo", for a few seconds; then the next thing (or idle).
+            bubble.visibility = View.GONE
+            shownKey = null
+            mediaCard = null
+            view.dismissable = false
+            view.setCarousel(0, 0, null, null)
+            view.setColors(IslandView.BLACK, IslandView.WHITE, IslandView.GREEN)
+            view.showCompact(IslandView.Compact(picture = appIcon(u.pkg), glyph = IslandView.Glyph.BELL,
+                text = str(R.string.island_dismissed), trailing = str(R.string.island_undo)))
+            view.setStubDot(false)
+            view.setMode(IslandView.Mode.COMPACT)
+            return
+        }
         if (off) {
             view.setMode(IslandView.Mode.HIDDEN)
             bubble.visibility = View.GONE
@@ -704,8 +723,15 @@ class IslandController(
             Kind.NOTIFICATION -> {
                 val col = cards.column()
                 cards.run {
+                    // Dismiss: the corner, clear of the buttons and the reply box.
+                    val close = icon(activity.getDrawable(R.drawable.ic_close), str(R.string.island_dismiss), 36f) { dismiss(e) }.apply {
+                        (layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                            gravity = Gravity.TOP
+                            marginStart = (8 * activity.resources.displayMetrics.density).toInt()
+                        }
+                    }
                     col.add(header(l?.largeIcon?.loadDrawable(activity) ?: e.pkg?.let { appIcon(it) }, IslandView.Glyph.BELL, null,
-                        l?.title ?: label(e.pkg), label(e.pkg)))
+                        l?.title ?: label(e.pkg), label(e.pkg), trailing = close))
                     // The body wraps; past what fits in ~40% of the screen it scrolls in place.
                     l?.text?.takeIf { it.isNotBlank() }?.let { t ->
                         val m = activity.resources.displayMetrics
@@ -789,6 +815,7 @@ class IslandController(
     }
 
     private fun tap() {
+        if (undoing != null) { undo(); return }
         val f = front
         when {
             f == null -> statusOpen = !statusOpen // the idle pill: the status card, and back
@@ -803,6 +830,7 @@ class IslandController(
 
     /** Sideways: the next activity; with only one, it's dismissed. */
     private fun side(step: Int) {
+        if (undoing != null) { commitDismiss(); return }
         val f = front ?: return
         if (entries.size > 1) {
             val i = entries.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
@@ -814,14 +842,50 @@ class IslandController(
         dismiss(f)
     }
 
+    /**
+     * Dismissed (the X, a long sideways swipe, or a swipe down on a notification). A notification
+     * that can be cleared is cleared for real, from the shade too, after a few seconds to undo.
+     * One that can't stays in the shade and just leaves the island. Calls, media, timers, alarms,
+     * directions and live updates are never cancelled: the island only tucks them away.
+     */
     private fun dismiss(e: Entry) {
+        if (undoing != null) commitDismiss()
+        val l = e.live
         when {
-            e.kind == Kind.NOTIFICATION && e.live != null -> IslandFeed.dismiss(e.live)
-            e.kind == Kind.MEDIA && docked -> { undock(); return }
+            e.kind == Kind.NOTIFICATION && l != null && l.clearable -> {
+                undoing = l
+                hidden += e.key
+                main.removeCallbacks(dismissNow)
+                main.postDelayed(dismissNow, UNDO_MS)
+            }
+            e.kind == Kind.NOTIFICATION -> e.live?.let { IslandFeed.seen(it.key) } ?: run { hidden += e.key }
+            e.kind == Kind.CHARGING || e.kind == Kind.WEATHER -> hidden += e.key
             e.kind == Kind.BLUETOOTH -> btUntil = 0
-            else -> hidden += e.key
+            else -> collapsed = true // still going: the small pill
         }
         expanded = false
+        render()
+    }
+
+    /** A notification dismissed a moment ago, still in the shade while it can be undone. */
+    private var undoing: IslandFeed.Live? = null
+    private val dismissNow = Runnable { commitDismiss() }
+
+    /** The undo time's up (or something else happened): clear it from the shade now. */
+    private fun commitDismiss() {
+        val l = undoing ?: return
+        undoing = null
+        main.removeCallbacks(dismissNow)
+        IslandFeed.dismiss(l)
+        if (started) render()
+    }
+
+    private fun undo() {
+        val l = undoing ?: return
+        undoing = null
+        main.removeCallbacks(dismissNow)
+        hidden -= l.key
+        pinned = l.key
         render()
     }
 
@@ -1306,6 +1370,8 @@ class IslandController(
         const val KEY_RECORDING = "recording"
         const val KEY_WEATHER = "weather"
         const val KEY_STATUS = "status"
+        /** How long a dismissed notification can be brought back before it's cleared. */
+        const val UNDO_MS = 4000L
         /** The most notifications on the carousel at once (the newest). */
         const val MAX_NOTES = 8
         /** How far round the small pill a touch still counts as on it. */

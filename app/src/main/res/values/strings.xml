@@ -821,6 +821,9 @@
     <string name="island_full_in">Full in %1$s</string>
     <string name="island_minutes">%1$d min</string>
     <string name="island_hours_minutes">%1$d h %2$d min</string>
+    <string name="island_dismiss">Dismiss</string>
+    <string name="island_dismissed">Dismissed</string>
+    <string name="island_undo">Undo</string>
     <string name="island_status_battery">Battery</string>
     <string name="island_status_weather">Weather</string>
     <string name="island_status_bluetooth">Bluetooth</string>
@@ -842,7 +845,7 @@
 
     <!-- Widget Center: the island -->
     <string name="wc_section_island">Island</string>
-    <string name="wc_island_help">A pill at the top of home for what\'s going on now: calls, alarms, timers, music, directions, charging, headphones and new notifications. Tap to open it up, swipe up to tuck it away, swipe sideways for the next thing, long-press to open it in full. Hold the playing Music tile and drag it up, or tap its island button, to put it in the island.</string>
+    <string name="wc_island_help">A pill at the top of home for what\'s going on now: calls, alarms, timers, music, directions, charging, headphones and new notifications. Tap to open it up, swipe up to tuck it away, swipe sideways for the next thing, long-press to open it in full. To clear a notification, swipe the pill down, swipe it far to the side, or tap the X on its card; Undo shows for a few seconds. Hold the playing Music tile and drag it up, or tap its island button, to put it in the island.</string>
     <string name="wc_island_on">Show the island</string>
     <string name="wc_island_idle">With nothing going on</string>
     <string name="wc_island_idle_hidden">Hidden</string>

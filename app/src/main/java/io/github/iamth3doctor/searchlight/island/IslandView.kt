@@ -70,6 +70,14 @@ class IslandView(context: Context) : FrameLayout(context) {
     var onSwipeSide: ((Int) -> Unit)? = null
     /** The compact play/pause. */
     var onPlayPause: (() -> Unit)? = null
+    /**
+     * A long sideways swipe, or (not expanded) a swipe down: dismiss what's showing. The
+     * controller decides what that means (a notification is cleared; a call or media only
+     * tucks away).
+     */
+    var onDismiss: (() -> Unit)? = null
+    /** Something is showing that a dismiss swipe can act on (false while idle or undoing). */
+    var dismissable = false
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = (v * density).toInt()
@@ -440,15 +448,20 @@ class IslandView(context: Context) : FrameLayout(context) {
                 val dx = e.rawX - downX
                 val dy = e.rawY - downY
                 if (abs(dy) >= abs(dx)) {
-                    translationY = (dy * 0.25f).coerceIn(-dp(12f).toFloat(), dp(16f).toFloat())
+                    translationY = (dy * 0.25f).coerceIn(-dp(12f).toFloat(), dp(if (downDismisses()) 28f else 16f).toFloat())
                     offsetX = 0f
                     slide(0f)
-                } else if (carouselCount > 1) {
-                    translationY = 0f
-                    offsetX = 0f
-                    slide(dx)
+                    // Pulled down to dismiss: it fades as it gets there.
+                    alpha = if (downDismisses() && dy > 0) 1f - 0.6f * (dy / dp(SWIPE_DP * 2)).coerceIn(0f, 1f) else 1f
                 } else {
-                    offsetX = (dx * 0.3f).coerceIn(-dp(28f).toFloat(), dp(28f).toFloat())
+                    translationY = 0f
+                    // Short: the carousel (the neighbour peeks in). Past that, toward a dismiss:
+                    // the pill follows the finger further and fades.
+                    val far = if (dismissable) ((abs(dx) - dp(CAROUSEL_END_DP)) / (dp(LONG_SWIPE_DP) - dp(CAROUSEL_END_DP))).coerceIn(0f, 1f) else 0f
+                    if (carouselCount > 1) slide(dx, far) else slide(0f)
+                    val reach = if (dismissable) dp(LONG_SWIPE_DP) * 0.45f else dp(28f).toFloat()
+                    offsetX = (dx * if (carouselCount > 1) 0.3f * far else 0.45f).coerceIn(-reach, reach)
+                    alpha = 1f - 0.65f * far
                 }
                 translationX = baseX + offsetX
             }
@@ -461,14 +474,19 @@ class IslandView(context: Context) : FrameLayout(context) {
                 val dy = e.rawY - downY
                 val wasDragging = dragging
                 dragging = false
+                alpha = 1f
+                val sideways = abs(dx) > abs(dy)
                 when {
                     longPressed -> slide(0f)
-                    abs(dx) > abs(dy) && abs(dx) > dp(SWIPE_DP) -> {
+                    sideways && dismissable && abs(dx) > dp(LONG_SWIPE_DP) -> { slide(0f); onDismiss?.invoke() }
+                    sideways && abs(dx) > dp(SWIPE_DP) && carouselCount > 1 -> {
                         val step = if (dx < 0) +1 else -1
                         slideIn(step)
                         onSwipeSide?.invoke(step)
                     }
+                    sideways && abs(dx) > dp(SWIPE_DP) -> slide(0f) // one thing, a short swipe: nothing to turn to
                     dy < -dp(SWIPE_DP) -> { slide(0f); onSwipeUp?.invoke() }
+                    dy > dp(SWIPE_DP) && downDismisses() -> { slide(0f); onDismiss?.invoke() }
                     dy > dp(SWIPE_DP) -> { slide(0f); onSwipeDown?.invoke() }
                     !wasDragging -> performClick()
                     else -> slide(0f)
@@ -479,6 +497,7 @@ class IslandView(context: Context) : FrameLayout(context) {
                 translationY = 0f
                 offsetX = 0f
                 translationX = baseX
+                alpha = 1f
                 dragging = false
                 slide(0f)
             }
@@ -517,8 +536,12 @@ class IslandView(context: Context) : FrameLayout(context) {
 
     private fun content(): View = if (mode == Mode.EXPANDED) expandedSlot else compact
 
+    /** Swiping down dismisses (a notification, not opened up); else it opens the card. */
+    var downDismissesNow = false
+    private fun downDismisses() = dismissable && downDismissesNow && mode != Mode.EXPANDED
+
     /** The finger is [dx] sideways: the content follows it and fades, the neighbour fades in. */
-    private fun slide(dx: Float) {
+    private fun slide(dx: Float, far: Float = 0f) {
         val c = content()
         if (dx == 0f) {
             c.translationX = 0f
@@ -535,7 +558,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         other.visibility = View.GONE
         if (incoming.has) {
             incoming.visibility = View.VISIBLE
-            incoming.alpha = f
+            incoming.alpha = f * (1f - far) // heading for a dismiss, not the next one
             incoming.translationX = (if (dx < 0) 1 else -1) * dp(28f) * (1f - f)
         }
     }
@@ -634,6 +657,10 @@ class IslandView(context: Context) : FrameLayout(context) {
         const val MINIMAL_H_DP = 20f
         const val EXPANDED_MAX_W_DP = 380f
         const val SWIPE_DP = 28f
+        /** Sideways past this: a dismiss, not the carousel. */
+        const val LONG_SWIPE_DP = 140f
+        /** Where the carousel's range ends and the pull toward a dismiss begins. */
+        const val CAROUSEL_END_DP = 80f
         /** The most carousel dots shown. */
         const val MAX = 7
         const val BUBBLE_DP = 36f
