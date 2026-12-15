@@ -1,1 +1,109 @@
-# shiny-octo-happiness
+# Lookout
+
+Lookout is a pill shaped like the iPhone's Dynamic Island. It sits around the camera cutout and doubles as a universal search you can open over any app. Juice, the Searchlight mascot, rides along on the screen edge.
+
+Built for a Motorola Razr Fold (cover and inner screens) running Android 14+. It is a personal sideload and is not meant for the Play Store.
+
+- **Language/UI:** Kotlin and Jetpack Compose, minSdk 34, targetSdk 35
+- **Network:** none. The manifest has no `INTERNET` permission, and CI fails the build if one ever appears.
+- **APK:** each push builds a fresh APK and publishes it to the rolling **[`lookout-latest`](../../releases/tag/lookout-latest)** release.
+
+---
+
+## Install and setup
+
+1. **Download `lookout.apk`** from the `lookout-latest` release on the phone and open it. Allow your browser or file manager to install unknown apps when Android asks.
+2. **Allow restricted settings.** Android 13+ greys out accessibility and notification access for sideloaded apps. To allow them, open
+   *Settings › Apps › Lookout › ⋮ (top right) › Allow restricted settings*.
+   If ⋮ doesn't show yet, try step 3 once, then come back here. Lookout's home screen also has an **Open App info** button that goes straight there.
+3. **Turn on the overlay (accessibility):**
+   *Settings › Accessibility › Lookout overlay › On*.
+   This draws the pill, Juice and the search card over other apps. See [Privacy](#privacy) for exactly what it does and doesn't do.
+4. **Turn on notification access:**
+   *Settings › Notifications › Device & app notifications › Lookout › Allow*.
+   This powers music, call and timer live activities and notification peeks.
+   Lookout's home screen links straight to both screens and shows a tick once each one is on.
+5. **Stop Motorola from killing it (recommended):**
+   *Settings › Apps › Lookout › App battery usage › Unrestricted*.
+6. **Line up the pill:** in *Lookout › Pill*, the pill is outlined while you're on that screen. Use the sliders to fit it around the camera. **Do this once on the cover screen and once on the inner screen**; each screen remembers its own alignment. *Snap to camera* resets the pill to the cutout Android reports.
+7. **Optional, Quick Settings tiles:** pull down Quick Settings, tap ✏️ and add **Lookout search** and **Pause Lookout**.
+8. **Optional, power-button hold to search:**
+   - *Settings › Apps › Default apps › Digital assistant app › Default digital assistant app › Lookout*
+   - Motorola: also check *Settings › System › Gestures › Power button long press › Digital assistant*.
+
+Contacts, calendar and phone-call permissions are **not** requested up front. Each is asked for the first time you use that source, from a row in the results, and each source can be switched off in *Search sources*.
+
+## Using it
+
+| To | Do |
+|---|---|
+| Open search | Tap the pill or Juice, use the QS tile, or hold power (if Lookout is the assistant) |
+| Close search | Tap outside, swipe the card up, or press back |
+| Move Juice | Long-press him, drag, and let go. He snaps to the nearest edge, with a separate position on each screen. |
+| Media controls | Long-press the pill while music is playing |
+| Pause for an hour | *Pause 1 hour* on Lookout's home screen, or the *Pause Lookout* tile. Tap again to resume. |
+
+**Search examples**
+
+- `instgram` finds Instagram and offers "Did you mean". Tap it once and Lookout learns the correction.
+- `music`, `pay`, `maps`, `games`, `food`… list the apps in that category.
+- `/c` shows every app in swipeable category tabs. `/r` shows recently installed apps, newest first.
+- `sam` lists matching contacts with **call** and **text** buttons. It only calls when you tap the call button.
+- `today`, `tomorrow`, `fri`, `next monday`, `dec 25`, `25/12` show that day's events, with a **Join** button for Meet, Zoom, Teams, Webex and similar links.
+- `battery`, `hotspot`, `developer options`, `vpn`, `about phone`… open that Settings page.
+- `torch`, `wifi`, `bluetooth` or `dnd` turn the button at the end of the search bar into that toggle. `torch on` followed by enter flips it.
+- `12*7+3`, `20% of 85`, `sqrt 2`, `5 km`, `72 f to c`, `3 cups in ml`, `10 kg in lb` calculate as you type. Tap the result to copy it.
+- The last row searches the web or hands the query to YouTube, Spotify, Amazon, Maps or the Play Store. The receiving app does the networking, never Lookout.
+
+## Privacy
+
+- **No internet permission.** It is removed explicitly in the manifest, so a library can't add it, and CI checks the built APK.
+- No accounts, ads, analytics, crash reporting or tracking.
+- **Accessibility service.** It has two uses: hosting the overlay windows, and reading the *package name* of the foreground app from window-state events. The package name is used for hide rules (full-screen, games, apps you pick) and to show "Already open" when the app you search for is already in front. `canRetrieveWindowContent` is false, so it cannot read anything on screen. It performs no gestures or taps.
+- **Notification listener.** It feeds live activities, peeks, and the weather app's notification used for Juice's outfit. Nothing is saved.
+- **Backups.** They go only to a file you pick. Android's cloud backup is disabled for the app (`allowBackup=false`).
+- **Privacy receipt.** *Lookout › Privacy receipt* lists every permission with why it exists and its live state. It also shows the permissions read back from the installed manifest.
+
+## Fallbacks
+
+Some requested features hit limits Android puts on apps. Here is what Lookout does in each case:
+
+| Feature | Limit | What Lookout does |
+|---|---|---|
+| Wi-Fi switch | Apps can't toggle Wi-Fi on Android 10+ | Shows the live on/off state and opens the system **Wi-Fi panel** (a bottom sheet over the current app) |
+| Bluetooth switch | Apps can't silently toggle Bluetooth on Android 13+ | Shows the live state and opens **Bluetooth settings** |
+| Juice's weather outfits | Lookout has no internet, so it can't fetch a forecast | Reads the condition and temperature from a **weather app's notification** (auto-detected, or pick the app in *Juice › Weather*), or you set it by hand (Clear/Cold/Rain). Outfits stay off when there's no recent reading. |
+| Music waveform | A real audio waveform needs microphone-class permission (`RECORD_AUDIO`), which is too invasive | The waveform is **animated while playing** rather than driven by the audio |
+| Hiding over full-screen video and games | Lookout can't see the screen | Hides when the foreground app **hides the status bar**, when Android tags the app as a **game**, or when it's on your hidden-apps list. Detection depends on what apps report, so add stubborn apps to *Hide over these apps*. |
+| Timer/stopwatch pill | There's no public API for other apps' timers | Read from the clock app's **ongoing notification**. It ticks live if the notification exposes a chronometer; otherwise it shows the notification's text (e.g. "Paused"). |
+| Call timer | Reading call state directly needs phone-state permission | Read from the dialer's **ongoing call notification** |
+| Calling from a contact row | Placing a call needs `CALL_PHONE` | Requested the first time you tap call. If you decline, the **dialer opens with the number filled in**. |
+| Currency conversion | Needs live rates from the network | Not offered. Units, temperature, data, time, area and speed all work offline. |
+| Power-button hold | Only the default assistant app receives it | Lookout registers as a minimal **assistant** (no voice, ignores screen context). Choose it in Default apps (setup step 8). |
+| Pill on the lock screen | Overlays over the keyguard are a security risk | The pill and Juice hide while the phone is locked |
+
+## Building locally
+
+```bash
+./gradlew assembleRelease          # app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest        # fuzzy matching, calculator, units, dates, switches
+LOOKOUT_SNAPSHOTS=1 ./gradlew testDebugUnitTest --tests '*SnapshotTest*'   # renders Juice and pill previews to app/build/snapshots
+```
+
+Needs JDK 17+ and the Android SDK (platform 35).
+
+**Signing key.** Release builds are signed with `app/lookout.keystore`, which is committed to the repo. This keeps every CI build installable over the previous one. It is fine for a personal sideload, but anyone with repo access can sign an APK as "Lookout", so don't reuse the key for anything else. If the repo is public, consider moving it to a GitHub secret.
+
+## Project layout
+
+```
+app/src/main/java/dev/searchlight/lookout/
+  overlay/   OverlayService (accessibility), PillWindow, JuiceWindow, SearchWindow
+  live/      Notification listener, battery/ringer/DND/headphone monitors, LiveStore
+  search/    Fuzzy matcher, app index, categories, settings catalog, calc, units, dates, engine
+  system/    Torch, switches, haptics, QS tiles
+  assist/    Minimal VoiceInteractionService for the assistant gesture
+  ui/        Theme, Juice (Canvas), pill, search card, settings screens
+```
+
+See [CHANGELOG.md](CHANGELOG.md) for per-build changes.

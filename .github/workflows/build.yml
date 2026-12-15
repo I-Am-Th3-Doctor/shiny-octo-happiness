@@ -1,0 +1,74 @@
+name: Build Lookout
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lookout-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 30
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Privacy check — no network permission in the APK
+        run: |
+          AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$AAPT2" dump permissions "$APK" | tee perms.txt
+          if grep -Eq "android.permission.(INTERNET|ACCESS_NETWORK_STATE)" perms.txt; then
+            echo "::error::Network permission found in APK"; exit 1
+          fi
+
+      - name: Prepare release notes
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk lookout.apk
+          {
+            echo "Rolling build #${GITHUB_RUN_NUMBER} from \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA::7}"
+            echo
+            echo "### Changes in this build"
+            git log -10 --pretty='- %s' "$GITHUB_SHA"
+            echo
+            echo "### Changelog"
+            awk '/^## /{n++} n==1' CHANGELOG.md
+            echo
+            echo "Install: download \`lookout.apk\` on the phone and open it. Setup steps are in the README."
+          } > notes.md
+          cat notes.md
+
+      - name: Publish rolling release lookout-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete lookout-latest --yes --cleanup-tag || true
+          gh release create lookout-latest lookout.apk \
+            --title "Lookout (latest build #${GITHUB_RUN_NUMBER})" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA" \
+            --prerelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lookout-apk
+          path: lookout.apk

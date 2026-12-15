@@ -1,0 +1,272 @@
+package dev.searchlight.lookout.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Which physical screen of the foldable we're on. Alignment/position is stored per screen. */
+enum class ScreenKind(val key: String, val title: String) {
+    COVER("cover", "Cover screen"),
+    INNER("inner", "Inner screen");
+
+    companion object {
+        fun of(config: Configuration): ScreenKind =
+            if (config.smallestScreenWidthDp >= 600) INNER else COVER
+    }
+}
+
+enum class ThemeMode(val key: String, val title: String) {
+    BLACK("black", "True Black"),
+    YOU("you", "Material You"),
+    LIGHT("light", "Light"),
+}
+
+enum class AccentSlot(val key: String, val title: String, val default: Long) {
+    IDLE("idle", "Idle pill", 0xFFFFD54A),
+    SEARCH("search", "Search", 0xFFFFD54A),
+    CHARGING("charging", "Charging", 0xFF4CD964),
+    MUSIC("music", "Music", 0xFFFF5E8A),
+    CALL("call", "Call", 0xFF34C759),
+    TIMER("timer", "Timer / stopwatch", 0xFFFF9F0A),
+    NOTIFY("notify", "Notifications & alerts", 0xFF64B5F6),
+}
+
+enum class LiveKind(val key: String, val title: String) {
+    CHARGING("charging", "Charging"),
+    MUSIC("music", "Music playing"),
+    TIMER("timer", "Timer & stopwatch"),
+    CALL("call", "Ongoing call"),
+    RINGER("ringer", "Silent / vibrate / Do Not Disturb"),
+    HEADPHONES("headphones", "Headphones connected"),
+    NOTIFICATIONS("notifications", "Notification peeks"),
+}
+
+enum class SourceKind(val key: String, val title: String, val subtitle: String) {
+    APPS("apps", "Apps", "Fuzzy, typo-tolerant app search with categories"),
+    CONTACTS("contacts", "Contacts", "Names with inline call and text buttons"),
+    CALENDAR("calendar", "Calendar", "\"today\", \"tomorrow\", weekdays and dates"),
+    SETTINGS("settings", "Android settings", "Jump straight to a Settings page"),
+    SWITCHES("switches", "Quick switches", "Torch, Wi-Fi, Bluetooth, Do Not Disturb"),
+    CALCULATOR("calculator", "Calculator & units", "Inline maths and unit conversions"),
+    HANDOFF("handoff", "Web & in-app handoff", "Pass the query to your browser or other apps"),
+}
+
+enum class Attire(val key: String, val title: String) {
+    SUNGLASSES("sunglasses", "Sunglasses on clear days"),
+    SCARF("scarf", "Scarf when it's cold"),
+    UMBRELLA("umbrella", "Umbrella when it rains"),
+    HEADPHONES("headphones", "Headphones with music"),
+    SLEEPY("sleepy", "Sleepy at night"),
+}
+
+enum class WeatherMode(val key: String, val title: String) {
+    AUTO("auto", "From weather app"),
+    CLEAR("clear", "Clear"),
+    COLD("cold", "Cold"),
+    RAIN("rain", "Rain"),
+    OFF("off", "Off"),
+}
+
+/**
+ * All settings live in one SharedPreferences file so backup/restore is a straight dump.
+ * [version] ticks on every change so Compose and the overlay can react.
+ */
+class Prefs(context: Context) {
+    val sp: SharedPreferences = context.getSharedPreferences("lookout", Context.MODE_PRIVATE)
+    private val _version = MutableStateFlow(0L)
+    val version: StateFlow<Long> = _version
+
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> _version.value++ }
+
+    init {
+        sp.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    private fun b(k: String, d: Boolean) = sp.getBoolean(k, d)
+    private fun setB(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
+    private fun f(k: String, d: Float) = sp.getFloat(k, d)
+    private fun setF(k: String, v: Float) = sp.edit().putFloat(k, v).apply()
+
+    // ---- search sources
+    fun source(s: SourceKind) = b("src_${s.key}", true)
+    fun setSource(s: SourceKind, on: Boolean) = setB("src_${s.key}", on)
+
+    // ---- live activities
+    fun live(k: LiveKind) = b("live_${k.key}", true)
+    fun setLive(k: LiveKind, on: Boolean) = setB("live_${k.key}", on)
+
+    // ---- look
+    var theme: ThemeMode
+        get() = ThemeMode.entries.firstOrNull { it.key == sp.getString("theme", "black") } ?: ThemeMode.BLACK
+        set(v) = sp.edit().putString("theme", v.key).apply()
+
+    fun accent(slot: AccentSlot): Int = sp.getInt("accent_${slot.key}", slot.default.toInt())
+    fun setAccent(slot: AccentSlot, color: Int) = sp.edit().putInt("accent_${slot.key}", color).apply()
+
+    var haptics: Boolean
+        get() = b("haptics", true)
+        set(v) = setB("haptics", v)
+
+    // ---- pill
+    var pillEnabled: Boolean
+        get() = b("pill_enabled", true)
+        set(v) = setB("pill_enabled", v)
+    var pillIdleVisible: Boolean
+        get() = b("pill_idle_visible", true)
+        set(v) = setB("pill_idle_visible", v)
+    var hidePillLandscape: Boolean
+        get() = b("pill_hide_landscape", true)
+        set(v) = setB("pill_hide_landscape", v)
+
+    fun pillX(s: ScreenKind) = f("pill_x_${s.key}", 0f)
+    fun pillY(s: ScreenKind) = f("pill_y_${s.key}", 0f)
+    fun pillW(s: ScreenKind) = f("pill_w_${s.key}", 112f)
+    fun pillH(s: ScreenKind) = f("pill_h_${s.key}", 34f)
+    fun setPillX(s: ScreenKind, v: Float) = setF("pill_x_${s.key}", v)
+    fun setPillY(s: ScreenKind, v: Float) = setF("pill_y_${s.key}", v)
+    fun setPillW(s: ScreenKind, v: Float) = setF("pill_w_${s.key}", v)
+    fun setPillH(s: ScreenKind, v: Float) = setF("pill_h_${s.key}", v)
+    fun resetPill(s: ScreenKind) = sp.edit()
+        .remove("pill_x_${s.key}").remove("pill_y_${s.key}")
+        .remove("pill_w_${s.key}").remove("pill_h_${s.key}").apply()
+
+    // ---- Juice
+    var juiceEnabled: Boolean
+        get() = b("juice_enabled", true)
+        set(v) = setB("juice_enabled", v)
+    var juiceSize: Float
+        get() = f("juice_size", 56f)
+        set(v) = setF("juice_size", v)
+    var attireEnabled: Boolean
+        get() = b("attire_enabled", true)
+        set(v) = setB("attire_enabled", v)
+
+    fun attire(a: Attire) = b("attire_${a.key}", true)
+    fun setAttire(a: Attire, on: Boolean) = setB("attire_${a.key}", on)
+
+    fun juiceRight(s: ScreenKind) = b("juice_right_${s.key}", true)
+    fun setJuiceRight(s: ScreenKind, right: Boolean) = setB("juice_right_${s.key}", right)
+    fun juiceY(s: ScreenKind) = f("juice_y_${s.key}", 0.42f)
+    fun setJuiceY(s: ScreenKind, v: Float) = setF("juice_y_${s.key}", v)
+    fun resetJuice(s: ScreenKind) = sp.edit().remove("juice_right_${s.key}").remove("juice_y_${s.key}").apply()
+
+    var weatherMode: WeatherMode
+        get() = WeatherMode.entries.firstOrNull { it.key == sp.getString("weather_mode", "auto") } ?: WeatherMode.AUTO
+        set(v) = sp.edit().putString("weather_mode", v.key).apply()
+    var weatherPkg: String?
+        get() = sp.getString("weather_pkg", null)
+        set(v) = sp.edit().putString("weather_pkg", v).apply()
+
+    // ---- hide rules (apply to pill and Juice)
+    var hideFullscreen: Boolean
+        get() = b("hide_fullscreen", true)
+        set(v) = setB("hide_fullscreen", v)
+    var hideGames: Boolean
+        get() = b("hide_games", true)
+        set(v) = setB("hide_games", v)
+    var hideJuiceLandscape: Boolean
+        get() = b("hide_juice_landscape", true)
+        set(v) = setB("hide_juice_landscape", v)
+    var hiddenPkgs: Set<String>
+        get() = sp.getStringSet("hidden_pkgs", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("hidden_pkgs", v).apply()
+
+    // ---- pause
+    var pausedUntil: Long
+        get() = sp.getLong("paused_until", 0L)
+        set(v) = sp.edit().putLong("paused_until", v).apply()
+    val isPaused get() = System.currentTimeMillis() < pausedUntil
+
+    fun pauseOneHour() { pausedUntil = System.currentTimeMillis() + 60 * 60 * 1000L }
+    fun resume() { pausedUntil = 0L }
+
+    // ---- learned corrections: normalized query -> package
+    val corrections: Map<String, String>
+        get() = readMap("corrections").mapValues { it.value.toString() }
+
+    fun learn(query: String, pkg: String) {
+        if (query.isBlank()) return
+        val m = JSONObject(sp.getString("corrections", "{}")!!)
+        m.put(query, pkg)
+        sp.edit().putString("corrections", m.toString()).apply()
+    }
+
+    fun clearCorrections() = sp.edit().remove("corrections").apply()
+
+    // ---- launch counts for "frequent" suggestions
+    val launchCounts: Map<String, Int>
+        get() = readMap("launch_counts").mapValues { (it.value as? Number)?.toInt() ?: 0 }
+
+    fun recordLaunch(pkg: String) {
+        val m = JSONObject(sp.getString("launch_counts", "{}")!!)
+        m.put(pkg, m.optInt(pkg, 0) + 1)
+        sp.edit().putString("launch_counts", m.toString()).apply()
+    }
+
+    private fun readMap(key: String): Map<String, Any> {
+        val o = runCatching { JSONObject(sp.getString(key, "{}")!!) }.getOrElse { JSONObject() }
+        return o.keys().asSequence().associateWith { o.get(it) }
+    }
+
+    // ---- backup / restore
+    fun exportJson(): String {
+        val out = JSONObject()
+        out.put("app", "lookout")
+        out.put("format", 1)
+        out.put("exportedAt", System.currentTimeMillis())
+        val p = JSONObject()
+        for ((k, v) in sp.all) {
+            if (k == "paused_until") continue
+            val e = JSONObject()
+            when (v) {
+                is Boolean -> e.put("t", "b").put("v", v)
+                is Int -> e.put("t", "i").put("v", v)
+                is Long -> e.put("t", "l").put("v", v)
+                is Float -> e.put("t", "f").put("v", v.toDouble())
+                is String -> e.put("t", "s").put("v", v)
+                is Set<*> -> e.put("t", "ss").put("v", JSONArray(v.map { it.toString() }))
+                else -> continue
+            }
+            p.put(k, e)
+        }
+        out.put("prefs", p)
+        return out.toString(2)
+    }
+
+    /** Returns number of restored keys, or -1 if the file isn't a Lookout backup. */
+    fun importJson(text: String): Int {
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return -1
+        if (root.optString("app") != "lookout") return -1
+        val p = root.optJSONObject("prefs") ?: return -1
+        val ed = sp.edit().clear()
+        var n = 0
+        for (k in p.keys()) {
+            val e = p.getJSONObject(k)
+            when (e.optString("t")) {
+                "b" -> ed.putBoolean(k, e.getBoolean("v"))
+                "i" -> ed.putInt(k, e.getInt("v"))
+                "l" -> ed.putLong(k, e.getLong("v"))
+                "f" -> ed.putFloat(k, e.getDouble("v").toFloat())
+                "s" -> ed.putString(k, e.getString("v"))
+                "ss" -> {
+                    val a = e.getJSONArray("v")
+                    ed.putStringSet(k, (0 until a.length()).map { a.getString(it) }.toSet())
+                }
+                else -> continue
+            }
+            n++
+        }
+        ed.apply()
+        return n
+    }
+}
+
+/** Call at the top of a composable to recompose whenever any setting changes. */
+@Composable
+fun Prefs.observe(): Long = version.collectAsState().value

@@ -1,0 +1,86 @@
+package dev.searchlight.lookout.overlay
+
+import android.content.Context
+import android.graphics.PixelFormat
+import android.view.Display
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+
+/** Gives a ComposeView living in a bare overlay window the lifecycle owners Compose expects. */
+class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+    private val registry = LifecycleRegistry(this)
+    private val saved = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = registry
+    override val savedStateRegistry: SavedStateRegistry get() = saved.savedStateRegistry
+    override val viewModelStore = ViewModelStore()
+
+    fun start(view: View) {
+        saved.performRestore(null)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        view.setViewTreeLifecycleOwner(this)
+        view.setViewTreeSavedStateRegistryOwner(this)
+        view.setViewTreeViewModelStoreOwner(this)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    fun destroy() {
+        if (registry.currentState == Lifecycle.State.DESTROYED) return
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        viewModelStore.clear()
+    }
+}
+
+/** Root view for overlay windows; routes the back key to [onBack]. */
+class OverlayRoot(ctx: Context, private val onBack: (() -> Unit)? = null) : FrameLayout(ctx) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (onBack != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack.invoke()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}
+
+fun overlayParams(focusable: Boolean): WindowManager.LayoutParams {
+    var flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+    if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+    return WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        flags,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        fitInsetsTypes = 0
+        title = "Lookout"
+    }
+}
+
+/** Ask for the panel's highest refresh rate at the current resolution (120 Hz on the Razr). */
+fun WindowManager.LayoutParams.preferHighRefresh(display: Display?) {
+    val d = display ?: return
+    val cur = d.mode
+    val best = d.supportedModes
+        .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+        .maxByOrNull { it.refreshRate } ?: return
+    preferredDisplayModeId = best.modeId
+    preferredRefreshRate = best.refreshRate
+}
