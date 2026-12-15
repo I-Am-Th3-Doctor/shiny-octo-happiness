@@ -38,7 +38,7 @@ import kotlin.math.sin
  * or a small idle pill with nothing going on; compact (an icon or artwork, a few words, for
  * media a waveform and play/pause); expanded on a tap (a full card, built by the controller).
  * Swipe up: collapse. Swipe down: expand (or, for docked media, the tile goes back). Swipe
- * sideways: the next activity (or, with just one, dismiss it). Long-press: the quick panel.
+ * sideways: the next activity (or, with just one, dismiss it). Long-press: the full card (like a tap on the compact pill).
  */
 class IslandView(context: Context) : FrameLayout(context) {
 
@@ -331,7 +331,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
     }
 
-    /** Where the controller centred the pill (under the cutout, calibrated), px. */
+    /** Where the controller centred the pill (under the cutout), px. */
     private var baseX = 0f
     private var offsetX = 0f
 

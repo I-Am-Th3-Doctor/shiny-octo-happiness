@@ -83,30 +83,15 @@ object IslandModel {
     /**
      * Where the pill's centre goes across the screen: under the camera cutout when the cutout is
      * near the middle of the top edge (within a fifth of the width), else the screen's middle.
-     * Plus the nudge calibrated for this display. All in px of the screen.
+     * In px of the screen.
      */
-    fun centreX(screenWidth: Int, cutoutLeft: Int?, cutoutRight: Int?, nudgePx: Int): Float {
+    fun centreX(screenWidth: Int, cutoutLeft: Int?, cutoutRight: Int?): Float {
         val middle = screenWidth / 2f
         val cutout = if (cutoutLeft != null && cutoutRight != null && cutoutRight > cutoutLeft) (cutoutLeft + cutoutRight) / 2f else null
         val base = if (cutout != null && abs(cutout - middle) <= screenWidth / 5f) cutout else middle
-        return base + nudgePx
+        return base
     }
 
-    /** The key a display's calibration is kept under: the cover and inner screens differ in width. */
-    fun displayKey(smallestWidthDp: Int, widthDp: Int, heightDp: Int): String =
-        "sw$smallestWidthDp-${max(widthDp, heightDp)}"
-
-    /** A calibration nudge kept as "x,y" (dp); 0,0 when missing or unreadable. */
-    fun parseNudge(s: String?): Pair<Int, Int> {
-        val parts = s?.split(',') ?: return 0 to 0
-        val x = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: return 0 to 0
-        val y = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: return 0 to 0
-        return x.coerceIn(-NUDGE_MAX_DP, NUDGE_MAX_DP) to y.coerceIn(-NUDGE_MAX_DP, NUDGE_MAX_DP)
-    }
-
-    fun formatNudge(x: Int, y: Int): String = "${x.coerceIn(-NUDGE_MAX_DP, NUDGE_MAX_DP)},${y.coerceIn(-NUDGE_MAX_DP, NUDGE_MAX_DP)}"
-
-    const val NUDGE_MAX_DP = 60
 
     // ------------------------------------------------------------------ colours
 

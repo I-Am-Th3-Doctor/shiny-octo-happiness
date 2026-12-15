@@ -226,9 +226,6 @@ class Prefs(context: Context) {
         get() = sp.getStringSet(KEY_ISLAND_COLORS, null)?.toSet().orEmpty()
         set(value) = sp.edit().putStringSet(KEY_ISLAND_COLORS, value).apply()
 
-    /** The island's position nudge ("x,y" dp) for one display (the cover and inner screens each have their own). */
-    fun islandNudge(display: String): String? = sp.getString(KEY_ISLAND_NUDGE + display, null)
-    fun setIslandNudge(display: String, value: String?) = sp.edit().putString(KEY_ISLAND_NUDGE + display, value).apply()
 
     /** Package name of the music app the Music tile binds to; null = whatever is playing. */
     var defaultMusicPackage: String?
@@ -629,7 +626,6 @@ class Prefs(context: Context) {
         private const val KEY_ISLAND_NOTES = "island_notifications"
         private const val KEY_ISLAND_MUTED = "island_muted_apps"
         private const val KEY_ISLAND_COLORS = "island_app_colors"
-        private const val KEY_ISLAND_NUDGE = "island_nudge_"
         private const val KEY_MUSIC_PACKAGE = "music_default_package"
         private const val KEY_QA_SLOTS = "quick_action_slots"
         private const val KEY_LEGACY_WIDGETS = "widgets"

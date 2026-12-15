@@ -49,9 +49,11 @@ import kotlin.math.hypot
  * Home's island: the live activities ([IslandModel] orders them), from the Music tile's own
  * media session, the notification listener ([IslandFeed]: calls, alarms, timers, navigation,
  * live updates, notifications), the battery, Bluetooth audio devices, screen recording and the
- * weather; its taps, swipes, carousel and side bubble; the long-press panel ([IslandPanel]);
- * where it sits (under the camera, calibrated per display); and dragging the playing Music
- * tile into it ([MusicCard.DragHandler]).
+ * weather; its taps, long-press, swipes, carousel and side bubble; where it sits (under the
+ * camera); and dragging the playing Music tile into it ([MusicCard.DragHandler]).
+ *
+ * It only reacts: it shows what's going on and nothing else (no button grid; quick toggles
+ * stay in Android's Quick Settings).
  *
  * Docked, the tile leaves the strip and the island carries its artwork, title, a waveform and
  * controls, all through the tile's same MediaController (the session is never restarted or
@@ -72,13 +74,10 @@ class IslandController(
     private val musicInStrip: () -> Boolean,
     /** Docked or back: the strip is rebuilt without, or with, the Music tile. */
     private val onDockChanged: (docked: Boolean) -> Unit,
-    /** The panel's clipboard "Search". */
-    onSearch: (String) -> Unit,
 ) : MusicCard.DragHandler {
 
     val view = IslandView(activity)
     private val bubble = IslandBubble(activity)
-    private val panel = IslandPanel(activity, onSearch, ::nudge)
     private val prefs get() = activity.searchlight.prefs
     private val main = Handler(Looper.getMainLooper())
     private val density = activity.resources.displayMetrics.density
@@ -115,7 +114,7 @@ class IslandController(
     }
 
     init {
-        root.clipToPadding = false // a nudge up can take the pill round the camera, into the status bar
+        root.clipToPadding = false // the pill grows as a drop target: let it reach into the status bar
         root.addView(view, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, dp(IslandView.COMPACT_DP).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL,
         ).apply { topMargin = dp(TOP_DP).toInt() })
@@ -125,7 +124,8 @@ class IslandController(
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
 
         view.onTap = ::tap
-        view.onLongPress = { panel.show(view) }
+        // Long-press: straight to the full card for what's showing (with nothing going on, nothing).
+        view.onLongPress = ::expandNow
         view.onSwipeUp = {
             if (expanded) expanded = false else collapsed = true
             render()
@@ -174,14 +174,12 @@ class IslandController(
         stopRecording()
         main.removeCallbacks(tick)
         main.removeCallbacks(headsUpEnd)
-        panel.dismiss()
         expanded = false
     }
 
     /** Arranging widgets: the island steps aside (the edit pill uses its lane). */
     fun setEditing(on: Boolean) {
         editing = on
-        if (on) panel.dismiss()
         render()
         music()?.render()
     }
@@ -315,30 +313,15 @@ class IslandController(
 
     // ------------------------------------------------------------------ where it sits
 
-    /** The display this is (the cover and the inner screen differ): its calibration key. */
-    private fun displayKey(): String {
-        val c = activity.resources.configuration
-        return IslandModel.displayKey(c.smallestScreenWidthDp, c.screenWidthDp, c.screenHeightDp)
-    }
-
-    private fun nudge(): Pair<Int, Int> = IslandModel.parseNudge(prefs.islandNudge(displayKey()))
-
-    private fun nudge(dx: Int, dy: Int, reset: Boolean) {
-        val (x, y) = nudge()
-        prefs.setIslandNudge(displayKey(), if (reset) null else IslandModel.formatNudge(x + dx, y + dy))
-        place()
-    }
-
-    /** Under the camera when it's near the middle, else centred; plus this display's nudge. */
+    /** Under the camera when it's near the middle, else centred. Fixed: it isn't movable. */
     private fun place() {
         if (root.width == 0) return
-        val (nx, ny) = nudge()
         val loc = IntArray(2).also { root.getLocationInWindow(it) }
         val naturalCentre = loc[0] + root.paddingLeft + (root.width - root.paddingLeft - root.paddingRight) / 2f
         val cutout = root.rootWindowInsets?.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty }
-        val target = IslandModel.centreX(root.rootView.width, cutout?.left, cutout?.right, dp(nx.toFloat()).toInt())
+        val target = IslandModel.centreX(root.rootView.width, cutout?.left, cutout?.right)
         view.setBaseX(target - naturalCentre)
-        val top = dp(TOP_DP + ny).toInt()
+        val top = dp(TOP_DP).toInt()
         for (v in listOf(view, bubble)) {
             val lp = v.layoutParams as FrameLayout.LayoutParams
             if (lp.topMargin != top) { lp.topMargin = top; v.layoutParams = lp }
@@ -420,7 +403,6 @@ class IslandController(
             activity.resources.configuration.smallestScreenWidthDp,
         )
         if (off) {
-            panel.dismiss()
             view.setMode(IslandView.Mode.HIDDEN)
             bubble.visibility = View.GONE
             return
@@ -791,6 +773,14 @@ class IslandController(
 
     // ------------------------------------------------------------------ gestures
 
+    /** Long-press: the full card for the front activity, from the minimal or compact pill. */
+    private fun expandNow() {
+        if (front == null || view.mode == IslandView.Mode.EXPANDED) return
+        collapsed = false
+        expanded = true
+        render()
+    }
+
     private fun tap() {
         val f = front
         when {
@@ -935,7 +925,6 @@ class IslandController(
 
     /** A picture of the tile over it, on the root, for the drag; the tile itself dims. */
     private fun lift(card: View, rawX: Float, rawY: Float) {
-        panel.dismiss()
         val rootLoc = IntArray(2).also { root.getLocationOnScreen(it) }
         val cardLoc = IntArray(2).also { card.getLocationOnScreen(it) }
         val bmp = Bitmap.createBitmap(card.width.coerceAtLeast(1), card.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)

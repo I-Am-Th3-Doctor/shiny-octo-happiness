@@ -161,11 +161,6 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             music = { cards.firstOrNull { it is MusicCard } as MusicCard? },
             musicInStrip = { tiles().any { it is MusicCard } },
             onDockChanged = ::onMusicDockChanged,
-            onSearch = { text ->
-                binding.searchInput.setText(text)
-                binding.searchInput.setSelection(binding.searchInput.text.length)
-                showKeyboard()
-            },
         )
         calendarActions = io.github.iamth3doctor.searchlight.widgets.CalendarEventActions(
             this, prefs, io.github.iamth3doctor.searchlight.calendar.CalendarWriter(this),

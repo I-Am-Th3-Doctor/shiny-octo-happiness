@@ -85,20 +85,11 @@ class IslandModelTest {
 
     @Test
     fun itCentresUnderAMiddleCutoutElseOnTheScreen() {
-        assertEquals(500f, IslandModel.centreX(1000, 480, 520, 0), 0f)
-        assertEquals(530f, IslandModel.centreX(1000, 510, 550, 0), 0f)
+        assertEquals(500f, IslandModel.centreX(1000, 480, 520), 0f)
+        assertEquals(530f, IslandModel.centreX(1000, 510, 550), 0f)
         // A corner camera: the screen's middle.
-        assertEquals(500f, IslandModel.centreX(1000, 880, 940, 0), 0f)
-        assertEquals(500f, IslandModel.centreX(1000, null, null, 0), 0f)
-        assertEquals(512f, IslandModel.centreX(1000, null, null, 12), 0f)
-    }
-
-    @Test
-    fun nudgesRoundTripAndStayInRange() {
-        assertEquals(4 to -2, IslandModel.parseNudge(IslandModel.formatNudge(4, -2)))
-        assertEquals(0 to 0, IslandModel.parseNudge(null))
-        assertEquals(0 to 0, IslandModel.parseNudge("x,1"))
-        assertEquals(IslandModel.NUDGE_MAX_DP to 0, IslandModel.parseNudge("999,0"))
+        assertEquals(500f, IslandModel.centreX(1000, 880, 940), 0f)
+        assertEquals(500f, IslandModel.centreX(1000, null, null), 0f)
     }
 
     @Test

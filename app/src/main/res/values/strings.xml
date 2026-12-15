@@ -830,30 +830,10 @@
     <string name="island_sent">Sent</string>
     <string name="island_seek">Position in the track</string>
     <string name="island_weather_open">Open Weather</string>
-    <string name="island_qa_calculator">Calculator</string>
-    <string name="island_qa_clipboard">Clipboard</string>
-    <string name="island_qa_note">New note</string>
-    <string name="island_qa_flashlight">Flashlight</string>
-    <string name="island_qa_position">Position</string>
-    <string name="island_qa_none">Nothing on this phone opens that</string>
-    <string name="island_qa_no_notes">No notes app found</string>
-    <string name="island_qa_clipboard_empty">The clipboard is empty</string>
-    <string name="island_qa_search">Search</string>
-    <string name="island_qa_share">Share</string>
-    <string name="island_qa_no_torch">The flashlight isn\'t available</string>
-    <string name="island_qa_dnd_on">Do Not Disturb on</string>
-    <string name="island_qa_dnd_off">Do Not Disturb off</string>
-    <string name="island_position_help">Nudge the island so it sits right under this screen\'s camera. The cover screen and the inner screen each keep their own position.</string>
-    <string name="island_position_up">Move up</string>
-    <string name="island_position_down">Move down</string>
-    <string name="island_position_left">Move left</string>
-    <string name="island_position_right">Move right</string>
-    <string name="island_position_reset">Automatic position</string>
-    <string name="island_position_done">Done</string>
 
     <!-- Widget Center: the island -->
     <string name="wc_section_island">Island</string>
-    <string name="wc_island_help">A pill at the top of home for what\'s going on now: calls, alarms, timers, music, directions, charging, headphones and new notifications. Tap to open it up, swipe up to tuck it away, swipe sideways for the next thing, long-press for quick actions. Long-press the playing Music tile and drag it up to put it in the island.</string>
+    <string name="wc_island_help">A pill at the top of home for what\'s going on now: calls, alarms, timers, music, directions, charging, headphones and new notifications. Tap to open it up, swipe up to tuck it away, swipe sideways for the next thing, long-press to open it in full. Hold the playing Music tile and drag it up, or tap its island button, to put it in the island.</string>
     <string name="wc_island_on">Show the island</string>
     <string name="wc_island_idle">With nothing going on</string>
     <string name="wc_island_idle_hidden">Hidden</string>
@@ -888,5 +868,5 @@
     <string name="wc_island_headphones">Headphone battery</string>
     <string name="wc_island_headphones_on">On: shown when a headset connects</string>
     <string name="wc_island_headphones_off">Off: tap to allow Bluetooth access (only the headset\'s name and battery are read)</string>
-    <string name="wc_island_position_help">To line the island up with the camera on this screen, long-press it and choose Position. Videos: an app that supports picture-in-picture puts itself there when you go home; the island carries its controls and opens the app, and never shows another app\'s video itself.</string>
+    <string name="wc_island_video_help">Videos: an app that supports picture-in-picture puts itself there when you go home; the island carries its controls and opens the app, and never shows another app\'s video itself.</string>
 </resources>

@@ -268,7 +268,7 @@ class WidgetCenterActivity : Activity() {
         row(getString(R.string.wc_island_headphones), getString(if (btOn) R.string.wc_island_headphones_on else R.string.wc_island_headphones_off)) {
             if (!btOn) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQUEST_BLUETOOTH)
         }
-        help(R.string.wc_island_position_help)
+        help(R.string.wc_island_video_help)
     }
 
     private fun idleLabel(i: io.github.iamth3doctor.searchlight.island.IslandModel.Idle) = when (i) {

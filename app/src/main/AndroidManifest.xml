@@ -72,11 +72,6 @@
 
     <!-- Android 11+ package visibility: let us see every launchable app. -->
     <queries>
-        <!-- The island's quick panel: "New note" (Keep and other notes apps). -->
-        <intent>
-            <action android:name="com.google.android.gms.actions.CREATE_NOTE" />
-            <data android:mimeType="text/plain" />
-        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
