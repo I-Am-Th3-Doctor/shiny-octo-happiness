@@ -43,19 +43,39 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
     var onMediaChanged: (() -> Unit)? = null
 
     /**
-     * Long-press and drag the tile while music plays: the island takes it ([DragHandler]). The
-     * session isn't touched: the island uses this tile's own [mediaController].
+     * Hold the tile and drag it up while something plays, or tap its "minimize to the island"
+     * button: the island takes it ([DragHandler]). The session isn't touched: the island uses
+     * this tile's own [mediaController], so playback carries on as it was.
      */
     interface DragHandler {
         fun canStart(): Boolean
         fun start(card: View, rawX: Float, rawY: Float)
         fun move(rawX: Float, rawY: Float)
         fun end(rawX: Float, rawY: Float, cancelled: Boolean)
+        /** The button: straight into the island, the same animation as a drop. */
+        fun dockNow(card: View)
     }
     var dragHandler: DragHandler? = null
+        set(value) { field = value; render() }
     private var dragging = false
+    private var downRawX = 0f
+    private var downRawY = 0f
     private var lastRawX = 0f
     private var lastRawY = 0f
+    private var holdCard: View? = null
+
+    /** The finger stayed down on the tile: lift it and hand the rest of the touch to the island. */
+    private val hold = Runnable {
+        val card = holdCard ?: return@Runnable
+        val h = dragHandler ?: return@Runnable
+        if (controller == null || !h.canStart()) return@Runnable
+        dragging = true
+        card.parent?.requestDisallowInterceptTouchEvent(true) // the strip mustn't take it as a page swipe
+        card.cancelLongPress()
+        card.isPressed = false
+        card.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        h.start(card, lastRawX, lastRawY)
+    }
 
     /** The session this tile follows (the same object the island drives: never a second one). */
     val mediaController: MediaController? get() = controller
@@ -76,8 +96,14 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
     private lateinit var prev: ImageButton
     private lateinit var playPause: ImageButton
     private lateinit var next: ImageButton
+    private lateinit var toIsland: ImageButton
 
     override val layout = R.layout.card_music
+
+    private companion object {
+        /** How long a finger rests on the tile before it lifts for the drag. */
+        const val HOLD_MS = 350L
+    }
     override val minRowWidth = R.dimen.size_tile_min_music
     override val rowFlexible = true
 
@@ -112,29 +138,48 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         }
         val card = root.findViewById<View>(R.id.card)
         card.setOnClickListener { openPlayer() }
-        // Long-press while playing: lift the tile and drag it up to the island.
-        card.setOnLongClickListener { v ->
-            val h = dragHandler
-            if (!isPlaying || h == null || !h.canStart()) return@setOnLongClickListener false
-            dragging = true
-            v.parent?.requestDisallowInterceptTouchEvent(true) // the strip mustn't take it as a page swipe
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            h.start(v, lastRawX, lastRawY)
-            true
-        }
+        toIsland = root.findViewById(R.id.musicToIsland)
+        toIsland.setOnClickListener { dragHandler?.takeIf { controller != null && it.canStart() }?.dockNow(card) }
+        // Hold (our own timer, not the view's long-click, which the strip's scrolling can
+        // swallow) while something plays: the tile lifts, and the same finger drags it up to
+        // the island. A quick tap is still a tap (opens the player).
+        val slop = android.view.ViewConfiguration.get(activity).scaledTouchSlop
+        card.isLongClickable = false
         card.setOnTouchListener { v, e ->
             lastRawX = e.rawX
             lastRawY = e.rawY
-            if (!dragging) return@setOnTouchListener false
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_MOVE -> dragHandler?.move(e.rawX, e.rawY)
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                android.view.MotionEvent.ACTION_DOWN -> {
                     dragging = false
-                    v.isPressed = false // the lift took the touch: no ripple left behind
-                    dragHandler?.end(e.rawX, e.rawY, e.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
+                    downRawX = e.rawX
+                    downRawY = e.rawY
+                    holdCard = v
+                    main.removeCallbacks(hold)
+                    if (controller != null && dragHandler?.canStart() == true) main.postDelayed(hold, HOLD_MS)
+                    false
                 }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (dragging) {
+                        dragHandler?.move(e.rawX, e.rawY)
+                        true
+                    } else {
+                        if (kotlin.math.abs(e.rawX - downRawX) > slop || kotlin.math.abs(e.rawY - downRawY) > slop) main.removeCallbacks(hold)
+                        false
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    main.removeCallbacks(hold)
+                    if (dragging) {
+                        dragging = false
+                        v.isPressed = false // the lift took the touch: no ripple left behind
+                        dragHandler?.end(e.rawX, e.rawY, e.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> dragging
             }
-            true
         }
     }
 
@@ -215,6 +260,7 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
             title.text = line(MusicApps.label(activity, def), activity.getString(if (hasAccess()) R.string.music_default_idle else R.string.music_needs_access))
             prev.visibility = View.GONE
             next.visibility = View.GONE
+            toIsland.visibility = View.GONE
             playPause.visibility = View.VISIBLE
             playPause.setImageResource(R.drawable.ic_play)
             return
@@ -252,6 +298,8 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         prev.visibility = if (compact) View.GONE else v
         playPause.visibility = v
         next.visibility = if (compact) View.GONE else v
+        // "Minimize to the island": whenever there's a session the island can take.
+        toIsland.visibility = if (visible && dragHandler?.canStart() == true) View.VISIBLE else View.GONE
     }
 
     /** "main · sub" with the second part dimmed, so one line carries both. */

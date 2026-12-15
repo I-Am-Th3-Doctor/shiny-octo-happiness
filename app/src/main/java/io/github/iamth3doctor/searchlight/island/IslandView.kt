@@ -119,8 +119,15 @@ class IslandView(context: Context) : FrameLayout(context) {
     }
 
     // Expanded: a backdrop (blurred artwork, under a scrim) and the controller's card.
-    private val backdrop = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
-    private val scrim = View(context).apply { setBackgroundColor(0x8C000000.toInt()); visibility = View.GONE }
+    // Both only fill what the card's content measures: they never set the island's height.
+    private val backdrop = object : ImageView(context) {
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(fillOnly(w), fillOnly(h))
+    }.apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
+    private val scrim = object : View(context) {
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(fillOnly(w), fillOnly(h))
+    }.apply { setBackgroundColor(0x8C000000.toInt()); visibility = View.GONE }
+    /** The expanded card has artwork behind it (media). */
+    private var hasBackdrop = false
     private val expandedSlot = FrameLayout(context)
 
     // Minimal: a short pill with a dot in the active thing's colour (none while idle).
@@ -129,7 +136,9 @@ class IslandView(context: Context) : FrameLayout(context) {
     }
 
     // Charging: a sweep of light across the capsule as the charger goes in.
-    private val sweep = View(context).apply {
+    private val sweep = object : View(context) {
+        override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), fillOnly(h))
+    }.apply {
         background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0x0034C759, 0x9934C759.toInt(), 0x0034C759))
         visibility = View.GONE
     }
@@ -226,8 +235,10 @@ class IslandView(context: Context) : FrameLayout(context) {
     fun setExpanded(content: View?, art: Bitmap?) {
         expandedSlot.removeAllViews()
         if (content != null) expandedSlot.addView(content, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Note: setImageBitmap(null) still leaves a (blank) drawable, so keep our own flag.
         backdrop.setImageBitmap(art)
-        val show = art != null && mode == Mode.EXPANDED
+        hasBackdrop = art != null
+        val show = hasBackdrop && mode == Mode.EXPANDED
         backdrop.visibility = if (show) View.VISIBLE else View.GONE
         scrim.visibility = if (show) View.VISIBLE else View.GONE
     }
@@ -266,7 +277,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         val effective = if (m == Mode.HIDDEN && dropTarget) Mode.MINIMAL else m
         compact.visibility = if (effective == Mode.COMPACT) View.VISIBLE else View.GONE
         expandedSlot.visibility = if (effective == Mode.EXPANDED) View.VISIBLE else View.GONE
-        val withArt = effective == Mode.EXPANDED && backdrop.drawable != null
+        val withArt = effective == Mode.EXPANDED && hasBackdrop
         backdrop.visibility = if (withArt) View.VISIBLE else View.GONE
         scrim.visibility = if (withArt) View.VISIBLE else View.GONE
         stub.visibility = if (effective == Mode.MINIMAL && !dropTarget && stubDotOn) View.VISIBLE else View.GONE
@@ -399,6 +410,18 @@ class IslandView(context: Context) : FrameLayout(context) {
         super.performClick()
         onTap?.invoke()
         return true
+    }
+
+    /** A fill-behind layer's size: the parent's exact size, else nothing (so it never grows the island). */
+    private fun fillOnly(spec: Int) = if (MeasureSpec.getMode(spec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(spec) else 0
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        // The island's size comes from its content; then the fill layers take exactly that.
+        val h = MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY)
+        val w = MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY)
+        for (layer in arrayOf<View>(backdrop, scrim)) if (layer.visibility != View.GONE) layer.measure(w, h)
+        if (sweep.visibility != View.GONE) sweep.measure(MeasureSpec.makeMeasureSpec(sweep.layoutParams.width, MeasureSpec.EXACTLY), h)
     }
 
     private fun oval() = object : ViewOutlineProvider() {

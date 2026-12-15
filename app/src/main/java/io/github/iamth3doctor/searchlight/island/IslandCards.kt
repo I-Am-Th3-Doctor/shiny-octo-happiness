@@ -135,6 +135,29 @@ class IslandCards(private val context: Context, private val fg: Int, private val
         setOnClickListener { onClick() }
     }
 
+    /**
+     * Longer text (a notification's body) that wraps and, past [maxHeightPx], scrolls inside
+     * the card instead of making it taller.
+     */
+    fun body(s: CharSequence, maxHeightPx: Int): android.widget.ScrollView {
+        val scroll = object : android.widget.ScrollView(context) {
+            override fun onMeasure(w: Int, h: Int) {
+                val mode = MeasureSpec.getMode(h)
+                val size = MeasureSpec.getSize(h)
+                val cap = if (mode == MeasureSpec.UNSPECIFIED) maxHeightPx else minOf(size, maxHeightPx)
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
+            }
+        }
+        scroll.isVerticalScrollBarEnabled = true
+        scroll.overScrollMode = View.OVER_SCROLL_NEVER
+        scroll.addView(TextView(context).apply {
+            text = s
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(fg)
+        })
+        return scroll
+    }
+
     fun space(heightDp: Float): View = View(context).apply { layoutParams = LinearLayout.LayoutParams(1, dp(heightDp)) }
 
     fun LinearLayout.add(v: View, topDp: Float = 0f) {

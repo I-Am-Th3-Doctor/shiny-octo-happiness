@@ -189,6 +189,7 @@
     <string name="music_needs_access">Tap to allow media access</string>
     <string name="music_prev">Previous</string>
     <string name="music_next">Next</string>
+    <string name="music_to_island">Minimize to the island</string>
     <string name="music_play_pause">Play or pause</string>
     <string name="music_default_idle">Not playing · tap play to start, or tap to open</string>
     <string name="media_listener_label">Searchlight music card</string>

@@ -161,6 +161,7 @@ class IslandController(
         startRecording()
         place()
         mediaChanged() // the session may have ended while home was away
+        music()?.render() // its "minimize to the island" button follows canStart()
     }
 
     fun stop() {
@@ -182,6 +183,7 @@ class IslandController(
         editing = on
         if (on) panel.dismiss()
         render()
+        music()?.render()
     }
 
     /** The window's insets: full screen (no status bar) hides the island; the cutout places it. */
@@ -704,7 +706,15 @@ class IslandController(
                 val col = cards.column()
                 cards.run {
                     col.add(header(l?.largeIcon?.loadDrawable(activity) ?: e.pkg?.let { appIcon(it) }, IslandView.Glyph.BELL, null,
-                        l?.title ?: label(e.pkg), l?.text, label(e.pkg)))
+                        l?.title ?: label(e.pkg), label(e.pkg)))
+                    // The body wraps; past what fits in ~40% of the screen it scrolls in place.
+                    l?.text?.takeIf { it.isNotBlank() }?.let { t ->
+                        val m = activity.resources.displayMetrics
+                        val rest = (if (l?.reply != null) 200f else 150f) * m.density
+                        val b = body(t, (m.heightPixels * 0.4f - rest).toInt().coerceAtLeast((60 * m.density).toInt()))
+                        view.noSwipe += b
+                        col.add(b, 8f)
+                    }
                     val replyAct = l?.reply
                     if (replyAct != null && replyAct.inputs != null) {
                         val (row, box) = reply(str(R.string.island_reply_hint)) { t -> sendReply(e, replyAct, t) }
@@ -908,6 +918,23 @@ class IslandController(
     override fun canStart(): Boolean = started && !editing && !docked && ghost == null && prefs.islandOn
 
     override fun start(card: View, rawX: Float, rawY: Float) {
+        lift(card, rawX, rawY)
+        // The tile lifts off the strip: a touch bigger, a deeper shadow.
+        ghost?.animate()?.scaleX(LIFT)?.scaleY(LIFT)?.setDuration(120)?.start()
+        view.dropTarget(true, 0f, false)
+    }
+
+    /** The "minimize to the island" button: lift a copy of the tile and fly it straight in. */
+    override fun dockNow(card: View) {
+        if (!canStart()) return
+        val loc = IntArray(2).also { card.getLocationOnScreen(it) }
+        lift(card, loc[0] + card.width / 2f, loc[1] + card.height / 2f)
+        view.dropTarget(true, 1f, true)
+        land()
+    }
+
+    /** A picture of the tile over it, on the root, for the drag; the tile itself dims. */
+    private fun lift(card: View, rawX: Float, rawY: Float) {
         panel.dismiss()
         val rootLoc = IntArray(2).also { root.getLocationOnScreen(it) }
         val cardLoc = IntArray(2).also { card.getLocationOnScreen(it) }
@@ -932,7 +959,6 @@ class IslandController(
         dragCard = card
         card.alpha = 0.3f
         armed = false
-        view.dropTarget(true, 0f, false)
     }
 
     override fun move(rawX: Float, rawY: Float) {
@@ -945,7 +971,7 @@ class IslandController(
         val pull = IslandModel.pull(d, dp(ARMED_DP), dp(REACH_DP))
         armed = d < dp(ARMED_DP) || rawY < cy + dp(48f)
         // The tile shrinks toward the island as it nears.
-        val s = 1f - 0.45f * pull
+        val s = LIFT - (LIFT - 0.55f) * pull
         g.scaleX = s
         g.scaleY = s
         view.dropTarget(true, pull, armed)
@@ -954,26 +980,8 @@ class IslandController(
     override fun end(rawX: Float, rawY: Float, cancelled: Boolean) {
         val g = ghost ?: return
         val card = dragCard
-        val land = armed && !cancelled
-        if (land) {
-            // Into the pill: the tile shrinks to the island's middle and fades into it.
-            val rootLoc = IntArray(2).also { root.getLocationOnScreen(it) }
-            val (cx, cy) = islandCentre()
-            val s = (view.height.coerceAtLeast(1).toFloat() / g.height.coerceAtLeast(1)).coerceAtMost(0.3f)
-            g.pivotX = g.width / 2f
-            g.pivotY = g.height / 2f
-            g.animate()
-                .translationX(cx - rootLoc[0] - root.paddingLeft - g.width / 2f)
-                .translationY(cy - rootLoc[1] - root.paddingTop - g.height / 2f)
-                .scaleX(s).scaleY(s).alpha(0f)
-                .setDuration(260)
-                .withEndAction {
-                    root.removeView(g)
-                    card?.alpha = 1f
-                    view.dropTarget(false)
-                    dock()
-                }
-                .start()
+        if (armed && !cancelled) {
+            land()
         } else {
             // Back where it came from.
             g.animate().translationX(startX).translationY(startY).scaleX(1f).scaleY(1f).setDuration(200)
@@ -983,6 +991,39 @@ class IslandController(
                 }
                 .start()
             view.dropTarget(false)
+            ghost = null
+            dragCard = null
+        }
+    }
+
+    /**
+     * Into the pill: the tile shrinks to the island's middle and fades into it, then the island
+     * takes the session. Nothing is sent to the player: it keeps playing as it was.
+     */
+    private fun land() {
+        val g = ghost ?: return
+        val card = dragCard
+        run {
+            // From the layout params: the button's ghost hasn't been laid out yet.
+            val w = g.layoutParams.width.toFloat().coerceAtLeast(1f)
+            val h = g.layoutParams.height.toFloat().coerceAtLeast(1f)
+            val rootLoc = IntArray(2).also { root.getLocationOnScreen(it) }
+            val (cx, cy) = islandCentre()
+            val s = (view.height.coerceAtLeast(1).toFloat() / h).coerceAtMost(0.3f)
+            g.pivotX = w / 2f
+            g.pivotY = h / 2f
+            g.animate()
+                .translationX(cx - rootLoc[0] - root.paddingLeft - w / 2f)
+                .translationY(cy - rootLoc[1] - root.paddingTop - h / 2f)
+                .scaleX(s).scaleY(s).alpha(0f)
+                .setDuration(260)
+                .withEndAction {
+                    root.removeView(g)
+                    card?.alpha = 1f
+                    view.dropTarget(false)
+                    dock()
+                }
+                .start()
         }
         ghost = null
         dragCard = null
@@ -1100,6 +1141,8 @@ class IslandController(
         const val BLUE = 0xFF0A84FF.toInt()
         const val TOP_DP = 8f
         const val ARMED_DP = 96f
+        /** How much the tile grows when it lifts for the drag. */
+        const val LIFT = 1.04f
         const val REACH_DP = 360f
         const val HEADS_UP_MS = 4000L
         const val BLUETOOTH_SHOW_MS = 6000L

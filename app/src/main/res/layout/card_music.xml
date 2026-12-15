@@ -29,6 +29,16 @@
             android:layout_marginStart="@dimen/space_s"
             android:textAppearance="@style/TextAppearance.Searchlight.Body" />
 
+        <!-- Shown while playing: moves the tile into the island (the same as dragging it up). -->
+        <ImageButton
+            android:id="@+id/musicToIsland"
+            android:layout_width="@dimen/size_touch"
+            android:layout_height="@dimen/size_touch"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/music_to_island"
+            android:src="@drawable/ic_to_island"
+            android:visibility="gone" />
+
         <ImageButton
             android:id="@+id/musicPrev"
             android:layout_width="@dimen/size_touch"
