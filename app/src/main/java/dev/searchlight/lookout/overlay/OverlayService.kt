@@ -306,6 +306,25 @@ class OverlayService : AccessibilityService() {
         return floatArrayOf(cx, top, w, h)
     }
 
+    /** Pill tap while media is docked: back to the app that owns the session. */
+    fun openMediaSource(m: dev.searchlight.lookout.live.MediaInfo) {
+        Haptics.tick(this)
+        dev.searchlight.lookout.system.MediaHandoff.openSource(this, m)
+    }
+
+    /**
+     * The media card was collapsed into the pill. Playback is untouched (same session, nothing
+     * re-bound). If the source app is in front and supports PiP, go Home so it moves its video
+     * into picture-in-picture; otherwise the pill simply carries the audio + metadata.
+     */
+    fun onMediaCollapsed(m: dev.searchlight.lookout.live.MediaInfo) {
+        val fg = _env.value.foregroundPkg
+        val pipCapable = dev.searchlight.lookout.system.MediaHandoff.supportsPip(this, m.pkg)
+        val doPip = LookoutApp.prefs.pipOnCollapse && fg == m.pkg && pipCapable
+        Diag.info("Media card collapsed: source=${m.pkg} front=$fg pipCapable=$pipCapable → ${if (doPip) "Home (source enters PiP)" else "pill keeps audio + metadata"}")
+        if (doPip) dev.searchlight.lookout.system.MediaHandoff.goHomeForPip(this)
+    }
+
     fun juiceStatus(): JuiceStatus? = juice?.status()
     fun forceShowJuice(ms: Long) { juice?.forceShow(ms) }
     fun resetJuicePosition() { juice?.resetPosition() }

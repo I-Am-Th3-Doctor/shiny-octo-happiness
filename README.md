@@ -64,7 +64,10 @@ Contacts, calendar and phone-call permissions are **not** requested up front. Ea
 | Accessibility button | Lookout claims the system accessibility button (`flagRequestAccessibilityButton` plus a button callback): tapping the **navigation-area** button opens or closes search. Android's **floating** accessibility shortcut may still just switch the service on and off, depending on how the shortcut is set up. Apps can't override that, so **Juice is the main tap target**. *Setup & diagnostics* row 6 shows whether the button is claimed. |
 | Close search | Tap outside, swipe the card up, or press back |
 | Move Juice | Long-press him, drag, and let go. He snaps to the nearest edge, with a separate position on each screen. He starts on the **left** edge, about a third of the way down, so he isn't under Android's floating accessibility button, which docks on the right. |
-| Media controls | Long-press the pill while music is playing |
+| Media card | While something is playing, **long-press the pill and drag down**. It opens into a card with artwork, title, a seek bar and play/pause/next/previous. A long-press without dragging opens it too. |
+| Close the card | **Drag the card back up** into the pill, or **swipe up**. Playback continues the whole time: the card uses the media session Lookout already holds and never stops or re-binds it. |
+| Video → PiP | If you close the card while a **video app that supports picture-in-picture** is in front, Lookout goes Home, and the app moves its video into its own PiP window. The pill keeps the controls and metadata. Lookout never draws another app's video. |
+| Audio / no PiP | The pill keeps the audio (artwork and waveform). **Tap the pill** to return to the source app; tapping the pill opens search again once that media stops. |
 | Pause for an hour | *Pause 1 hour* on Lookout's home screen, or the *Pause Lookout* tile. Tap again to resume. |
 
 **Search examples**
@@ -106,6 +109,7 @@ Some requested features hit limits Android puts on apps. Here is what Lookout do
 | Calling from a contact row | Placing a call needs `CALL_PHONE` | Requested the first time you tap call. If you decline, the **dialer opens with the number filled in**. |
 | Currency conversion | Needs live rates from the network | Not offered. Units, temperature, data, time, area and speed all work offline. |
 | Power-button hold | Only the default assistant app receives it | Lookout registers as a minimal **assistant** (no voice, ignores screen context). Choose it in Default apps (setup step 9). |
+| PiP when the media card closes | Android has no API for one app to put another app's video into PiP | Lookout launches the **Home** screen (a normal "user leaving" navigation; no taps or gestures). Apps that support PiP (YouTube, Netflix, VLC, Chrome…) then enter PiP themselves. PiP support is read from the app's manifest, with a short built-in list of video and audio apps. If the app doesn't offer PiP (YouTube without Premium in some regions, or PiP turned off in *Settings › Apps › the app*), the video just goes to the background and the pill keeps the controls. Turn this off in *Pill › Media hand-off*. |
 | Pill on the lock screen | Overlays over the keyguard are a security risk | The pill and Juice hide while the phone is locked |
 
 ## Building locally

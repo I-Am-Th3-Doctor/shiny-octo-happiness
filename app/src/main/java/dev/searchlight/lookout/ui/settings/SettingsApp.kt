@@ -339,7 +339,14 @@ private fun PillSettings() {
     Card {
         if (!Status.listener(ctx)) Note("Needs notification access (except charging and ringer changes).")
         LiveKind.entries.forEach { k -> ToggleRow(k.title, null, prefs.live(k)) { prefs.setLive(k, it) } }
-        Note("Long-press the pill while music is playing for play/pause/skip.")
+        Note("Media card: while something is playing, long-press the pill and drag down to open a card with artwork, seek bar and play/pause/next/previous. To close it, drag the card back up into the pill, or swipe up. Playback continues the whole time.")
+    }
+    SectionTitle("Media hand-off")
+    Card {
+        ToggleRow("Picture-in-picture on collapse",
+            "If you close the card while a video app that supports PiP is in front (YouTube, Netflix, VLC…), Lookout goes Home so the app moves its video into its own PiP window. Lookout never draws the video itself.",
+            prefs.pipOnCollapse) { prefs.pipOnCollapse = it }
+        Note("After you close the card, the pill keeps the media (artwork and waveform), and tapping it returns to the source app. If PiP doesn't appear, check that it's allowed for that app: Settings › Apps › the app › Picture-in-picture. YouTube only offers PiP with Premium or in some regions.")
     }
 }
 

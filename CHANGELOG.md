@@ -2,6 +2,19 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — drag-to-island media card
+
+- **Media card.** While something is playing, long-press the pill and drag down. The pill follows your finger and opens into a card with artwork, title, artist, a seek bar with elapsed and total time, and previous / play-pause / next. A long-press without dragging also opens it.
+- **Closing the card.** Drag it back up into the pill, or swipe up. Playback never stops: the card uses the media session the notification listener already holds, reads the position from the session's current playback state, and never re-binds.
+- **Picture-in-picture.**
+  - If you close the card while the source app is in front and supports PiP (read from its manifest, plus a short list of known video apps; music and podcast apps are excluded), Lookout goes Home so the app moves its video into its own PiP window.
+  - Otherwise the pill keeps the audio (artwork and waveform), and tapping it returns to the source app through the session's own activity, or its launcher if there is none.
+  - Lookout never draws another app's video.
+  - Toggle: *Pill › Media hand-off › Picture-in-picture on collapse*.
+- The old long-press media-controls pop-up has been replaced by the card.
+- Juice and search are unchanged. Tapping the pill opens search as before, except while media you collapsed into it is shown; then a tap goes back to the source app.
+- Each media card open and collapse, and the hand-off decision, are logged in *Setup & diagnostics*.
+
 ## 0.1.x — Juice diagnostics; accessibility button wording corrected
 
 - **Juice not drawing or responding over other apps (while the pill works):**

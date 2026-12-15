@@ -117,6 +117,9 @@ class Prefs(context: Context) {
     var pillEnabled: Boolean
         get() = b("pill_enabled", true)
         set(v) = setB("pill_enabled", v)
+    var pipOnCollapse: Boolean
+        get() = b("pill_pip_on_collapse", true)
+        set(v) = setB("pill_pip_on_collapse", v)
     var pillIdleVisible: Boolean
         get() = b("pill_idle_visible", true)
         set(v) = setB("pill_idle_visible", v)

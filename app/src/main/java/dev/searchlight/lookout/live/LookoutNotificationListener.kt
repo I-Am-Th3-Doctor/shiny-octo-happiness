@@ -195,7 +195,9 @@ class LookoutNotificationListener : NotificationListenerService() {
             lastArt = bmp?.let { runCatching { Bitmap.createScaledBitmap(it, 160, 160, true).asImageBitmap() }.getOrNull() }
         }
         val prev = LiveStore.media.value
-        val info = MediaInfo(title, artist, lastArt, playing, c.packageName, c)
+        val duration = md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 } ?: 0L
+        val canSeek = (c.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L
+        val info = MediaInfo(title, artist, lastArt, playing, c.packageName, c, duration, canSeek)
         LiveStore.media.value = if (title.isEmpty() && !playing) null else info
         if (playing && title.isNotEmpty() && (prev?.title != title || prev.playing != true) &&
             LookoutApp.prefs.live(LiveKind.MUSIC)

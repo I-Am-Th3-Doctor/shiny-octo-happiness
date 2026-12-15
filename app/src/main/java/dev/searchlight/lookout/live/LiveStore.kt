@@ -19,7 +19,22 @@ class MediaInfo(
     val playing: Boolean,
     val pkg: String,
     val controller: MediaController?,
-)
+    val durationMs: Long = 0L,
+    val canSeek: Boolean = false,
+) {
+    /**
+     * Live playback position, read from the same session's current PlaybackState (no polling of
+     * the app, no rebind): position at the last update, advanced by elapsed time × speed.
+     */
+    fun positionMs(): Long {
+        val ps = controller?.playbackState ?: return 0L
+        var pos = ps.position
+        if (ps.state == android.media.session.PlaybackState.STATE_PLAYING && ps.lastPositionUpdateTime > 0) {
+            pos += ((android.os.SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * ps.playbackSpeed).toLong()
+        }
+        return if (durationMs > 0) pos.coerceIn(0L, durationMs) else pos.coerceAtLeast(0L)
+    }
+}
 
 /** A ticking activity from a notification: call timer, countdown, stopwatch. */
 data class Chrono(

@@ -52,7 +52,10 @@ class PillWindow(private val svc: OverlayService) {
                 PillHost(g, v, guide,
                     onTap = { svc.toggleSearch() },
                     onSize = ::requestSize,
-                    onHaptic = { Haptics.tick(svc) })
+                    onHaptic = { Haptics.tick(svc) },
+                    onOpenSource = { svc.openMediaSource(it) },
+                    onMediaCollapsed = { svc.onMediaCollapsed(it) },
+                    onCardOpen = { open -> if (open) dev.searchlight.lookout.system.Diag.info("Media card opened") })
             }
         }
         params.width = winW
