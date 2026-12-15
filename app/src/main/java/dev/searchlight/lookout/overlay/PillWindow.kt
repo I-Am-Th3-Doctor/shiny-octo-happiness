@@ -1,5 +1,10 @@
 package dev.searchlight.lookout.overlay
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -7,7 +12,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
 import dev.searchlight.lookout.LookoutApp
+import dev.searchlight.lookout.system.Diag
 import dev.searchlight.lookout.system.Haptics
+import dev.searchlight.lookout.ui.IslandView
 import dev.searchlight.lookout.ui.LookoutTheme
 import dev.searchlight.lookout.ui.PillGeo
 import dev.searchlight.lookout.ui.PillHost
@@ -19,13 +26,53 @@ import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+/** Root of the island window: routes Back / outside taps to the island and records draws for Setup. */
+@SuppressLint("ViewConstructor")
+private class IslandRoot(ctx: Context, private val onBack: () -> Unit, private val onOutside: () -> Unit) : FrameLayout(ctx) {
+    var lastDrawAt = 0L
+        private set
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        lastDrawAt = System.currentTimeMillis()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) { onOutside(); return true }
+        return super.dispatchTouchEvent(ev)
+    }
+}
+
+/** A snapshot of the island window for Setup's over-other-apps proof. */
+data class IslandStatus(
+    val attached: Boolean,
+    val windowType: Int,
+    val aboveStatusBar: Boolean,
+    val shown: Boolean,
+    val view: IslandView,
+    val x: Int, val y: Int, val w: Int, val h: Int,
+    val onScreenX: Int?, val onScreenY: Int?,
+    val lastDrawAt: Long,
+    val focusable: Boolean,
+)
+
 /**
- * The island window. It is only as big as the pill currently needs: it grows instantly when the
- * pill expands and shrinks shortly after it collapses, so it never blocks the notification shade.
+ * The island window. It is only as big as the island currently needs: it grows instantly when the
+ * island expands and shrinks shortly after it collapses, so it never blocks the notification shade.
+ * It becomes focusable only while you type (inline reply, quick notes, calculator).
  */
 class PillWindow(private val svc: OverlayService) {
     private val owner = OverlayOwner()
-    private val root = OverlayRoot(svc)
+    private val back = MutableStateFlow(0)
+    private val root = IslandRoot(svc, onBack = { back.value++ }, onOutside = { if (wantsFocus) back.value++ })
     private val compose = ComposeView(svc)
     private val params = overlayParams(focusable = false)
     private val geo = MutableStateFlow(PillGeo(112f, 34f, 400f))
@@ -34,14 +81,18 @@ class PillWindow(private val svc: OverlayService) {
     private var winH = 1
     private var shrinkJob: Job? = null
     private var attached = false
+    private var wantsFocus = false
+    private var view = IslandView.IDLE
+    private val jobs = mutableListOf<Job>()
     private val prefs get() = LookoutApp.prefs
 
     fun attach() {
         root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         owner.start(root)
-        // Full-screen detection: if the foreground app hides the status bar, so does our window's inset state.
+        // Full-screen / keyboard detection from our own window's inset state.
         root.setOnApplyWindowInsetsListener { _, insets ->
             svc.setStatusBarVisible(insets.isVisible(WindowInsets.Type.statusBars()))
+            svc.setImeVisible(insets.isVisible(WindowInsets.Type.ime()))
             insets
         }
         compose.setContent {
@@ -49,17 +100,22 @@ class PillWindow(private val svc: OverlayService) {
                 val g by geo.collectAsState()
                 val v by visible.collectAsState()
                 val guide by UiFlags.alignGuide.collectAsState()
+                val b by back.collectAsState()
                 PillHost(g, v, guide,
                     onTap = { svc.toggleSearch() },
                     onSize = ::requestSize,
                     onHaptic = { Haptics.tick(svc) },
                     onOpenSource = { svc.openMediaSource(it) },
                     onMediaCollapsed = { svc.onMediaCollapsed(it) },
-                    onCardOpen = { open -> if (open) dev.searchlight.lookout.system.Diag.info("Media card opened") })
+                    onCardOpen = { open -> if (open) Diag.info("Media card opened") },
+                    onWantsFocus = ::setFocusable,
+                    onView = { view = it },
+                    backSignal = b)
             }
         }
         params.width = winW
         params.height = winH
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         try {
             svc.addOverlayWindow(root, params)
         } catch (t: Throwable) {
@@ -67,7 +123,7 @@ class PillWindow(private val svc: OverlayService) {
             throw t
         }
         attached = true
-        svc.scope.launch {
+        jobs += svc.scope.launch {
             combine(svc.env, prefs.version, UiFlags.alignGuide) { e, _, g -> e to g }.collect { (e, guide) -> update(e, guide) }
         }
     }
@@ -79,20 +135,32 @@ class PillWindow(private val svc: OverlayService) {
         val show = guide || (p.pillEnabled && !e.paused && !e.searchOpen && !e.locked &&
             !(e.landscape && p.hidePillLandscape) &&
             !(p.hideFullscreen && !e.statusBarVisible) &&
+            // Our own reply/notes field raises the keyboard; only someone else's hides the island.
+            !(p.hideKeyboard && e.imeVisible && !wantsFocus) &&
             !(p.hideGames && LookoutApp.apps.isGame(fg)) &&
             fg !in p.hiddenPkgs)
         visible.value = show && !(guide && e.searchOpen)
-        val flags = if (visible.value) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        params.flags = if (visible.value) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        params.flags = flags
+        position()
+    }
+
+    /** Focus only while typing; touches outside still go to the app underneath (NOT_TOUCH_MODAL). */
+    private fun setFocusable(on: Boolean) {
+        if (wantsFocus == on) return
+        wantsFocus = on
+        val f = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val extra = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        params.flags = if (on) (params.flags and f.inv()) or extra else (params.flags or f) and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        Diag.info(if (on) "Island takes focus for typing" else "Island releases focus")
         position()
     }
 
     private fun requestSize(wDp: Float, hDp: Float) {
         val d = svc.env.value.density
-        // A little slack so the spring's overshoot isn't clipped by the window edge.
-        val w = ceil((wDp + 14f) * d).toInt()
-        val h = ceil((hDp + 8f) * d).toInt()
+        // Slack so the spring's overshoot and the capsule's soft shadow aren't clipped.
+        val w = ceil((wDp + 36f) * d).toInt()
+        val h = ceil((hDp + 22f) * d).toInt()
         shrinkJob?.cancel()
         val gw = maxOf(winW, w)
         val gh = maxOf(winH, h)
@@ -114,9 +182,31 @@ class PillWindow(private val svc: OverlayService) {
         runCatching { svc.wm.updateViewLayout(root, params) }
     }
 
+    /** Force a frame (the proof check then sees whether one was produced). */
+    fun poke() { root.invalidate(); compose.invalidate() }
+
+    fun status(): IslandStatus {
+        val loc = IntArray(2)
+        val laid = root.isAttachedToWindow
+        if (laid) root.getLocationOnScreen(loc)
+        return IslandStatus(
+            attached = attached && laid,
+            windowType = params.type,
+            aboveStatusBar = params.type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            shown = visible.value,
+            view = view,
+            x = params.x, y = params.y, w = root.width, h = root.height,
+            onScreenX = if (laid) loc[0] else null, onScreenY = if (laid) loc[1] else null,
+            lastDrawAt = root.lastDrawAt,
+            focusable = wantsFocus,
+        )
+    }
+
     fun destroy() {
         if (!attached) return
         attached = false
+        jobs.forEach { it.cancel() }; jobs.clear()
+        shrinkJob?.cancel()
         runCatching { svc.wm.removeViewImmediate(root) }
         owner.destroy()
     }

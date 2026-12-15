@@ -2,6 +2,28 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — Dynamic Island
+
+- **The pill is now a full island.** A fully rounded capsule with a soft shadow, anchored at the camera and not movable. Four states: idle (thin bar), compact, expanded card, and a minimal side bubble for the second ongoing activity.
+- **Priority queue:** call › alarm › timer › screen recording › media › navigation › charging › Bluetooth › notification › weather. Swipe sideways to move through what's live.
+- **Activities:**
+  - media: blurred album-art backdrop, waveform, seek bar, controls, and the app's own custom actions
+  - timer/stopwatch and alarm snooze
+  - screen-recording indicator
+  - call UI with answer/decline
+  - charging animation with time-to-full
+  - Bluetooth device and battery %
+  - navigation
+  - weather themed by condition
+  - notifications with action buttons and inline reply, which collapse to a coloured dot after the heads-up
+- **Per-app colours and filtering.** *Pill › Notifications on the island*.
+- **Gestures:** tap expand · long-press quick actions (calculator/units, clipboard, notes, torch, Wi-Fi, Bluetooth, DND, internet) · swipe up collapse · swipe sideways carousel/dismiss · drag down media card (unchanged hand-off and PiP).
+- **Auto-hide** over full-screen apps, in landscape, and while another app's keyboard is up.
+- **Per-display cutout calibration:** the cutout is measured from the display the island is actually on, saved per screen, and shown in *Pill › Alignment*.
+- **Proof recorder:** *Setup & diagnostics › Island over other apps — proof* records, on the phone, whether the island drew above the status bar over YouTube and your music app on each screen.
+- New permission: `BLUETOOTH_CONNECT`, asked only when the Bluetooth activity is turned on. Still no internet permission.
+- Juice and search are unchanged.
+
 ## 0.1.x — drag-to-island media card
 
 - **Media card.** While something is playing, long-press the pill and drag down. The pill follows your finger and opens into a card with artwork, title, artist, a seek bar with elapsed and total time, and previous / play-pause / next. A long-press without dragging also opens it.

@@ -45,6 +45,8 @@ data class OverlayEnv(
     val searchOpen: Boolean = false,
     val paused: Boolean = false,
     val density: Float = 3f,
+    val imeVisible: Boolean = false,
+    val displayId: Int = Display.DEFAULT_DISPLAY,
 )
 
 /** Where the overlay is in its start-up, for the Setup screen. */
@@ -123,6 +125,7 @@ class OverlayService : AccessibilityService() {
             }
             scope.launch {
                 LookoutApp.prefs.version.collectLatest {
+                    runCatching { monitors?.refreshBluetooth() }
                     val until = LookoutApp.prefs.pausedUntil
                     val now = System.currentTimeMillis()
                     _env.update { it.copy(paused = now < until) }
@@ -248,7 +251,10 @@ class OverlayService : AccessibilityService() {
             if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
             val pkg = event.packageName?.toString() ?: return
             if (pkg in ignored) return
-            if (_env.value.foregroundPkg != pkg) _env.update { it.copy(foregroundPkg = pkg) }
+            if (_env.value.foregroundPkg != pkg) {
+                _env.update { it.copy(foregroundPkg = pkg) }
+                OverlayProof.onForeground(this, pkg)
+            }
         } catch (t: Throwable) {
             Diag.error("onAccessibilityEvent", t)
         }
@@ -265,34 +271,53 @@ class OverlayService : AccessibilityService() {
         if (_env.value.statusBarVisible != v) _env.update { it.copy(statusBarVisible = v) }
     }
 
+    fun setImeVisible(v: Boolean) {
+        if (_env.value.imeVisible != v) _env.update { it.copy(imeVisible = v) }
+    }
+
+    /**
+     * Screen size, camera cutout, orientation and cover/inner screen, read from the Display itself.
+     * A service's own configuration and window metrics can lag behind a fold/unfold; the display
+     * object is always the panel that's on right now, so each screen gets its own calibration.
+     */
+    @Suppress("DEPRECATION")
     private fun updateMetrics() {
+        val display = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+        val dm = android.util.DisplayMetrics()
+        display?.getRealMetrics(dm)
+        var bounds = if (dm.widthPixels > 0 && dm.heightPixels > 0) Rect(0, 0, dm.widthPixels, dm.heightPixels) else null
         val m = runCatching { wm.currentWindowMetrics }.getOrNull()
-        var bounds = m?.bounds?.let { Rect(it) }
-        // A service isn't a UI context; on some builds its window metrics come back empty.
-        // Fall back to the display's own metrics so nothing downstream sees a 0×0 screen.
-        if (bounds == null || bounds.width() <= 0 || bounds.height() <= 0) {
-            val display = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
-            val dm = display?.let { createDisplayContext(it).resources.displayMetrics } ?: resources.displayMetrics
-            bounds = Rect(0, 0, dm.widthPixels.coerceAtLeast(1), dm.heightPixels.coerceAtLeast(1))
-            Diag.info("Window metrics empty; using display metrics ${bounds.width()}×${bounds.height()}")
+        if (bounds == null) bounds = m?.bounds?.let { Rect(it) }?.takeIf { it.width() > 0 && it.height() > 0 }
+        if (bounds == null) {
+            val r = resources.displayMetrics
+            bounds = Rect(0, 0, r.widthPixels.coerceAtLeast(1), r.heightPixels.coerceAtLeast(1))
+            Diag.info("Display metrics empty; using resources ${bounds.width()}×${bounds.height()}")
         }
-        val insets = m?.windowInsets
-        val cut = insets?.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty }
-        val sb = insets?.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())?.top ?: 0
-        val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 3f
+        val density = (if (dm.density > 0f) dm.density else resources.displayMetrics.density).takeIf { it > 0f } ?: 3f
+        val cut = (display?.cutout ?: m?.windowInsets?.displayCutout)?.boundingRectTop?.takeIf { !it.isEmpty }
+        val sb = m?.windowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars())?.top ?: 0
+        val smallestDp = minOf(bounds.width(), bounds.height()) / density
+        val screen = if (smallestDp >= 600f) ScreenKind.INNER else ScreenKind.COVER
+        if (cut != null) LookoutApp.prefs.setDetectedCutout(screen,
+            "${cut.left},${cut.top},${cut.right},${cut.bottom}@${bounds.width()}x${bounds.height()}")
+        val prev = _env.value
         _env.update {
             it.copy(
-                screen = ScreenKind.of(resources.configuration),
+                screen = screen,
                 bounds = bounds,
                 cutout = cut,
                 statusBarHeight = sb,
-                landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                landscape = bounds.width() > bounds.height(),
                 density = density,
+                displayId = display?.displayId ?: Display.DEFAULT_DISPLAY,
             )
+        }
+        if (prev.screen != screen || prev.bounds != bounds) {
+            if (prev.foregroundPkg != null) OverlayProof.recheck(this)
+            Diag.info("Display: ${screen.title} ${bounds.width()}×${bounds.height()} @${"%.2f".format(density)} cutout=${cut?.toShortString() ?: "none"}")
         }
     }
 
-    /** Pill geometry in px: centre X, top Y, width, height. */
     fun pillRectPx(): FloatArray {
         val e = _env.value
         val p = LookoutApp.prefs
@@ -324,6 +349,9 @@ class OverlayService : AccessibilityService() {
         Diag.info("Media card collapsed: source=${m.pkg} front=$fg pipCapable=$pipCapable → ${if (doPip) "Home (source enters PiP)" else "pill keeps audio + metadata"}")
         if (doPip) dev.searchlight.lookout.system.MediaHandoff.goHomeForPip(this)
     }
+
+    fun islandStatus(): IslandStatus? = pill?.status()
+    fun pokeIsland() { pill?.poke() }
 
     fun juiceStatus(): JuiceStatus? = juice?.status()
     fun forceShowJuice(ms: Long) { juice?.forceShow(ms) }

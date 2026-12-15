@@ -35,6 +35,10 @@ enum class AccentSlot(val key: String, val title: String, val default: Long) {
     CALL("call", "Call", 0xFF34C759),
     TIMER("timer", "Timer / stopwatch", 0xFFFF9F0A),
     NOTIFY("notify", "Notifications & alerts", 0xFF64B5F6),
+    NAV("nav", "Navigation", 0xFF2ECC9A),
+    ALARM("alarm", "Alarm", 0xFFFFB340),
+    RECORD("record", "Screen recording", 0xFFFF453A),
+    DEVICE("device", "Bluetooth devices", 0xFF5AC8FA),
 }
 
 enum class LiveKind(val key: String, val title: String) {
@@ -45,6 +49,11 @@ enum class LiveKind(val key: String, val title: String) {
     RINGER("ringer", "Silent / vibrate / Do Not Disturb"),
     HEADPHONES("headphones", "Headphones connected"),
     NOTIFICATIONS("notifications", "Notification peeks"),
+    ALARM("alarm", "Alarm & snooze"),
+    NAVIGATION("navigation", "Navigation"),
+    RECORDING("recording", "Screen recording"),
+    BLUETOOTH("bluetooth", "Bluetooth device battery"),
+    WEATHER("weather", "Weather"),
 }
 
 enum class SourceKind(val key: String, val title: String, val subtitle: String) {
@@ -117,6 +126,30 @@ class Prefs(context: Context) {
     var pillEnabled: Boolean
         get() = b("pill_enabled", true)
         set(v) = setB("pill_enabled", v)
+    /** Apps whose notifications never reach the island. */
+    var notifBlocked: Set<String>
+        get() = sp.getStringSet("notif_blocked", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("notif_blocked", v).apply()
+    /** Per-app island colour (ARGB); absent = taken from the app icon. */
+    fun appColor(pkg: String): Int? = if (sp.contains("app_color_$pkg")) sp.getInt("app_color_$pkg", 0) else null
+    fun setAppColor(pkg: String, c: Int?) = sp.edit().apply { if (c == null) remove("app_color_$pkg") else putInt("app_color_$pkg", c) }.apply()
+    fun appColorPkgs(): List<String> = sp.all.keys.filter { it.startsWith("app_color_") }.map { it.removePrefix("app_color_") }
+    var tapIdleSearch: Boolean
+        get() = b("island_tap_idle_search", true)
+        set(v) = setB("island_tap_idle_search", v)
+    var hideKeyboard: Boolean
+        get() = b("island_hide_keyboard", true)
+        set(v) = setB("island_hide_keyboard", v)
+    var headsUpMs: Float
+        get() = f("island_headsup_ms", 4500f)
+        set(v) = setF("island_headsup_ms", v)
+    /** Camera cutout the island last measured on each screen, "l,t,r,b@WxH". */
+    fun detectedCutout(s: ScreenKind): String? = sp.getString("cutout_${s.key}", null)
+    fun setDetectedCutout(s: ScreenKind, v: String) { if (detectedCutout(s) != v) sp.edit().putString("cutout_${s.key}", v).apply() }
+    /** Quick notes (newest first), kept only in Lookout's private storage. */
+    var notes: List<String>
+        get() = runCatching { org.json.JSONArray(sp.getString("quick_notes", "[]")).let { a -> List(a.length()) { a.getString(it) } } }.getOrDefault(emptyList())
+        set(v) = sp.edit().putString("quick_notes", org.json.JSONArray(v.take(50)).toString()).apply()
     var pipOnCollapse: Boolean
         get() = b("pill_pip_on_collapse", true)
         set(v) = setB("pill_pip_on_collapse", v)

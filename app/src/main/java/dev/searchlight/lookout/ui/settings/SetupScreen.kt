@@ -118,6 +118,51 @@ private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
     }
 }
 
+@Composable
+private fun ProofSection(@Suppress("UNUSED_PARAMETER") tick: Int) {
+    val ctx = LocalContext.current
+    val proof = dev.searchlight.lookout.overlay.OverlayProof
+    val entries by proof.entries.collectAsState()
+    val media by proof.mediaPkgs.collectAsState()
+    val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
+    Note("Each time another app comes to the front, Lookout makes the island draw a frame and records whether it really appeared over that app, above the status bar, on that screen. To prove it: open YouTube, then your music app, on the inner screen and then on the cover screen, and come back here.")
+    val musicName = media.firstOrNull { it != proof.YOUTUBE }?.let { dev.searchlight.lookout.LookoutApp.apps.packageLabel(it) } ?: "Music app"
+    val targets = listOf(
+        Triple("YouTube", { p: String -> p == proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.INNER),
+        Triple("YouTube", { p: String -> p == proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.COVER),
+        Triple(musicName, { p: String -> p in media && p != proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.INNER),
+        Triple(musicName, { p: String -> p in media && p != proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.COVER),
+    )
+    @Suppress("UNUSED_EXPRESSION") entries
+    targets.forEach { (name, match, screen) ->
+        val e = proof.best(match, screen)
+        val mark = when (e?.result) {
+            dev.searchlight.lookout.overlay.OverlayProof.Result.PROVEN -> Mark.OK
+            dev.searchlight.lookout.overlay.OverlayProof.Result.FAILED -> Mark.FAIL
+            dev.searchlight.lookout.overlay.OverlayProof.Result.HIDDEN_BY_RULE -> Mark.OPTIONAL
+            null -> Mark.TODO
+        }
+        val detail = when (e) {
+            null -> if (name == "Music app") "Play something in your music app first, then open it" else "Not checked yet — open it on the ${screen.title.lowercase()}"
+            else -> "${fmt.format(java.util.Date(e.at))} · display ${e.displayId} ${e.screenW}×${e.screenH} · ${e.detail}"
+        }
+        StatusRow(null, "$name · ${screen.title}", mark, detail, null, null)
+    }
+    if (entries.isNotEmpty()) {
+        Text("Recent checks", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 6.dp))
+        entries.take(6).forEach { e ->
+            Text("${fmt.format(java.util.Date(e.at))}  ${e.result.name.lowercase().replace('_', ' ')} · ${e.app} · ${e.screen.title}",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+        }
+    }
+    Text("Displays: " + proof.displays(ctx), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ ctx.copy(proof.report(ctx)) }) { Text("Copy proof") }
+        OutlinedButton({ proof.clear() }) { Text("Clear") }
+    }
+}
+
 /** Number of required steps not yet done (for the Home badge). */
 fun setupIssues(ctx: Context): Int {
     var n = 0
@@ -205,6 +250,9 @@ fun SetupScreen() {
             "• Juice is the main way to open search over other apps. He's a separate tap target and starts on the left edge, clear of the floating button on the right.")
     }
 
+    SectionTitle("Island over other apps — proof")
+    Card { ProofSection(tick) }
+
     SectionTitle("Juice (live)")
     Card { JuiceDiagnostics(tick) }
 
@@ -250,7 +298,7 @@ fun SetupScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ ctx.copy(Diag.report() + "\n\n" + juiceReport()) }) { Text("Copy full report") }
+            FilledTonalButton({ ctx.copy(Diag.report() + "\n\n" + juiceReport() + "\n\n" + dev.searchlight.lookout.overlay.OverlayProof.report(ctx)) }) { Text("Copy full report") }
             OutlinedButton({ Diag.clearLog() }) { Text("Clear log") }
         }
     }

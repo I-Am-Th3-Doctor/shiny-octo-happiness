@@ -29,6 +29,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class SystemMonitors(private val ctx: Context) {
     val locked = MutableStateFlow(false)
     private val handler = Handler(Looper.getMainLooper())
+    private var btRegistered = false
+
+    private fun btAllowed() = prefs.live(LiveKind.BLUETOOTH) &&
+        ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    companion object {
+        const val ACTION_BATTERY_LEVEL = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
+    }
     private var startedAt = 0L
     private var lastPlugged = -1
     private val audio = ctx.getSystemService(AudioManager::class.java)
@@ -44,7 +53,17 @@ class SystemMonitors(private val ctx: Context) {
             val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
             val charging = plugged != 0 &&
                 (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
-            LiveStore.charging.value = ChargeInfo(pct, charging, status == BatteryManager.BATTERY_STATUS_FULL)
+            val plug = when (plugged) {
+                BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
+                BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                BatteryManager.BATTERY_PLUGGED_AC -> "Plugged in"
+                BatteryManager.BATTERY_PLUGGED_DOCK -> "Dock"
+                else -> ""
+            }
+            val remaining = if (charging) runCatching {
+                ctx.getSystemService(BatteryManager::class.java)?.computeChargeTimeRemaining()?.takeIf { it > 0 }?.let { (it / 60_000).toInt() }
+            }.getOrNull() else null
+            LiveStore.charging.value = ChargeInfo(pct, charging, status == BatteryManager.BATTERY_STATUS_FULL, plug, remaining)
             if (lastPlugged == 0 && plugged != 0 && prefs.live(LiveKind.CHARGING)) {
                 val how = when (plugged) {
                     BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless charging"
@@ -79,6 +98,42 @@ class SystemMonitors(private val ctx: Context) {
         }
     }
 
+    // ---- Bluetooth devices + their battery (needs "Nearby devices" — asked only when you turn it on)
+    private val bt = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            runCatching { onBluetooth(i) }.onFailure { dev.searchlight.lookout.system.Diag.error("bluetooth", it) }
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun onBluetooth(i: Intent) {
+        val dev = i.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE, android.bluetooth.BluetoothDevice::class.java) ?: return
+        val name = runCatching { dev.alias ?: dev.name }.getOrNull()?.ifBlank { null } ?: "Bluetooth device"
+        val cur = LiveStore.bluetooth.value
+        when (i.action) {
+            android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                val level = batteryOf(dev)
+                LiveStore.bluetooth.value = BtDevice(dev.address, name, level, System.currentTimeMillis())
+                if (settled && prefs.live(LiveKind.BLUETOOTH)) {
+                    LiveStore.emit(PillEvent(LiveKind.BLUETOOTH, AccentSlot.DEVICE, name,
+                        level?.let { "Connected · $it%" } ?: "Connected", Icons.Rounded.Headphones, durationMs = 3000))
+                }
+            }
+            android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED ->
+                if (cur?.address == dev.address) LiveStore.bluetooth.value = null
+            ACTION_BATTERY_LEVEL -> {
+                val level = i.getIntExtra(EXTRA_BATTERY_LEVEL, -1).takeIf { it in 0..100 }
+                LiveStore.bluetooth.value = (cur?.takeIf { it.address == dev.address } ?: BtDevice(dev.address, name, null, System.currentTimeMillis()))
+                    .copy(level = level)
+            }
+        }
+    }
+
+    /** BluetoothDevice.getBatteryLevel() isn't in the public SDK; try it, fall back to the broadcast. */
+    private fun batteryOf(dev: android.bluetooth.BluetoothDevice): Int? = runCatching {
+        (dev.javaClass.getMethod("getBatteryLevel").invoke(dev) as Int).takeIf { it in 0..100 }
+    }.getOrNull()
+
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) = updateLocked()
     }
@@ -93,6 +148,9 @@ class SystemMonitors(private val ctx: Context) {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
             refreshHeadphones()
             val hp = added.firstOrNull { it.type in headphoneTypes && it.isSink } ?: return
+            // Bluetooth headphones get the richer Bluetooth expansion (name + battery) instead.
+            if (hp.type != AudioDeviceInfo.TYPE_WIRED_HEADPHONES && hp.type != AudioDeviceInfo.TYPE_WIRED_HEADSET &&
+                hp.type != AudioDeviceInfo.TYPE_USB_HEADSET && btAllowed()) return
             if (settled && prefs.live(LiveKind.HEADPHONES)) {
                 LiveStore.emit(PillEvent(LiveKind.HEADPHONES, AccentSlot.MUSIC,
                     hp.productName?.toString()?.ifBlank { null } ?: "Headphones", "Connected", Icons.Rounded.Headphones, durationMs = 2200))
@@ -121,12 +179,28 @@ class SystemMonitors(private val ctx: Context) {
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
         }, flag)
         audio?.registerAudioDeviceCallback(devices, handler)
+        refreshBluetooth()
         refreshHeadphones()
         updateLocked()
     }
 
+    /** Registers the Bluetooth receiver once the toggle is on and "Nearby devices" is granted. */
+    fun refreshBluetooth() {
+        if (btRegistered || !btAllowed()) return
+        runCatching {
+            ctx.registerReceiver(bt, IntentFilter().apply {
+                addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                addAction(ACTION_BATTERY_LEVEL)
+            }, Context.RECEIVER_EXPORTED) // protected system broadcasts; nothing else can send them
+            btRegistered = true
+        }
+    }
+
     fun stop() {
         listOf(battery, ringer, dnd, screen).forEach { runCatching { ctx.unregisterReceiver(it) } }
+        if (btRegistered) runCatching { ctx.unregisterReceiver(bt) }
+        btRegistered = false
         runCatching { audio?.unregisterAudioDeviceCallback(devices) }
     }
 }

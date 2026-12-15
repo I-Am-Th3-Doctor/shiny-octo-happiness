@@ -1,5 +1,6 @@
 package dev.searchlight.lookout.ui.settings
 
+import androidx.compose.foundation.background
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -31,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Accessibility
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -304,6 +306,9 @@ private fun PillSettings() {
             }
         }
         if (target != current) Note("Editing the ${target.title.lowercase()} — changes show when you switch to it.")
+        val cut = prefs.detectedCutout(target)
+        Note(if (cut != null) "Camera measured on the ${target.title.lowercase()}: ${cut.replace("@", " on a ").replace("x", "×")} px. The island centres on it; the offsets below fine-tune from there."
+            else "The camera on the ${target.title.lowercase()} hasn't been measured yet — open this screen on it once (or just use it); the island measures each display's cutout itself.")
         SliderRow("Horizontal offset", prefs.pillX(target), -220f..220f) { prefs.setPillX(target, it) }
         SliderRow("Vertical offset", prefs.pillY(target), -30f..80f) { prefs.setPillY(target, it) }
         SliderRow("Width", prefs.pillW(target), 40f..260f) { prefs.setPillW(target, it) }
@@ -320,6 +325,15 @@ private fun PillSettings() {
         ToggleRow("Show the pill", null, prefs.pillEnabled) { prefs.pillEnabled = it }
         ToggleRow("Show when idle", "Off = only appears for live activities (still tappable)", prefs.pillIdleVisible) { prefs.pillIdleVisible = it }
         ToggleRow("Hide in landscape", null, prefs.hidePillLandscape) { prefs.hidePillLandscape = it }
+        ToggleRow("Hide while the keyboard is up", "Another app's keyboard — your own reply field keeps the island", prefs.hideKeyboard) { prefs.hideKeyboard = it }
+        ToggleRow("Full-screen apps hide the island", null, prefs.hideFullscreen) { prefs.hideFullscreen = it }
+        ToggleRow("Tap the idle island to search", "Off = an idle tap does nothing; search stays on Juice, the tile and the assistant", prefs.tapIdleSearch) { prefs.tapIdleSearch = it }
+        SliderRow("Notification heads-up", prefs.headsUpMs / 1000f, 2f..10f, unit = "s") { prefs.headsUpMs = it * 1000f }
+    }
+
+    SectionTitle("Gestures")
+    Card {
+        Note("Tap: expand · Long-press: quick actions (calculator, clipboard, notes, torch, toggles) · Swipe up: collapse (a notification becomes a dot) · Swipe sideways: next / previous activity, or dismiss a heads-up · Drag down: media card, drag it back up (or swipe up) to close.")
     }
 
     SectionTitle("Theme")
@@ -338,15 +352,74 @@ private fun PillSettings() {
     SectionTitle("Live activities")
     Card {
         if (!Status.listener(ctx)) Note("Needs notification access (except charging and ringer changes).")
-        LiveKind.entries.forEach { k -> ToggleRow(k.title, null, prefs.live(k)) { prefs.setLive(k, it) } }
+        Note("Priority: call › alarm › timer › screen recording › media › navigation › charging › Bluetooth › notification › weather. The top one fills the island; the next ongoing one sits beside it as a bubble.")
+        LiveKind.entries.forEach { k ->
+            ToggleRow(k.title, if (k == LiveKind.BLUETOOTH) "Needs “Nearby devices” — asked when you turn this on" else null, prefs.live(k)) { on ->
+                prefs.setLive(k, on)
+                if (k == LiveKind.BLUETOOTH && on &&
+                    ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    ctx.startActivity(android.content.Intent(ctx, dev.searchlight.lookout.PermissionActivity::class.java)
+                        .putExtra(dev.searchlight.lookout.PermissionActivity.EXTRA_PERMISSION, android.Manifest.permission.BLUETOOTH_CONNECT))
+                }
+            }
+        }
         Note("Media card: while something is playing, long-press the pill and drag down to open a card with artwork, seek bar and play/pause/next/previous. To close it, drag the card back up into the pill, or swipe up. Playback continues the whole time.")
     }
+    IslandNotificationSettings()
     SectionTitle("Media hand-off")
     Card {
         ToggleRow("Picture-in-picture on collapse",
             "If you close the card while a video app that supports PiP is in front (YouTube, Netflix, VLC…), Lookout goes Home so the app moves its video into its own PiP window. Lookout never draws the video itself.",
             prefs.pipOnCollapse) { prefs.pipOnCollapse = it }
         Note("After you close the card, the pill keeps the media (artwork and waveform), and tapping it returns to the source app. If PiP doesn't appear, check that it's allowed for that app: Settings › Apps › the app › Picture-in-picture. YouTube only offers PiP with Premium or in some regions.")
+    }
+}
+
+@Composable
+private fun IslandNotificationSettings() {
+    val prefs = LookoutApp.prefs
+    var pickBlocked by remember { mutableStateOf(false) }
+    var pickColor by remember { mutableStateOf(false) }
+    var colorFor by remember { mutableStateOf<String?>(null) }
+    SectionTitle("Notifications on the island")
+    Card {
+        Note("New notifications drop down for a few seconds with their buttons and inline reply, then shrink to a dot in the app's colour. Tap the dot to open it again; swipe sideways to dismiss.")
+        NavRow("Never show these apps", "Filter apps out of the island", trailing = "${prefs.notifBlocked.size}") { pickBlocked = true }
+        NavRow("App colours", "Each app uses its icon's colour; pick an app to choose its own", trailing = "${prefs.appColorPkgs().size}") { pickColor = true }
+        prefs.appColorPkgs().forEach { pkg ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(14.dp).background(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(prefs.appColor(pkg) ?: 0)))
+                Text(LookoutApp.apps.packageLabel(pkg), Modifier.weight(1f).padding(start = 10.dp), fontSize = 14.sp)
+                TextButton({ colorFor = pkg }) { Text("Change") }
+                TextButton({ prefs.setAppColor(pkg, null) }) { Text("Auto") }
+            }
+        }
+    }
+    val notes = prefs.notes
+    if (notes.isNotEmpty()) {
+        SectionTitle("Quick notes")
+        Card {
+            notes.forEachIndexed { i, n ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(n, Modifier.weight(1f), fontSize = 14.sp)
+                    TextButton({ prefs.notes = notes.filterIndexed { j, _ -> j != i } }) { Text("Delete") }
+                }
+            }
+        }
+    }
+    if (pickBlocked) AppPicker("Keep off the island", prefs.notifBlocked, true, { pickBlocked = false }) { prefs.notifBlocked = it; pickBlocked = false }
+    if (pickColor) AppPicker("App colour for…", emptySet(), false, { pickColor = false }) { pickColor = false; colorFor = it.firstOrNull() }
+    colorFor?.let { pkg ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { colorFor = null },
+            confirmButton = { TextButton({ colorFor = null }) { Text("Done") } },
+            title = { Text(LookoutApp.apps.packageLabel(pkg)) },
+            text = {
+                AccentPicker("Island colour", prefs.appColor(pkg) ?: dev.searchlight.lookout.ui.island.AppColors.auto(pkg).let {
+                    android.graphics.Color.argb((it.alpha * 255).toInt(), (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
+                }) { prefs.setAppColor(pkg, it) }
+            },
+        )
     }
 }
 
@@ -442,12 +515,14 @@ private fun Privacy(tick: Int) {
             if (android.provider.Settings.canDrawOverlays(ctx)) "Granted" else "Not granted", true) {
             ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         },
-        Receipt(Icons.Rounded.Notifications, "Notification access", "Live activities (music, calls, timers), notification peeks, and the weather app's notification for Juice's outfit. Nothing is stored.",
+        Receipt(Icons.Rounded.Notifications, "Notification access", "Island activities (calls, alarms, timers, recording, media, navigation), notification peeks with their buttons and inline reply, and the weather app's notification for Juice's outfit. Nothing is stored.",
             if (Status.listener(ctx)) "On" else "Off", true) { ctx.listenerSettings() },
         Receipt(Icons.Rounded.Contacts, "Contacts", "Name search with call/text buttons. Asked the first time you search contacts.",
             if (g(Manifest.permission.READ_CONTACTS)) "Granted" else "Not granted", true) { ctx.appInfo() },
         Receipt(Icons.Rounded.CalendarMonth, "Calendar", "Shows a day's events when you type “today”, a weekday or a date. Asked on first use.",
             if (g(Manifest.permission.READ_CALENDAR)) "Granted" else "Not granted", true) { ctx.appInfo() },
+        Receipt(Icons.Rounded.Bluetooth, "Nearby devices (Bluetooth)", "Only for the island's Bluetooth activity: a connected device's name and battery %. Asked when you turn that activity on. Cannot scan, pair or see other devices' data.",
+            if (g(Manifest.permission.BLUETOOTH_CONNECT)) "Granted" else "Not granted", true) { ctx.appInfo() },
         Receipt(Icons.Rounded.Call, "Phone calls", "Only used when you tap a contact's call button. Without it, the dialer opens instead.",
             if (g(Manifest.permission.CALL_PHONE)) "Granted" else "Not granted", true) { ctx.appInfo() },
         Receipt(Icons.Rounded.Apps, "See all apps", "Lists installed apps for app search. Install-time permission.",
