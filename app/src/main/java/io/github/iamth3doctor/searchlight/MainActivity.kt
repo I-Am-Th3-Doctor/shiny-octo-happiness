@@ -45,6 +45,7 @@ import io.github.iamth3doctor.searchlight.cards.CardType
 import io.github.iamth3doctor.searchlight.cards.CardsAdapter
 import io.github.iamth3doctor.searchlight.cards.HomeCard
 import io.github.iamth3doctor.searchlight.cards.MusicCard
+import io.github.iamth3doctor.searchlight.island.IslandController
 import io.github.iamth3doctor.searchlight.cards.NextUpCard
 import io.github.iamth3doctor.searchlight.cards.QuickActionsCard
 import io.github.iamth3doctor.searchlight.cards.WeatherCard
@@ -121,6 +122,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         favoritesPopup.rerenderIfShowing() // e.g. a fresh automatic ranking landed while it's open
     }
     private var cardsStarted = false
+    /** Home's island: calls, timers, charging and media, at the top (see [IslandController]). */
+    private lateinit var island: IslandController
+    private val musicDocked get() = ::island.isInitialized && island.docked
 
     private val sourcesChanged: () -> Unit = {
         refreshResults()
@@ -145,10 +149,19 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         adapter = ResultsAdapter(app.apps, app.contacts, app.thumbnails, this)
         favoritesPopup = FavoritesPopup(this, app.apps, prefs, ::launchApp, ::showAppMenu)
         widgets = WidgetController(
-            this, binding.widgetGrid, prefs, { editing -> binding.editBar.isVisible = editing }, app.calendarEvents,
+            this, binding.widgetGrid, prefs, { editing ->
+                binding.editBar.isVisible = editing
+                if (::island.isInitialized) island.setEditing(editing) // the edit pill takes its lane
+            }, app.calendarEvents,
             decorate = { shadeTexts(it, GlassTint.textShadow(FrostedDrawable.glassLevel)) },
         )
         savedInstanceState?.getInt(KEY_PENDING_WIDGET)?.let { widgets.pendingId = it }
+        island = IslandController(
+            this, binding.root,
+            music = { cards.firstOrNull { it is MusicCard } as MusicCard? },
+            musicInStrip = { tiles().any { it is MusicCard } },
+            onDockChanged = ::onMusicDockChanged,
+        )
         calendarActions = io.github.iamth3doctor.searchlight.widgets.CalendarEventActions(
             this, prefs, io.github.iamth3doctor.searchlight.calendar.CalendarWriter(this),
             refresh = { widgets.refreshCalendars() },
@@ -206,6 +219,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         super.onStart()
         rebuildCardsIfChanged()
         startCards()
+        island.start()
         widgets.start()
         searchSwitch.start()
     }
@@ -272,6 +286,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     override fun onStop() {
         super.onStop()
+        island.stop()
         stopCards()
         widgets.stop()
         searchSwitch.stop()
@@ -457,13 +472,19 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
                 CardType.WEATHER -> WeatherCard(this)
                 CardType.CALENDAR -> CalendarCard(this)
                 CardType.BATTERY -> BatteryCard(this)
-                CardType.MUSIC -> MusicCard(this).also { it.onStartedPlaying = ::onMusicStarted }
+                CardType.MUSIC -> MusicCard(this).also {
+                    it.onStartedPlaying = ::onMusicStarted
+                    it.onMediaChanged = { if (cardsStarted) island.mediaChanged() } // not the tile stopping
+                    it.dragHandler = island
+                }
                 CardType.QUICK_ACTIONS -> QuickActionsCard(this)
             }
         }
+        if (musicDocked && cards.none { it is MusicCard }) island.undock() // Music turned off while in the island
         applyTileMode()
         if (wasStarted) startCards()
         goToIdleCard()
+        island.render()
         refreshResults()
     }
 
@@ -496,6 +517,8 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
      * (the event tile stands for it). Without a Calendar & Date tile, Weather stays where it is.
      */
     private fun tiles(): List<HomeCard> {
+        // The Music tile dragged into the island is out of the strip until it's put back.
+        val cards = if (musicDocked) cards.filterNot { it is MusicCard } else cards
         if (!nextUp.active) return cards
         val weather = cards.firstOrNull { it is WeatherCard }
         val calendar = cards.firstOrNull { it is CalendarCard }
@@ -563,6 +586,12 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         }
         if (tiles.isNotEmpty()) binding.cards.setCurrentItem(index, false)
         updateDots(index)
+    }
+
+    /** The Music tile went into the island (out of the strip) or came back (its page in front). */
+    private fun onMusicDockChanged(docked: Boolean) {
+        applyTileMode(restorePage = if (docked) -1 else tiles().indexOfFirst { it is MusicCard })
+        applyGlassShadows()
     }
 
     private fun onMusicStarted() {

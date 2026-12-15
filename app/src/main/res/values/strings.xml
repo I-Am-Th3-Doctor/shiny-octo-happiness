@@ -796,4 +796,17 @@
     <string name="wallpaper_still_lake">Still lake</string>
     <string name="wallpaper_dawn_haze">Dawn haze</string>
     <string name="wallpaper_night_ridge">Night ridge</string>
+
+    <!-- Home's island -->
+    <string name="island_desc">Island</string>
+    <string name="island_play_pause">Play or pause</string>
+    <string name="island_previous">Previous</string>
+    <string name="island_next">Next</string>
+    <string name="island_incoming_call">Incoming call</string>
+    <string name="island_timer">Timer · %1$s</string>
+    <string name="island_charging">Charging</string>
+    <string name="island_charged">Charged</string>
+    <string name="island_battery">Battery</string>
+    <string name="island_open_app">Open %1$s</string>
+    <string name="island_back_to_strip">Back to the strip</string>
 </resources>

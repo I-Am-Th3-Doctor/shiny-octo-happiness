@@ -39,6 +39,27 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
 
     var onStartedPlaying: (() -> Unit)? = null
 
+    /** The session, track or play state changed (the island follows the same session). */
+    var onMediaChanged: (() -> Unit)? = null
+
+    /**
+     * Long-press and drag the tile while music plays: the island takes it ([DragHandler]). The
+     * session isn't touched: the island uses this tile's own [mediaController].
+     */
+    interface DragHandler {
+        fun canStart(): Boolean
+        fun start(card: View, rawX: Float, rawY: Float)
+        fun move(rawX: Float, rawY: Float)
+        fun end(rawX: Float, rawY: Float, cancelled: Boolean)
+    }
+    var dragHandler: DragHandler? = null
+    private var dragging = false
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+
+    /** The session this tile follows (the same object the island drives: never a second one). */
+    val mediaController: MediaController? get() = controller
+
     private val main = Handler(Looper.getMainLooper())
     private val sessions = activity.getSystemService(MediaSessionManager::class.java)
     private val listenerComponent = ComponentName(activity, MediaListenerService::class.java)
@@ -72,6 +93,7 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
 
     fun hasAccess() = NotificationManagerCompat.getEnabledListenerPackages(activity).contains(activity.packageName)
 
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // taps and long-press still go through
     override fun bind(root: View) {
         art = root.findViewById(R.id.musicArt)
         title = root.findViewById(R.id.musicTitle)
@@ -88,7 +110,32 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
                 defaultPackage() != null -> startDefaultPlayer(defaultPackage()!!)
             }
         }
-        root.findViewById<View>(R.id.card).setOnClickListener { openPlayer() }
+        val card = root.findViewById<View>(R.id.card)
+        card.setOnClickListener { openPlayer() }
+        // Long-press while playing: lift the tile and drag it up to the island.
+        card.setOnLongClickListener { v ->
+            val h = dragHandler
+            if (!isPlaying || h == null || !h.canStart()) return@setOnLongClickListener false
+            dragging = true
+            v.parent?.requestDisallowInterceptTouchEvent(true) // the strip mustn't take it as a page swipe
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            h.start(v, lastRawX, lastRawY)
+            true
+        }
+        card.setOnTouchListener { v, e ->
+            lastRawX = e.rawX
+            lastRawY = e.rawY
+            if (!dragging) return@setOnTouchListener false
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> dragHandler?.move(e.rawX, e.rawY)
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    v.isPressed = false // the lift took the touch: no ripple left behind
+                    dragHandler?.end(e.rawX, e.rawY, e.actionMasked == android.view.MotionEvent.ACTION_CANCEL)
+                }
+            }
+            true
+        }
     }
 
     override fun onStart() {
@@ -112,6 +159,7 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         } catch (e: Exception) { /* never registered */ }
         controller?.unregisterCallback(callback)
         controller = null
+        onMediaChanged?.invoke()
         super.onStop()
     }
 
@@ -119,11 +167,15 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
 
     private val callback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = stateChanged()
-        override fun onMetadataChanged(metadata: MediaMetadata?) = render()
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            render()
+            onMediaChanged?.invoke()
+        }
         override fun onSessionDestroyed() {
             controller?.unregisterCallback(this)
             controller = null
             render()
+            onMediaChanged?.invoke()
         }
     }
 
@@ -148,6 +200,7 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         if (playing && !wasPlaying) onStartedPlaying?.invoke()
         wasPlaying = playing
         render()
+        onMediaChanged?.invoke()
     }
 
     override fun draw() {
@@ -223,7 +276,8 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         }
     }
 
-    private fun openPlayer() {
+    /** Opens the playing app (its own session activity), or the default player. */
+    fun openPlayer() {
         val c = controller
         if (c == null) {
             val def = defaultPackage()
