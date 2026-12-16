@@ -258,6 +258,7 @@ class WidgetCenterActivity : Activity() {
         help(R.string.wc_island_help)
         switchRow(R.string.wc_island_on, prefs.islandOn) { prefs.islandOn = it }
         row(getString(R.string.wc_island_idle), getString(idleLabel(prefs.islandIdle))) { pickIslandIdle() }
+        row(getString(R.string.wc_island_busy), getString(busyLabel(prefs.islandWhileBusy))) { pickIslandBusy() }
         switchRow(R.string.wc_island_dynamic, prefs.islandDynamicColor) { prefs.islandDynamicColor = it }
         switchRow(R.string.wc_island_notifications, prefs.islandNotifications) { prefs.islandNotifications = it }
         val muted = prefs.islandMutedApps.size
@@ -285,6 +286,23 @@ class WidgetCenterActivity : Activity() {
         io.github.iamth3doctor.searchlight.island.IslandModel.Idle.HIDDEN -> R.string.wc_island_idle_hidden
         io.github.iamth3doctor.searchlight.island.IslandModel.Idle.MINIMAL -> R.string.wc_island_idle_minimal
         io.github.iamth3doctor.searchlight.island.IslandModel.Idle.WEATHER -> R.string.wc_island_idle_weather
+    }
+
+    private fun busyLabel(b: io.github.iamth3doctor.searchlight.island.IslandModel.Busy) = when (b) {
+        io.github.iamth3doctor.searchlight.island.IslandModel.Busy.SMALL -> R.string.wc_island_busy_small
+        io.github.iamth3doctor.searchlight.island.IslandModel.Busy.HIDE -> R.string.wc_island_busy_hide
+    }
+
+    private fun pickIslandBusy() {
+        val choices = io.github.iamth3doctor.searchlight.island.IslandModel.Busy.entries
+        AlertDialog.Builder(this)
+            .setTitle(R.string.wc_island_busy)
+            .wrappingSingleChoice(choices.map { getString(busyLabel(it)) }, choices.indexOf(prefs.islandWhileBusy)) { d, which ->
+                prefs.islandWhileBusy = choices[which]
+                d.dismiss()
+                render()
+            }
+            .show()
     }
 
     private fun pickIslandIdle() {

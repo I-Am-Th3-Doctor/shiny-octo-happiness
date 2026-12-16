@@ -200,6 +200,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_ISLAND_ON, true)
         set(value) = sp.edit().putBoolean(KEY_ISLAND_ON, value).apply()
 
+    /** The island while the drawer, search or the keyboard is up. */
+    var islandWhileBusy: io.github.iamth3doctor.searchlight.island.IslandModel.Busy
+        get() = io.github.iamth3doctor.searchlight.island.IslandModel.Busy.entries.firstOrNull { it.name == sp.getString(KEY_ISLAND_BUSY, null) }
+            ?: io.github.iamth3doctor.searchlight.island.IslandModel.Busy.SMALL
+        set(value) = sp.edit().putString(KEY_ISLAND_BUSY, value.name).apply()
+
     /** What the island does with nothing going on. */
     var islandIdle: io.github.iamth3doctor.searchlight.island.IslandModel.Idle
         get() = io.github.iamth3doctor.searchlight.island.IslandModel.Idle.entries.firstOrNull { it.name == sp.getString(KEY_ISLAND_IDLE, null) }
@@ -622,6 +628,7 @@ class Prefs(context: Context) {
         private const val KEY_MUSIC_FRONT = "music_auto_front"
         private const val KEY_ISLAND_ON = "island_on"
         private const val KEY_ISLAND_IDLE = "island_idle"
+        private const val KEY_ISLAND_BUSY = "island_while_busy"
         private const val KEY_ISLAND_DYNAMIC = "island_dynamic_color"
         private const val KEY_ISLAND_NOTES = "island_notifications"
         private const val KEY_ISLAND_MUTED = "island_muted_apps"

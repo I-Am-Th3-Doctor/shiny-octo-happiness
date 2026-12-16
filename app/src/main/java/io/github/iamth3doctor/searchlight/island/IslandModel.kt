@@ -177,4 +177,13 @@ object IslandModel {
 
     /** What the idle island does: nothing, a small pill, or the weather. */
     enum class Idle { HIDDEN, MINIMAL, WEATHER }
+
+    /** While the app drawer, search or the keyboard is up: the small pill, or out of the way. */
+    enum class Busy { SMALL, HIDE }
+
+    /**
+     * Busy (drawer, search, keyboard), the island hides when set to, unless something there
+     * still wants its controls (media playing, a call).
+     */
+    fun hiddenWhileBusy(setting: Busy, needsControls: Boolean): Boolean = setting == Busy.HIDE && !needsControls
 }

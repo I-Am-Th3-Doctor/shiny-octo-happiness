@@ -162,6 +162,12 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             musicInStrip = { tiles().any { it is MusicCard } },
             onDockChanged = ::onMusicDockChanged,
         )
+        // While the drawer or search is up the island keeps to a small pill: their content starts below it.
+        island.onReserve = { r ->
+            binding.appTableList.let { it.setPadding(it.paddingLeft, px(R.dimen.space_m) + r, it.paddingRight, it.paddingBottom) }
+            binding.allAppsList.let { it.setPadding(it.paddingLeft, px(R.dimen.space_s) + r, it.paddingRight, it.paddingBottom) }
+            binding.resultsStack.let { it.setPadding(it.paddingLeft, r, it.paddingRight, it.paddingBottom) }
+        }
         calendarActions = io.github.iamth3doctor.searchlight.widgets.CalendarEventActions(
             this, prefs, io.github.iamth3doctor.searchlight.calendar.CalendarWriter(this),
             refresh = { widgets.refreshCalendars() },
@@ -450,6 +456,8 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, max(bars.bottom, ime.bottom))
             binding.widgetGrid.imeVisible = ime.bottom > 0
+            imeOpen = ime.bottom > 0
+            islandBusy()
             if (::island.isInitialized) island.onInsets(insets) // full screen hides it; the cutout places it
             WindowInsetsCompat.CONSUMED
         }
@@ -726,6 +734,18 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         })
     }
 
+    private var imeOpen = false
+
+    /**
+     * The drawer, the all-apps panel, search or the keyboard is up: the island yields (a small
+     * pill, or hidden, as set) and their content keeps clear of it. Closing passes the state it's
+     * going to, as the panels stay visible while they slide away.
+     */
+    private fun islandBusy(tableOpen: Boolean = binding.appTable.isVisible, allOpen: Boolean = binding.allApps.isVisible) {
+        if (!::island.isInitialized) return
+        island.setBusy(tableOpen || allOpen || query().isNotBlank() || imeOpen)
+    }
+
     fun openAppTable() {
         if (binding.appTable.isVisible) return
         hideKeyboard()
@@ -733,6 +753,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         appTable.submit(sortedApps())
         binding.appTableList.scrollToPosition(0)
         binding.appTable.isVisible = true
+        islandBusy()
         binding.appTable.translationY = binding.root.height.toFloat()
         binding.appTable.animate().translationY(0f).setDuration(TABLE_ANIM_MS).start()
         showHome(false)
@@ -741,6 +762,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
     private fun closeAppTable(animate: Boolean = true) {
         if (!binding.appTable.isVisible) return
         binding.appTable.animate().cancel()
+        islandBusy(tableOpen = false)
         showHome(true, animate)
         if (!animate) {
             binding.appTable.isVisible = false
@@ -850,6 +872,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         allApps.submit(sortedApps())
         binding.allAppsList.scrollToPosition(0)
         binding.allApps.isVisible = true
+        islandBusy()
         binding.allApps.translationX = binding.allApps.width.takeIf { it > 0 }?.toFloat() ?: px(R.dimen.size_all_apps_panel).toFloat()
         binding.allApps.animate().translationX(0f).setDuration(TABLE_ANIM_MS).start()
     }
@@ -858,6 +881,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         if (!binding.allApps.isVisible) return
         endDrag(null)
         binding.allApps.animate().cancel()
+        islandBusy(allOpen = false)
         if (!animate) {
             binding.allApps.isVisible = false
             return
@@ -1417,6 +1441,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         if (searching) widgets.exitEditMode()
         binding.widgetGrid.isVisible = !searching
         binding.resultsStack.isVisible = searching
+        islandBusy()
         if (!searching) {
             app.background.cancel()
             local = emptyList()

@@ -851,6 +851,9 @@
     <string name="wc_island_idle_hidden">Hidden</string>
     <string name="wc_island_idle_minimal">A small pill</string>
     <string name="wc_island_idle_weather">The weather</string>
+    <string name="wc_island_busy">In the app drawer or search</string>
+    <string name="wc_island_busy_small">A small pill</string>
+    <string name="wc_island_busy_hide">Hidden, unless music plays or a call is on</string>
     <string name="wc_island_dynamic">Colors from artwork and apps</string>
     <string name="wc_island_notifications">New notifications in the island</string>
     <string name="wc_island_muted">Keep these apps out</string>

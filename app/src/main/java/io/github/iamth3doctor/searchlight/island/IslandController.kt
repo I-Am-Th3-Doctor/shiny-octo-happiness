@@ -98,7 +98,37 @@ class IslandController(
     private val hidden = HashSet<String>()
     private var expanded = false
     private var collapsed = false
-    /** Turning the carousel with the card open: the next one opens too. */
+    /** The app drawer, search or the keyboard is up: the island keeps out of the way. */
+    private var busy = false
+    /** ...but its small pill was tapped open anyway (until it's put away again). */
+    private var busyOpen = false
+
+    /**
+     * How much room the island needs at the top while busy (px below the status bar), for the
+     * drawer and the results to keep clear of; 0 when it's hidden.
+     */
+    var onReserve: ((Int) -> Unit)? = null
+    private var reserved = -1
+
+    private fun reserve(px: Int) {
+        if (px == reserved) return
+        reserved = px
+        onReserve?.invoke(px)
+    }
+
+    /** The drawer, search or the keyboard came up ([on]) or went away. */
+    fun setBusy(on: Boolean) {
+        if (busy == on) return
+        busy = on
+        busyOpen = false
+        if (on) {
+            expanded = false
+            statusOpen = false
+        }
+        render()
+    }
+
+    /** Turning the carousel with the card open: the next one opens too.
     private var carry = false
     /** Nothing going on and the idle pill was tapped: the status card. */
     private var statusOpen = false
@@ -133,6 +163,7 @@ class IslandController(
         view.onSwipeUp = {
             when {
                 undoing != null -> Unit // the undo pill runs its course
+                busy && busyOpen -> busyOpen = false // back to the small pill, out of the way
                 statusOpen -> statusOpen = false
                 expanded -> expanded = false
                 front != null -> collapsed = true
@@ -424,6 +455,29 @@ class IslandController(
         )
         view.dismissable = f != null && undoing == null
         view.downDismissesNow = f?.kind == Kind.NOTIFICATION
+        if (off) reserve(0)
+        if (!off && busy && !busyOpen) {
+            // Drawer, search or keyboard: they come first. The small pill (a dot when something's
+            // going on), or nothing at all when set to, unless music plays or a call is on.
+            bubble.visibility = View.GONE
+            shownKey = null
+            mediaCard = null
+            view.setCarousel(0, 0, null, null)
+            val c = music()?.mediaController
+            val needs = entries.any { it.kind == Kind.CALL || (it.kind == Kind.MEDIA && c != null && isPlaying(c)) }
+            if (IslandModel.hiddenWhileBusy(prefs.islandWhileBusy, needs) || (f == null && prefs.islandIdle == IslandModel.Idle.HIDDEN)) {
+                view.setMode(IslandView.Mode.HIDDEN)
+                reserve(0)
+            } else {
+                if (f != null) colorsFor(f).let { view.setColors(it.bg, it.fg, it.accent, it.gradient) }
+                else view.setColors(IslandView.BLACK, IslandView.WHITE, IslandView.GREEN)
+                view.setStubDot(f != null)
+                view.setMode(IslandView.Mode.MINIMAL)
+                reserve(dp(TOP_DP + IslandView.MINIMAL_H_DP + RESERVE_GAP_DP).toInt())
+            }
+            return
+        }
+        if (!off && !busy) reserve(0)
         if (!off) undoing?.let { u ->
             // "Dismissed · Undo", for a few seconds; then the next thing (or idle).
             bubble.visibility = View.GONE
@@ -814,6 +868,7 @@ class IslandController(
     /** Long-press: the full card for the front activity, from the minimal or compact pill. */
     private fun expandNow() {
         if (front == null || view.mode == IslandView.Mode.EXPANDED) return
+        if (busy) busyOpen = true
         collapsed = false
         expanded = true
         render()
@@ -821,6 +876,13 @@ class IslandController(
 
     private fun tap() {
         if (undoing != null) { undo(); return }
+        if (busy && !busyOpen) {
+            // The small pill while the drawer or search is up: open it up anyway, on request.
+            busyOpen = true
+            if (front != null) { collapsed = false; expanded = true } else statusOpen = true
+            render()
+            return
+        }
         val f = front
         when {
             f == null -> statusOpen = !statusOpen // the idle pill: the status card, and back
@@ -1210,7 +1272,7 @@ class IslandController(
 
     /**
      * Called by the activity before anything else on home sees a touch. A touch that starts on
-     * the island (or just round the small pill) is the island's, whole: no pager, widget or
+     * the island (exactly its drawn bounds) is the island's, whole: no pager, widget or
      * home gesture underneath gets it. And once the Music tile has lifted for its drag, the
      * finger belongs to the drag wherever it goes, whatever happens to the tile's own view.
      */
@@ -1233,7 +1295,7 @@ class IslandController(
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             routing = hits(ev.rawX, ev.rawY, loc)
             if (routing) {
-                // Just outside the pill counts as on it: hand it over at the nearest edge.
+                // On the pill (hits() is exact); the clamp only guards its last pixel row.
                 val x = ev.rawX - loc[0]
                 val y = ev.rawY - loc[1]
                 routeDx = x.coerceIn(1f, (view.width - 1).toFloat()) - x
@@ -1252,13 +1314,13 @@ class IslandController(
         return Route.TAKE
     }
 
-    /** On the island, or within a finger's width of the small pill (not on the side bubble). */
+    /** On the island exactly (not on the side bubble). */
     private fun hits(x: Float, y: Float, loc: IntArray): Boolean {
         if (!view.isShown || view.mode == IslandView.Mode.HIDDEN || view.width == 0 || editing) return false
         val r = android.graphics.Rect()
         if (bubble.isShown && bubble.getGlobalVisibleRect(r) && r.contains(x.toInt(), y.toInt())) return false
-        val pad = if (view.mode == IslandView.Mode.EXPANDED) 0f else dp(TOUCH_PAD_DP)
-        return x >= loc[0] - pad && x < loc[0] + view.width + pad && y >= loc[1] - pad && y < loc[1] + view.height + pad
+        // Exactly the pill as drawn: a touch beside it goes to whatever's underneath.
+        return x >= loc[0] && x < loc[0] + view.width && y >= loc[1] && y < loc[1] + view.height
     }
 
     // ------------------------------------------------------------------ media helpers
@@ -1381,8 +1443,8 @@ class IslandController(
         const val UNDO_MS = 4000L
         /** The most notifications on the carousel at once (the newest). */
         const val MAX_NOTES = 8
-        /** How far round the small pill a touch still counts as on it. */
-        const val TOUCH_PAD_DP = 12f
+        /** Room kept below the small pill, while busy, before the drawer's or results' content. */
+        const val RESERVE_GAP_DP = 8f
         const val TAG_CLOCK = "island_clock"
         const val BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT"
         const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"

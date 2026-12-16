@@ -129,4 +129,12 @@ class IslandModelTest {
         assertEquals(WeatherLook.STORM, IslandModel.weatherLook(95, isDay = false, falling = true))
         assertEquals(WeatherLook.FOG, IslandModel.weatherLook(45, isDay = true, falling = false))
     }
+
+    @Test
+    fun busyHidesOnlyWhenSetAndNothingNeedsControls() {
+        assertFalse(IslandModel.hiddenWhileBusy(IslandModel.Busy.SMALL, needsControls = false))
+        assertFalse(IslandModel.hiddenWhileBusy(IslandModel.Busy.SMALL, needsControls = true))
+        assertTrue(IslandModel.hiddenWhileBusy(IslandModel.Busy.HIDE, needsControls = false))
+        assertFalse(IslandModel.hiddenWhileBusy(IslandModel.Busy.HIDE, needsControls = true))
+    }
 }
