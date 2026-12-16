@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.VelocityTracker
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
@@ -71,9 +72,7 @@ class IslandView(context: Context) : FrameLayout(context) {
     /** The compact play/pause. */
     var onPlayPause: (() -> Unit)? = null
     /**
-     * A long sideways swipe, or (not expanded) a swipe down: dismiss what's showing. The
-     * controller decides what that means (a notification is cleared; a call or media only
-     * tucks away).
+     * A swipe down on a notification (the pill or its open card): dismiss it.
      */
     var onDismiss: ((why: String) -> Unit)? = null
     /** Something is showing that a dismiss swipe can act on (false while idle or undoing). */
@@ -437,8 +436,14 @@ class IslandView(context: Context) : FrameLayout(context) {
     @android.annotation.SuppressLint("ClickableViewAccessibility") // a tap is performClick
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { down(e); return true }
+            MotionEvent.ACTION_DOWN -> {
+                down(e)
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain().also { it.addMovement(e) }
+                return true
+            }
             MotionEvent.ACTION_MOVE -> {
+                velocity?.addMovement(e)
                 if (moved(e)) {
                     if (!dragging) parent?.requestDisallowInterceptTouchEvent(true)
                     dragging = true
@@ -450,7 +455,7 @@ class IslandView(context: Context) : FrameLayout(context) {
                 val dx = e.rawX - downX
                 val dy = e.rawY - downY
                 if (abs(dy) >= abs(dx)) {
-                    translationY = (dy * 0.25f).coerceIn(-dp(12f).toFloat(), dp(if (downDismisses()) 28f else 16f).toFloat())
+                    translationY = (dy * if (downDismisses()) 0.5f else 0.25f).coerceIn(-dp(12f).toFloat(), dp(if (downDismisses()) 40f else 16f).toFloat())
                     offsetX = 0f
                     slide(0f)
                     // Pulled down to dismiss: it fades as it gets there.
@@ -459,16 +464,17 @@ class IslandView(context: Context) : FrameLayout(context) {
                     translationY = 0f
                     // Short: the carousel (the neighbour peeks in). Past that, toward a dismiss:
                     // the pill follows the finger further and fades.
-                    val far = if (dismissable && !touchFromEdge) ((abs(dx) - dp(CAROUSEL_END_DP)) / (dp(LONG_SWIPE_DP) - dp(CAROUSEL_END_DP))).coerceIn(0f, 1f) else 0f
-                    if (carouselCount > 1) slide(dx, far) else slide(0f)
-                    val reach = if (dismissable) dp(LONG_SWIPE_DP) * 0.45f else dp(28f).toFloat()
-                    offsetX = (dx * if (carouselCount > 1) 0.3f * far else 0.45f).coerceIn(-reach, reach)
-                    alpha = 1f - 0.65f * far
+                    // Sideways is only ever the carousel (dismiss is a swipe down).
+                    if (carouselCount > 1) slide(dx) else slide(0f)
+                    offsetX = if (carouselCount > 1) 0f else (dx * 0.3f).coerceIn(-dp(28f).toFloat(), dp(28f).toFloat())
+                    alpha = 1f
                 }
                 translationX = baseX + offsetX
             }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
+                velocity?.let { it.addMovement(e); it.computeCurrentVelocity(1000); flickY = it.yVelocity; it.recycle() }
+                velocity = null
                 translationY = 0f
                 offsetX = 0f
                 translationX = baseX
@@ -480,7 +486,6 @@ class IslandView(context: Context) : FrameLayout(context) {
                 val sideways = abs(dx) > abs(dy)
                 when {
                     longPressed -> slide(0f)
-                    sideways && dismissable && !touchFromEdge && abs(dx) > dp(LONG_SWIPE_DP) -> { slide(0f); onDismiss?.invoke("long swipe") }
                     sideways && abs(dx) > dp(SWIPE_DP) && carouselCount > 1 -> {
                         val step = if (dx < 0) +1 else -1
                         slideIn(step)
@@ -488,9 +493,11 @@ class IslandView(context: Context) : FrameLayout(context) {
                     }
                     sideways && abs(dx) > dp(SWIPE_DP) -> slide(0f) // one thing, a short swipe: nothing to turn to
                     dy < -dp(SWIPE_DP) -> { slide(0f); onSwipeUp?.invoke() }
-                    // A deliberate pull straight down, further than a swipe, from on the pill.
-                    dy > dp(DOWN_DISMISS_DP) && abs(dx) < dy * 0.5f && downDismisses() -> { slide(0f); onDismiss?.invoke("swipe down") }
-                    dy > dp(SWIPE_DP) && downDismisses() -> slide(0f) // not far enough: back it goes
+                    // Down, from on the pill or card: a pull past DOWN_DISMISS_DP, or a quick flick.
+                    dy > 0 && abs(dx) < dy && downDismisses() &&
+                        (dy > dp(DOWN_DISMISS_DP) || (dy > dp(FLICK_DP) && flickY > FLICK_DP_PER_S * density)) ->
+                        { slide(0f); onDismiss?.invoke("swipe down") }
+                    dy > dp(SWIPE_DP) && downDismisses() -> slide(0f) // not far or fast enough: back it goes
                     dy > dp(SWIPE_DP) -> { slide(0f); onSwipeDown?.invoke() }
                     !wasDragging -> performClick()
                     else -> slide(0f)
@@ -540,12 +547,14 @@ class IslandView(context: Context) : FrameLayout(context) {
 
     private fun content(): View = if (mode == Mode.EXPANDED) expandedSlot else compact
 
-    /** Swiping down dismisses (a notification, not opened up); else it opens the card. */
+    /** Swiping down dismisses (a notification); else it opens the card (or brings the Music tile back). */
     var downDismissesNow = false
-    private fun downDismisses() = dismissable && downDismissesNow && !touchFromEdge && mode == Mode.COMPACT
+    private fun downDismisses() = dismissable && downDismissesNow && !touchFromEdge
+    private var velocity: VelocityTracker? = null
+    private var flickY = 0f
 
     /** The finger is [dx] sideways: the content follows it and fades, the neighbour fades in. */
-    private fun slide(dx: Float, far: Float = 0f) {
+    private fun slide(dx: Float) {
         val c = content()
         if (dx == 0f) {
             c.translationX = 0f
@@ -562,7 +571,7 @@ class IslandView(context: Context) : FrameLayout(context) {
         other.visibility = View.GONE
         if (incoming.has) {
             incoming.visibility = View.VISIBLE
-            incoming.alpha = f * (1f - far) // heading for a dismiss, not the next one
+            incoming.alpha = f
             incoming.translationX = (if (dx < 0) 1 else -1) * dp(28f) * (1f - f)
         }
     }
@@ -662,11 +671,11 @@ class IslandView(context: Context) : FrameLayout(context) {
         const val EXPANDED_MAX_W_DP = 380f
         const val SWIPE_DP = 28f
         /** Sideways past this: a dismiss, not the carousel. */
-        const val LONG_SWIPE_DP = 140f
-        /** Down past this (on a notification's compact pill): a dismiss. */
-        const val DOWN_DISMISS_DP = 72f
-        /** Where the carousel's range ends and the pull toward a dismiss begins. */
-        const val CAROUSEL_END_DP = 80f
+        /** Down past this (on a notification): a dismiss. */
+        const val DOWN_DISMISS_DP = 44f
+        /** ...or a quick flick down past this, faster than [FLICK_DP_PER_S]. */
+        const val FLICK_DP = 20f
+        const val FLICK_DP_PER_S = 700f
         /** The most carousel dots shown. */
         const val MAX = 7
         const val BUBBLE_DP = 36f
