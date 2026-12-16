@@ -29,23 +29,18 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DoNotDisturbOn
-import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -57,6 +52,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -97,11 +93,6 @@ import dev.searchlight.lookout.live.NotifAction
 import dev.searchlight.lookout.live.NotifPeek
 import dev.searchlight.lookout.live.PillEvent
 import dev.searchlight.lookout.live.WeatherInfo
-import dev.searchlight.lookout.search.Calc
-import dev.searchlight.lookout.search.Units
-import dev.searchlight.lookout.system.SwitchKind
-import dev.searchlight.lookout.system.Switches
-import dev.searchlight.lookout.system.Torch
 import dev.searchlight.lookout.ui.LocalPillColors
 import dev.searchlight.lookout.ui.accentColor
 import kotlinx.coroutines.delay
@@ -114,7 +105,6 @@ const val BODY_DEVICE = 96f
 const val BODY_NOTIF = 136f
 const val BODY_REPLY_EXTRA = 62f
 const val BODY_WEATHER = 106f
-const val BODY_QUICK = 258f
 const val BODY_EVENT = 58f
 
 fun bodyFor(s: Slot, replying: Boolean): Float = when (s) {
@@ -126,7 +116,7 @@ fun bodyFor(s: Slot, replying: Boolean): Float = when (s) {
     is WeatherSlot -> BODY_WEATHER
 }
 
-private fun kindIcon(k: IslandKind): ImageVector = when (k) {
+fun kindIcon(k: IslandKind): ImageVector = when (k) {
     IslandKind.CALL -> Icons.Rounded.Call
     IslandKind.ALARM -> Icons.Rounded.Alarm
     IslandKind.TIMER -> Icons.Rounded.Timer
@@ -134,13 +124,16 @@ private fun kindIcon(k: IslandKind): ImageVector = when (k) {
     IslandKind.CHARGING -> Icons.Rounded.BatteryChargingFull
     IslandKind.DEVICE -> Icons.Rounded.Headphones
     IslandKind.WEATHER -> Icons.Rounded.WbSunny
+    IslandKind.LIVE -> Icons.Rounded.LiveTv
+    IslandKind.NOTIFICATION -> Icons.Rounded.Notifications
     else -> Icons.Rounded.Timer
 }
 
 // ---------------------------------------------------------------- compact (inside the capsule)
 
 @Composable
-fun CompactContent(s: Slot, h: Float) {
+fun CompactContent(s: Slot, h: Float, headsUp: Boolean = false, gapDp: Float = 0f) {
+    if (s is NotifSlot) { NotifCompact(s.p, h, headsUp, gapDp); return }
     val colors = LocalPillColors.current
     val c = kindColor(s)
     Row(
@@ -189,6 +182,63 @@ fun CompactContent(s: Slot, h: Float) {
     }
 }
 
+/**
+ * A notification in the pill: while it's the heads-up, its app icon and "who: what" beside the
+ * camera; after, just the app icon and an accent dot (it stays queued, never cleared).
+ */
+@Composable
+private fun NotifCompact(p: NotifPeek, h: Float, headsUp: Boolean, gapDp: Float) {
+    val colors = LocalPillColors.current
+    val accent = AppColors.of(p.pkg)
+    val icon = remember(p.pkg) { LookoutApp.apps.packageIcon(p.pkg) }
+    Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (headsUp) Arrangement.Start else Arrangement.SpaceBetween) {
+        val sz = (h - 12f).coerceIn(14f, 24f).dp
+        if (icon != null) Image(icon, null, Modifier.size(sz).clip(CircleShape)) else Box(Modifier.size(sz).clip(CircleShape).background(accent))
+        if (headsUp) {
+            // Clear of the camera: the words start on its far side.
+            Spacer(Modifier.width(gapDp.dp))
+            Text(listOfNotNull(p.title, p.text).joinToString(": "), color = colors.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } else {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+        }
+    }
+}
+
+/**
+ * A short-lived event (ringer, headphones, plug-in with its charging sweep, a new track) at the
+ * pill's own height: it never covers more of the app below than the pill does.
+ */
+@Composable
+fun EventCompact(h: Float, e: PillEvent, gapDp: Float, charge: ChargeInfo?) {
+    val colors = LocalPillColors.current
+    val accent = accentColor(e.accent)
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "sweep")
+    val sweep by inf.animateFloat(-0.3f, 1.3f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400)), label = "x")
+    Box(Modifier.fillMaxSize()) {
+        if (e.kind == dev.searchlight.lookout.data.LiveKind.CHARGING) {
+            // The charger went in: a sweep of green across the pill.
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+                0f to Color.Transparent, (sweep - 0.15f).coerceIn(0f, 1f) to Color.Transparent,
+                sweep.coerceIn(0f, 1f) to accent.copy(alpha = 0.45f), (sweep + 0.15f).coerceIn(0f, 1f) to Color.Transparent, 1f to Color.Transparent)))
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val sz = (h - 10f).coerceIn(14f, 24f).dp
+            when {
+                e.image != null -> Image(e.image, null, Modifier.size(sz).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
+                e.icon != null -> Icon(e.icon, null, tint = accent, modifier = Modifier.size(sz * 0.85f))
+            }
+            Spacer(Modifier.width(gapDp.dp))
+            val line = if (e.kind == dev.searchlight.lookout.data.LiveKind.CHARGING && charge != null) "${charge.level}% · ${e.title}"
+                else listOfNotNull(e.title, e.subtitle).joinToString(" · ")
+            Text(line, color = colors.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            if (e.kind == dev.searchlight.lookout.data.LiveKind.CHARGING && charge != null) BatteryGlyph(charge.level, accent, true)
+        }
+    }
+}
+
 // ---------------------------------------------------------------- expanded cards
 
 @Composable
@@ -233,7 +283,7 @@ private fun ActionRow(actions: List<NotifAction>, accent: Color, onHaptic: () ->
 private fun ActivityCard(a: LiveActivity, h: Float, onHaptic: () -> Unit, onDone: () -> Unit) {
     val colors = LocalPillColors.current
     val accent = if (a.kind == IslandKind.RECORDING) Color(0xFFFF453A) else accentColor(a.kind.accent)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Spacer(Modifier.height((h - 2f).dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
@@ -247,7 +297,7 @@ private fun ActivityCard(a: LiveActivity, h: Float, onHaptic: () -> Unit, onDone
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text(a.title, color = colors.fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (a.kind == IslandKind.NAV) {
-                    Text(a.text.orEmpty(), color = colors.sub, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(a.text.orEmpty(), color = colors.sub, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 } else {
                     Text(a.text.orEmpty().ifEmpty { LookoutApp.apps.packageLabel(a.pkg) }, color = colors.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -353,7 +403,7 @@ fun MediaCard(h: Float, m: MediaInfo, live: Boolean, onHaptic: () -> Unit, onOpe
 fun ChargeCard(c: ChargeInfo, h: Float) {
     val colors = LocalPillColors.current
     val accent = accentColor(AccentSlot.CHARGING)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Spacer(Modifier.height((h - 2f).dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
@@ -376,7 +426,7 @@ fun ChargeCard(c: ChargeInfo, h: Float) {
 fun DeviceCard(d: BtDevice, h: Float) {
     val colors = LocalPillColors.current
     val accent = accentColor(AccentSlot.DEVICE)
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Spacer(Modifier.height((h - 2f).dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
@@ -400,7 +450,7 @@ private fun NotifCard(
     val ctx = LocalContext.current
     val appColor = AppColors.of(p.pkg)
     val reply = p.actions.firstOrNull { it.reply != null }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Spacer(Modifier.height((h - 2f).dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (p.image != null) Image(p.image, null, Modifier.size(42.dp).clip(CircleShape), contentScale = ContentScale.Crop)
@@ -412,7 +462,7 @@ private fun NotifCard(
                     Text(p.app, color = appColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 Text(p.title, color = colors.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!p.text.isNullOrEmpty()) Text(p.text, color = colors.sub, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!p.text.isNullOrEmpty()) Text(p.text, color = colors.sub, fontSize = 13.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -425,7 +475,7 @@ private fun NotifCard(
                 if (text.isBlank()) return
                 onHaptic()
                 Actions.reply(ctx, reply, text.trim())
-                kb?.hide(); onReplying(false); LiveStore.dismissPeek(p.key); onDone()
+                kb?.hide(); onReplying(false); onDone()
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -450,7 +500,7 @@ private fun NotifCard(
                 }
             }
             p.actions.filter { it.reply == null }.take(if (reply != null) 2 else 3).forEach { a ->
-                FilledTonalButton({ onHaptic(); Actions.run(ctx, a); LiveStore.dismissPeek(p.key); onDone() }, Modifier.weight(1f).height(38.dp),
+                FilledTonalButton({ onHaptic(); Actions.run(ctx, a); onDone() }, Modifier.weight(1f).height(38.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.sub.copy(alpha = 0.18f), contentColor = colors.fg)) {
                     Text(a.title, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -462,8 +512,8 @@ private fun NotifCard(
 
 @Composable
 private fun WeatherCard(w: WeatherInfo, h: Float) {
-    Box(Modifier.fillMaxSize().background(weatherBrush(w.condition))) {
-        Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxWidth().background(weatherBrush(w.condition))) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
             Spacer(Modifier.height((h - 2f).dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(w.tempC?.let { "$it°" } ?: "—", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
@@ -473,184 +523,5 @@ private fun WeatherCard(w: WeatherInfo, h: Float) {
                 }
             }
         }
-    }
-}
-
-/** Transient expansions: ringer, headphones, plug-in, Bluetooth connect. */
-@Composable
-fun EventBody(h: Float, e: PillEvent) {
-    val colors = LocalPillColors.current
-    val accent = accentColor(e.accent)
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height((h - 4f).dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            when {
-                e.image != null -> Image(e.image, null, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
-                e.icon != null -> Box(Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                    Icon(e.icon, null, tint = accent, modifier = Modifier.size(22.dp))
-                }
-            }
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text(e.title, color = colors.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!e.subtitle.isNullOrEmpty()) Text(e.subtitle, color = colors.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------- long-press quick actions
-
-private enum class QuickTab(val title: String, val icon: ImageVector) {
-    CALC("Calculator", Icons.Rounded.Calculate), CLIP("Clipboard", Icons.Rounded.ContentPaste), NOTES("Notes", Icons.Rounded.StickyNote2)
-}
-
-@Composable
-fun QuickPanel(h: Float, onHaptic: () -> Unit) {
-    val colors = LocalPillColors.current
-    val ctx = LocalContext.current
-    val accent = accentColor(AccentSlot.IDLE)
-    var tab by remember { mutableIntStateOf(0) }
-    val torch by Torch.on.collectAsState()
-    var tick by remember { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height((h + 2f).dp))
-        // Toggles
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            @Suppress("UNUSED_EXPRESSION") tick
-            QuickToggle(Icons.Rounded.FlashlightOn, "Torch", torch, accent) { onHaptic(); Torch.set(!torch) }
-            QuickToggle(Icons.Rounded.Wifi, "Wi-Fi", Switches.isOn(ctx, SwitchKind.WIFI), accent) {
-                onHaptic(); ctx.start(Intent(Settings.Panel.ACTION_WIFI))
-            }
-            QuickToggle(Icons.Rounded.Bluetooth, "Bluetooth", Switches.isOn(ctx, SwitchKind.BLUETOOTH), accent) {
-                onHaptic(); ctx.start(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            }
-            QuickToggle(Icons.Rounded.DoNotDisturbOn, "DND", Switches.isOn(ctx, SwitchKind.DND), accent) {
-                onHaptic()
-                val on = Switches.isOn(ctx, SwitchKind.DND)
-                Switches.set(ctx, SwitchKind.DND, !on)?.let { ctx.start(it) }
-                tick++
-            }
-            QuickToggle(Icons.Rounded.SignalCellularAlt, "Internet", false, accent) {
-                onHaptic(); ctx.start(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            QuickTab.entries.forEachIndexed { i, t ->
-                val sel = i == tab
-                Row(
-                    Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (sel) accent.copy(alpha = 0.22f) else colors.sub.copy(alpha = 0.12f))
-                        .clickable { tab = i },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(t.icon, null, tint = if (sel) accent else colors.sub, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(t.title, color = if (sel) accent else colors.sub, fontSize = 12.sp)
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)) {
-            when (QuickTab.entries[tab]) {
-                QuickTab.CALC -> CalcTab(accent)
-                QuickTab.CLIP -> ClipTab(accent, onHaptic)
-                QuickTab.NOTES -> NotesTab(accent, onHaptic)
-            }
-        }
-    }
-}
-
-private fun Context.start(i: Intent) = runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.QuickToggle(icon: ImageVector, label: String, on: Boolean, accent: Color, onClick: () -> Unit) {
-    val colors = LocalPillColors.current
-    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) accent else colors.sub.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = if (on) Color.Black else colors.fg, modifier = Modifier.size(20.dp))
-        }
-        Text(label, color = colors.sub, fontSize = 10.sp, maxLines = 1)
-    }
-}
-
-@Composable
-private fun fieldColors(accent: Color) = LocalPillColors.current.let { c ->
-    OutlinedTextFieldDefaults.colors(focusedTextColor = c.fg, unfocusedTextColor = c.fg, focusedBorderColor = accent, cursorColor = accent)
-}
-
-@Composable
-private fun CalcTab(accent: Color) {
-    val colors = LocalPillColors.current
-    var expr by remember { mutableStateOf("") }
-    val result = remember(expr) {
-        Units.convert(expr)?.let { "${it.from} = ${it.to}" }
-            ?: Calc.evaluate(expr)?.let { "= " + Calc.format(it) }
-    }
-    Column {
-        OutlinedTextField(expr, { expr = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(18.dp),
-            placeholder = { Text("12*7, 5 km to mi…", fontSize = 14.sp) }, colors = fieldColors(accent))
-        Text(result ?: " ", color = accent, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
-        if (result == null && expr.isNotBlank()) Text("Not a sum or conversion yet", color = colors.sub, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
-    }
-}
-
-@Composable
-private fun ClipTab(accent: Color, onHaptic: () -> Unit) {
-    val colors = LocalPillColors.current
-    val ctx = LocalContext.current
-    var clip by remember { mutableStateOf<String?>(null) }
-    var read by remember { mutableStateOf(false) }
-    // Android only lets an app read the clipboard while one of its windows has focus; this panel does.
-    LaunchedEffect(Unit) {
-        delay(250)
-        clip = runCatching {
-            ctx.getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()
-        }.getOrNull()
-        read = true
-    }
-    Column {
-        Text(
-            when { !read -> "Reading…"; clip.isNullOrBlank() -> "Clipboard is empty"; else -> clip!! },
-            color = if (clip.isNullOrBlank()) colors.sub else colors.fg, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.sub.copy(alpha = 0.12f)).padding(10.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton({ clip?.let { c -> onHaptic(); LookoutApp.prefs.notes = listOf(c) + LookoutApp.prefs.notes } }, enabled = !clip.isNullOrBlank()) {
-                Text("Save to notes", color = accent, fontSize = 13.sp)
-            }
-            TextButton({ onHaptic(); runCatching { ctx.getSystemService(ClipboardManager::class.java)?.clearPrimaryClip() }; clip = null },
-                enabled = !clip.isNullOrBlank()) { Text("Clear", color = colors.sub, fontSize = 13.sp) }
-        }
-    }
-}
-
-@Composable
-private fun NotesTab(accent: Color, onHaptic: () -> Unit) {
-    val colors = LocalPillColors.current
-    var text by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf(LookoutApp.prefs.notes) }
-    fun add() {
-        if (text.isBlank()) return
-        onHaptic(); notes = listOf(text.trim()) + notes; LookoutApp.prefs.notes = notes; text = ""
-    }
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("Quick note…", fontSize = 14.sp) }, colors = fieldColors(accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
-            IconButton({ add() }) { Icon(Icons.AutoMirrored.Rounded.Send, "Add", tint = accent) }
-        }
-        notes.take(2).forEachIndexed { i, n ->
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("• $n", color = colors.fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                IconButton({ notes = notes.filterIndexed { j, _ -> j != i }; LookoutApp.prefs.notes = notes }, Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.Delete, "Delete", tint = colors.sub, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-        if (notes.size > 2) Text("+${notes.size - 2} more — all notes in Lookout › Pill", color = colors.sub, fontSize = 11.sp)
     }
 }

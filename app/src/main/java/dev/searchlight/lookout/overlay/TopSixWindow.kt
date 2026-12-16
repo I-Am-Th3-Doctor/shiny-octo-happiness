@@ -1,0 +1,74 @@
+package dev.searchlight.lookout.overlay
+
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.ComposeView
+import dev.searchlight.lookout.LookoutApp
+import dev.searchlight.lookout.system.Diag
+import dev.searchlight.lookout.system.Haptics
+import dev.searchlight.lookout.ui.LookoutTheme
+import dev.searchlight.lookout.ui.TopSixAnchor
+import dev.searchlight.lookout.ui.TopSixPanel
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/**
+ * Full-screen window for the top-six panel, over other apps like search. Focusable only so Back
+ * closes it (it has no text field, so no keyboard comes up).
+ */
+class TopSixWindow(private val svc: OverlayService, private val anchor: TopSixAnchor) {
+    private val owner = OverlayOwner()
+    private val root = OverlayRoot(svc) { close() }
+    private val compose = ComposeView(svc)
+    private val closing = MutableStateFlow(false)
+    private var attached = false
+
+    private val params = overlayParams(focusable = true).apply {
+        width = WindowManager.LayoutParams.MATCH_PARENT
+        height = WindowManager.LayoutParams.MATCH_PARENT
+        softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+    }
+
+    fun attach() {
+        root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        owner.start(root)
+        compose.setContent {
+            LookoutTheme {
+                val c by closing.collectAsState()
+                TopSixPanel(anchor, c, onRequestClose = { close() }, onClosed = ::finish, onLaunch = { a ->
+                    Haptics.tick(svc)
+                    LookoutApp.prefs.recordLaunch(a.pkg)
+                    runCatching { svc.startActivity(LookoutApp.apps.launchIntent(a)) }
+                        .onFailure { Diag.error("topSixLaunch", it) }
+                    close(haptic = false)
+                })
+            }
+        }
+        try {
+            svc.addOverlayWindow(root, params)
+        } catch (t: Throwable) {
+            owner.destroy()
+            throw t
+        }
+        attached = true
+    }
+
+    fun close(haptic: Boolean = true) {
+        if (closing.value) return
+        if (haptic) Haptics.close(svc)
+        closing.value = true
+    }
+
+    private fun finish() {
+        destroy()
+        svc.onTopSixClosed()
+    }
+
+    fun destroy() {
+        if (!attached) return
+        attached = false
+        runCatching { svc.wm.removeViewImmediate(root) }
+        owner.destroy()
+    }
+}

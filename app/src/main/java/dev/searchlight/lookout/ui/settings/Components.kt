@@ -125,11 +125,11 @@ fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRange<Float
 }
 
 @Composable
-fun AccentPicker(title: String, color: Int, onPick: (Int) -> Unit) {
+fun AccentPicker(title: String, color: Int, swatches: List<Int> = accentSwatches, onPick: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text(title, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            accentSwatches.forEach { c ->
+            swatches.forEach { c ->
                 val sel = c == color
                 Box(
                     Modifier.size(32.dp).clip(CircleShape).background(Color(c))

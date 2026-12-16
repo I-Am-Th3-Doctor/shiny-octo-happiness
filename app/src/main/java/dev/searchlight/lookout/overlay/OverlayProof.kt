@@ -40,6 +40,19 @@ object OverlayProof {
 
     const val YOUTUBE = "com.google.android.youtube"
 
+    private var browsers: Set<String>? = null
+    /** Apps that open web links: "your browser" for the checklist. */
+    fun isBrowser(ctx: android.content.Context, pkg: String): Boolean {
+        val b = browsers ?: runCatching {
+            ctx.packageManager.queryIntentActivities(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))
+                    .addCategory(android.content.Intent.CATEGORY_BROWSABLE),
+                android.content.pm.PackageManager.MATCH_ALL,
+            ).map { it.activityInfo.packageName }.filter { it != YOUTUBE }.toSet()
+        }.getOrDefault(emptySet()).also { browsers = it }
+        return pkg in b
+    }
+
     val entries = MutableStateFlow<List<Entry>>(emptyList())
     /** Packages seen owning a media session: "your music app" for the checklist. */
     val mediaPkgs = MutableStateFlow<Set<String>>(emptySet())
@@ -81,7 +94,7 @@ object OverlayProof {
                 (st.onScreenX ?: 0) > e.bounds.width() || (st.onScreenX ?: 0) + st.w < 0 ->
                 Result.FAILED to "window is off-screen at ${st.onScreenX},${st.onScreenY}"
             st.lastDrawAt < before -> Result.FAILED to "window attached but produced no frame"
-            else -> Result.PROVEN to "drew a frame at y=${st.onScreenY} as ${typeName(st.windowType)} (above status bar), view=${st.view.name.lowercase()}"
+            else -> Result.PROVEN to "drew a frame at y=${st.onScreenY} as ${typeName(st.windowType)} (above status bar), view=${st.view.name.lowercase()}, touch area ${st.w}×${st.h} px (the island only)"
         }
         val entry = Entry(System.currentTimeMillis(), pkg, LookoutApp.apps.packageLabel(pkg), e.screen, e.displayId,
             e.bounds.width(), e.bounds.height(), reason.first, reason.second)

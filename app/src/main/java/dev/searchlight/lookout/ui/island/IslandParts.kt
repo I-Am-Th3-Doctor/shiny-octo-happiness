@@ -116,7 +116,7 @@ fun buildSlots(
     media: MediaInfo?,
     charge: ChargeInfo?,
     bt: BtDevice?,
-    peek: NotifPeek?,
+    peeks: List<NotifPeek>,
     weather: WeatherInfo,
 ): List<Slot> {
     val prefs = LookoutApp.prefs
@@ -125,9 +125,12 @@ fun buildSlots(
     if (media != null) out += MediaSlot(media)
     if (charge != null && charge.charging && prefs.live(LiveKind.CHARGING)) out += ChargeSlot(charge)
     if (bt != null && bt.level != null && prefs.live(LiveKind.BLUETOOTH)) out += DeviceSlot(bt)
-    if (peek != null) out += NotifSlot(peek)
+    // Each notification its own stop on the carousel, newest first; filtered apps never show.
+    val blocked = prefs.notifBlocked
+    peeks.filter { it.pkg !in blocked }.forEach { out += NotifSlot(it) }
+    // The weather is a stop of its own only when nothing else is going on.
     val fresh = System.currentTimeMillis() - weather.at < 6 * 3600_000L
-    if (fresh && weather.condition != Weather.UNKNOWN && prefs.live(LiveKind.WEATHER)) out += WeatherSlot(weather)
+    if (out.isEmpty() && fresh && weather.condition != Weather.UNKNOWN && prefs.live(LiveKind.WEATHER)) out += WeatherSlot(weather)
     return out.sortedWith(compareByDescending<Slot> { it.kind.priority }.thenByDescending { it.at })
 }
 
@@ -139,10 +142,21 @@ object AppColors {
 
     fun of(pkg: String?, fallback: AccentSlot = AccentSlot.NOTIFY): Color {
         if (pkg == null) return accentColor(fallback)
-        LookoutApp.prefs.appColor(pkg)?.let { return Color(it) }
+        LookoutApp.prefs.appColors(pkg)?.let { (bg, fg) -> return if (luminance(bg) > 0.45) Color(fg) else Color(bg).takeIf { luminance(bg) > 0.08 } ?: Color(fg) }
         val c = cache.getOrPut(pkg) { fromIcon(pkg) ?: accentColor(fallback).toArgb() }
         return Color(c)
     }
+
+    /** The app's own island background and text colours, when you set them. */
+    fun pair(pkg: String?): Pair<Color, Color>? = pkg?.let { LookoutApp.prefs.appColors(it) }?.let { Color(it.first) to Color(it.second) }
+
+    fun luminance(c: Int): Double {
+        fun ch(v: Int): Double = (v / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch((c shr 16) and 0xFF) + 0.7152 * ch((c shr 8) and 0xFF) + 0.0722 * ch(c and 0xFF)
+    }
+
+    /** White or near-black, whichever reads better on [bg]. */
+    fun readableOn(bg: Int): Int = if (luminance(bg) > 0.45) 0xFF111111.toInt() else 0xFFFFFFFF.toInt()
 
     fun auto(pkg: String): Color = Color(cache.getOrPut(pkg) { fromIcon(pkg) ?: accentColor(AccentSlot.NOTIFY).toArgb() })
 

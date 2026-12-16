@@ -60,7 +60,8 @@ Contacts, calendar and phone-call permissions are **not** requested up front. Ea
 
 | To | Do |
 |---|---|
-| Open search | Tap the pill or Juice, tap the system accessibility button, use the QS tile, or hold power (if Lookout is the assistant) |
+| Open search | Tap Juice, tap the system accessibility button, use the QS tile, or hold power (if Lookout is the assistant). The island no longer opens search: an idle tap opens its status card. |
+| Top six apps | **Double-tap Juice** (default) for a panel of six apps that peels out of him; tap one to open it. Tap outside, swipe or Back to close. *Juice › Top six apps*: choose **double-tap**, **triple-tap** (if a double tap clashes with Motorola's double-tap-to-lock; a double tap then does nothing in Lookout) or **off**; pick the six apps (default: the ones you open most from Lookout). |
 | Accessibility button | Lookout claims the system accessibility button (`flagRequestAccessibilityButton` plus a button callback): tapping the **navigation-area** button opens or closes search. Android's **floating** accessibility shortcut may still just switch the service on and off, depending on how the shortcut is set up. Apps can't override that, so **Juice is the main tap target**. *Setup & diagnostics* row 6 shows whether the button is claimed. |
 | Close search | Tap outside, swipe the card up, or press back |
 | Move Juice | Long-press him, drag, and let go. He snaps to the nearest edge, with a separate position on each screen. He starts on the **left** edge, about a third of the way down, so he isn't under Android's floating accessibility button, which docks on the right. |
@@ -68,11 +69,16 @@ Contacts, calendar and phone-call permissions are **not** requested up front. Ea
 | Close the card | **Drag the card back up** into the pill, or **swipe up**. Playback continues the whole time: the card uses the media session Lookout already holds and never stops or re-binds it. |
 | Video → PiP | If you close the card while a **video app that supports picture-in-picture** is in front, Lookout goes Home, and the app moves its video into its own PiP window. The pill keeps the controls and metadata. Lookout never draws another app's video. |
 | Audio / no PiP | The pill keeps the audio (artwork and waveform). **Tap the pill** to return to the source app; tapping the pill opens search again once that media stops. |
-| **Dynamic Island** | The pill is a fixed capsule at the camera (it can't be moved). Idle it's a thin bar; with something live it widens to *compact*; tap to open the *expanded card*. A second ongoing activity sits beside it as a small bubble. |
-| Priority | call › alarm › timer/stopwatch › screen recording › media › navigation › charging › Bluetooth device › notification › weather. The highest fills the island. |
-| Island gestures | **Tap** expand (tap an expanded card to open its app) · **long-press** quick actions (calculator/units, clipboard, notes, torch, Wi-Fi, Bluetooth, DND, internet) · **swipe up** collapse · **swipe sideways** next/previous activity, or dismiss a notification · **drag down** media card |
-| Notifications | A new notification drops down with its buttons and an inline **Reply** field, then collapses to a dot in the app's colour. Filter apps and set per-app colours in *Pill › Notifications on the island*. |
-| Tap the idle island | Opens search (as before). Turn off in *Pill › Tap the idle island to search*. |
+| **Dynamic Island** | A fixed Now Bar-style capsule at the camera (it can't be moved). It only reacts to what's going on; it has no button grid. **Idle**: a thin bar. **Compact**: the front activity. **Expanded card**: tap; it fits its content, up to about 40% of the screen, and scrolls if there's more. **Side bubble**: the next activity. |
+| Priority | call › alarm › timer/stopwatch › screen recording › media › navigation › live updates and scores › charging › Bluetooth device › notifications › weather. The highest is in front. |
+| Carousel | **Swipe sideways** for the next or previous activity. The neighbour peeks in as you drag, and dots (or "3/12") show your position. |
+| Tap | Idle → **status card** (battery and charging, time and date, weather, Bluetooth devices with battery, network; read-only). Compact → expanded card. Card → opens its app. The whole card is the tap target; its buttons and the reply field keep their own actions. |
+| Long-press | Opens the card (idle: the status card). |
+| Swipe up | Collapses: a card to compact, compact to the minimal pill, a heads-up to its app icon and dot. |
+| Dismiss | **✕** on the expanded card, **swipe down** on a compact notification, or a **long sideways swipe**. A notification is **cleared from the shade too** (`cancelNotification`) after a 1-second *Undo*. One that can't be cleared only leaves the island. Calls, media and timers are never cancelled; they shrink to the minimal pill. Collapsing, timing out and turning the carousel **never** clear anything. |
+| Notifications | Every notification in the shade is queued, including ones already there when Lookout starts. A new one shows for a few seconds as "who: what" beside the camera, then shrinks to its **app icon and an accent dot**. Tap for its buttons and **inline reply**. Filter apps and set each app's **background and text colour** in *Pill › Notifications on the island*. |
+| Media card | **Drag the pill down** while something plays; drag it back up (or swipe up, or ✕) to close. Playback is never paused or re-bound. Video apps that support PiP go to PiP when the card closes over them. |
+| Taps outside | Only the island itself takes touches. Everywhere else reaches the app below, and a tap outside an open card closes the card. |
 | Pause for an hour | *Pause 1 hour* on Lookout's home screen, or the *Pause Lookout* tile. Tap again to resume. |
 
 **Search examples**
@@ -94,7 +100,7 @@ Contacts, calendar and phone-call permissions are **not** requested up front. Ea
 - **Accessibility service.** It has two uses: hosting the overlay windows, and reading the *package name* of the foreground app from window-state events. The package name is used for hide rules (full-screen, games, apps you pick) and to show "Already open" when the app you search for is already in front. `canRetrieveWindowContent` is false, so it cannot read anything on screen. It performs no gestures or taps.
 - **Display over other apps.** Lookout waits for this before drawing. It is also the fallback window type if Android refuses the accessibility overlay type.
 - **Diagnostics.** The log and crash report stay in Lookout's private storage. They leave the phone only if you copy them out yourself.
-- **Notification listener.** It feeds island activities, notification peeks (including their action buttons and inline reply, which are sent through the notification's own PendingIntent), and the weather app's notification used for Juice's outfit. Nothing is saved.
+- **Notification listener.** It feeds island activities, the island's notification queue (action buttons and inline reply are sent through the notification's own PendingIntent), and the weather app's notification used for Juice's outfit. It **cancels a notification only when you dismiss it on the island** (✕, swipe down, long swipe). Nothing is saved.
 - **Nearby devices (`BLUETOOTH_CONNECT`).** Only for the island's Bluetooth activity (connected device name and battery %). Asked when you turn that activity on.
 - **Backups.** They go only to a file you pick. Android's cloud backup is disabled for the app (`allowBackup=false`).
 - **Privacy receipt.** *Lookout › Privacy receipt* lists every permission with why it exists and its live state. It also shows the permissions read back from the installed manifest.
@@ -119,14 +125,17 @@ Some requested features hit limits Android puts on apps. Here is what Lookout do
 | Island alarm snooze / call answer | No API to control other apps' alarms or calls | Uses the **buttons the clock or dialer put on their own notification** (Snooze, Dismiss, Answer, Decline), sent through their PendingIntents. No taps. |
 | Screen-recording indicator, navigation | No public API | Read from the recorder's / maps app's **ongoing notification** |
 | Bluetooth device battery % | Public API doesn't expose it | Uses Android's battery broadcast for connected devices (needs *Nearby devices*). Devices that don't report battery show the name only. |
-| Island clipboard | Android 10+ only lets the focused app read the clipboard | The quick panel's Clipboard tab focuses the island for a moment, then reads it |
+| Island status card: network | Lookout has no network permission (CI fails the build if one appears) | Reads Wi-Fi association (`ACCESS_WIFI_STATE`), airplane mode and the SIM's carrier name, and shows "Wi-Fi", "Mobile · carrier", "Airplane mode" or "No connection". It can't tell 4G from 5G. |
+| Live scores | No API for other apps' scores | Android 16 **live updates** (promoted ongoing notifications), plus ongoing notifications from known score apps (ESPN, theScore, FotMob, Yahoo Sports, OneFootball, BBC Sport, SofaScore…) |
+| Top six "most used" | Real usage stats need the *Usage access* permission | Uses Lookout's own count of apps opened from search or the top six, topped up with your phone, messages, camera, browser, maps and settings apps |
+| Single tap vs double tap on Juice | A tap can't be known to be single until the double-tap window has passed | With the top-six gesture on, a single tap opens search after the tap window (default 280 ms, adjustable from 180 ms). Juice hops on each tap so you can see it registered. With the gesture **off**, a single tap opens search immediately, as before. |
 | Island weather | No internet | Same weather-app notification Juice uses; the card is themed by condition |
 | Island on the cover screen | If the cover screen is a separate display, overlays live on the display the service draws on | Lookout measures the cutout of each screen and redraws on fold/unfold. The proof checklist records which display it actually drew on. |
 | Pill on the lock screen | Overlays over the keyguard are a security risk | The pill and Juice hide while the phone is locked |
 
 ## Proving the island draws over other apps
 
-This can only be checked on the phone. Open *Setup & diagnostics › Island over other apps — proof*, then open **YouTube** and your **music app**, once on the **inner** screen and once on the **cover** screen. About 1.5 s after each app comes to the front, Lookout forces a redraw and records whether the island's window is attached, is the accessibility-overlay type (the one that sits **above** the status bar), is on screen, and drew a frame. Each of the four checklist rows turns green when proven. *Copy proof* copies the record; *Copy full report* includes it.
+This can only be checked on the phone. Open *Setup & diagnostics › Island over other apps — proof*, then open **YouTube**, your **music app** and your **browser**, once on the **inner** screen and once on the **cover** screen. About 1.5 s after each app comes to the front, Lookout forces a redraw and records whether the island's window is attached, is the accessibility-overlay type (the one that sits **above** the status bar), is on screen, and drew a frame. Each of the six checklist rows turns green when proven. Each row also records the island's touch area in pixels, which shows the window covers only the island. The section also shows whether the notification listener is connected, how many notifications are queued, and the last dismiss (which app, when, and how). *Copy proof* copies the record; *Copy full report* includes it.
 
 If a row says the window fell back to the app-overlay type, Android refused the accessibility overlay and the island is drawn **under** the status bar — that is the gap seen in build 303.
 

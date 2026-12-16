@@ -87,6 +87,7 @@ class OverlayService : AccessibilityService() {
     private var pill: PillWindow? = null
     private var juice: JuiceWindow? = null
     private var search: SearchWindow? = null
+    private var topSix: TopSixWindow? = null
     private var monitors: SystemMonitors? = null
     private var ignored: Set<String> = emptySet()
     private var overlayJob: Job? = null
@@ -239,6 +240,7 @@ class OverlayService : AccessibilityService() {
 
     private fun destroyOverlays() {
         runCatching { search?.destroy() }; search = null
+        runCatching { topSix?.destroy() }; topSix = null
         runCatching { pill?.destroy() }; pill = null
         runCatching { juice?.destroy() }; juice = null
     }
@@ -372,6 +374,18 @@ class OverlayService : AccessibilityService() {
     }
 
     fun closeSearch() { search?.close() }
+
+    /** The top-six apps panel, peeling out of Juice at ([xDp], [yDp]). A second call closes it. */
+    fun toggleTopSix(xDp: Float, yDp: Float) {
+        topSix?.let { it.close(); return }
+        if (phase.value != OverlayPhase.RUNNING) return
+        search?.close()
+        Haptics.open(this)
+        topSix = Diag.guard(Step.SEARCH) { TopSixWindow(this, dev.searchlight.lookout.ui.TopSixAnchor(xDp, yDp)).also { it.attach() } }
+        Diag.info(if (topSix != null) "Top six opened from Juice" else "Top six failed to open")
+    }
+
+    internal fun onTopSixClosed() { topSix = null }
 
     internal fun onSearchClosed() {
         search = null

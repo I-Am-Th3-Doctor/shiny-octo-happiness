@@ -72,9 +72,15 @@ data class IslandStatus(
 class PillWindow(private val svc: OverlayService) {
     private val owner = OverlayOwner()
     private val back = MutableStateFlow(0)
-    private val root = IslandRoot(svc, onBack = { back.value++ }, onOutside = { if (wantsFocus) back.value++ })
+    // A tap anywhere outside the island while a card is open puts the card away (the tap itself
+    // still reaches the app underneath: the window is never touch-modal).
+    private val root = IslandRoot(svc, onBack = { back.value++ }, onOutside = {
+        if (wantsFocus || view == IslandView.EXPANDED || view == IslandView.STATUS || view == IslandView.MEDIA) back.value++
+    })
     private val compose = ComposeView(svc)
-    private val params = overlayParams(focusable = false)
+    private val params = overlayParams(focusable = false).apply {
+        flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+    }
     private val geo = MutableStateFlow(PillGeo(112f, 34f, 400f))
     private val visible = MutableStateFlow(true)
     private var winW = 1
@@ -130,7 +136,7 @@ class PillWindow(private val svc: OverlayService) {
 
     private fun update(e: OverlayEnv, guide: Boolean) {
         val p = prefs
-        geo.value = PillGeo(p.pillW(e.screen), p.pillH(e.screen), e.bounds.width() / e.density)
+        geo.value = PillGeo(p.pillW(e.screen), p.pillH(e.screen), e.bounds.width() / e.density, e.bounds.height() / e.density)
         val fg = e.foregroundPkg
         val show = guide || (p.pillEnabled && !e.paused && !e.searchOpen && !e.locked &&
             !(e.landscape && p.hidePillLandscape) &&
@@ -150,23 +156,24 @@ class PillWindow(private val svc: OverlayService) {
         if (wantsFocus == on) return
         wantsFocus = on
         val f = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        val extra = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-        params.flags = if (on) (params.flags and f.inv()) or extra else (params.flags or f) and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+        params.flags = if (on) params.flags and f.inv() else params.flags or f
         Diag.info(if (on) "Island takes focus for typing" else "Island releases focus")
         position()
     }
 
     private fun requestSize(wDp: Float, hDp: Float) {
         val d = svc.env.value.density
-        // Slack so the spring's overshoot and the capsule's soft shadow aren't clipped.
-        val w = ceil((wDp + 36f) * d).toInt()
-        val h = ceil((hDp + 22f) * d).toInt()
+        // Touches inside the window are the island's, so it hugs what's drawn: only a sliver of
+        // slack for the soft shadow, none above (it's anchored at the top edge). Everything
+        // else on screen gets its taps.
+        val w = ceil((wDp + SLACK_W_DP) * d).toInt()
+        val h = ceil((hDp + SLACK_H_DP) * d).toInt()
         shrinkJob?.cancel()
         val gw = maxOf(winW, w)
         val gh = maxOf(winH, h)
         if (gw != winW || gh != winH) { winW = gw; winH = gh; position() }
         if (w < winW || h < winH) shrinkJob = svc.scope.launch {
-            delay(650)
+            delay(420)
             winW = w; winH = h
             position()
         }
@@ -200,6 +207,11 @@ class PillWindow(private val svc: OverlayService) {
             lastDrawAt = root.lastDrawAt,
             focusable = wantsFocus,
         )
+    }
+
+    companion object {
+        const val SLACK_W_DP = 8f
+        const val SLACK_H_DP = 5f
     }
 
     fun destroy() {

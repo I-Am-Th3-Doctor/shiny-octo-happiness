@@ -125,13 +125,15 @@ private fun ProofSection(@Suppress("UNUSED_PARAMETER") tick: Int) {
     val entries by proof.entries.collectAsState()
     val media by proof.mediaPkgs.collectAsState()
     val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
-    Note("Each time another app comes to the front, Lookout makes the island draw a frame and records whether it really appeared over that app, above the status bar, on that screen. To prove it: open YouTube, then your music app, on the inner screen and then on the cover screen, and come back here.")
+    Note("Each time another app comes to the front, Lookout makes the island draw a frame and records whether it really appeared over that app, above the status bar, on that screen. To prove it: open YouTube, your music app and your browser, on the inner screen and then on the cover screen, and come back here.")
     val musicName = media.firstOrNull { it != proof.YOUTUBE }?.let { dev.searchlight.lookout.LookoutApp.apps.packageLabel(it) } ?: "Music app"
     val targets = listOf(
         Triple("YouTube", { p: String -> p == proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.INNER),
         Triple("YouTube", { p: String -> p == proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.COVER),
         Triple(musicName, { p: String -> p in media && p != proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.INNER),
         Triple(musicName, { p: String -> p in media && p != proof.YOUTUBE }, dev.searchlight.lookout.data.ScreenKind.COVER),
+        Triple("Browser", { p: String -> proof.isBrowser(ctx, p) }, dev.searchlight.lookout.data.ScreenKind.INNER),
+        Triple("Browser", { p: String -> proof.isBrowser(ctx, p) }, dev.searchlight.lookout.data.ScreenKind.COVER),
     )
     @Suppress("UNUSED_EXPRESSION") entries
     targets.forEach { (name, match, screen) ->
@@ -148,6 +150,10 @@ private fun ProofSection(@Suppress("UNUSED_PARAMETER") tick: Int) {
         }
         StatusRow(null, "$name · ${screen.title}", mark, detail, null, null)
     }
+    val ls = dev.searchlight.lookout.live.LiveStore
+    Text("Notification queue: ${if (ls.listenerConnected.value) "listener connected" else "listener NOT connected"} · ${ls.peeks.value.size} queued from the shade" +
+        (ls.lastCancel?.let { " · last dismiss: $it" } ?: " · nothing dismissed yet"),
+        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
     if (entries.isNotEmpty()) {
         Text("Recent checks", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 6.dp))
         entries.take(6).forEach { e ->

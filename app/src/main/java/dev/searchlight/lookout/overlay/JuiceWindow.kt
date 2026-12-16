@@ -127,7 +127,11 @@ data class JuiceStatus(
 class JuiceWindow(private val svc: OverlayService) {
     private val owner = OverlayOwner()
     private val compose = ComposeView(svc)
-    private val root = DragFrame(svc, onTap = { svc.toggleSearch() }, onLift = ::lift, onDrag = ::dragBy, onDrop = ::drop)
+    private val root = DragFrame(svc, onTap = ::tapped, onLift = ::lift, onDrag = ::dragBy, onDrop = ::drop)
+    /** Bumped on each counted tap: Juice gives a little hop so you can see the tap was taken. */
+    private val hint = MutableStateFlow(0)
+    private var taps = 0
+    private val resolveTaps = Runnable { resolve() }
     // No FLAG_LAYOUT_NO_LIMITS: if our idea of the screen size is stale (fold/unfold, cover vs.
     // inner screen), the window manager clamps Juice back onto the screen instead of letting him
     // sit off the edge, which looked like "Juice isn't drawing" while the cutout-anchored pill was fine.
@@ -156,8 +160,14 @@ class JuiceWindow(private val svc: OverlayService) {
                 val l by look.collectAsState()
                 val v by visible.collectAsState()
                 val shown by animateFloatAsState(if (v) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 400f), label = "juice")
+                val h by hint.collectAsState()
+                val hop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+                androidx.compose.runtime.LaunchedEffect(h) {
+                    if (h > 0) { hop.snapTo(1f); hop.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 700f)) }
+                }
                 Juice(l, Modifier.fillMaxSize().graphicsLayer {
-                    alpha = shown.coerceIn(0f, 1f); scaleX = shown; scaleY = shown
+                    alpha = shown.coerceIn(0f, 1f)
+                    scaleX = shown * (1f + 0.10f * hop.value); scaleY = shown * (1f - 0.08f * hop.value)
                 })
             }
         }
@@ -175,6 +185,34 @@ class JuiceWindow(private val svc: OverlayService) {
         jobs += svc.scope.launch { while (true) { delay(60_000); recompute() } }
         // Once the window has a real display, re-place against the display's live size.
         root.post { recompute() }
+    }
+
+    /**
+     * A tap on Juice. With the top-six gesture off: search at once. Otherwise taps are counted
+     * within a short window (default 280 ms): one tap opens search when the window closes,
+     * the chosen count (double or triple) opens the top six straight away. In triple-tap mode a
+     * double tap does nothing. Each counted tap makes Juice hop, so the short wait is visible.
+     */
+    private fun tapped() {
+        val need = prefs.topSixGesture.taps
+        if (need == 0) { svc.toggleSearch(); return }
+        root.removeCallbacks(resolveTaps)
+        taps++
+        hint.value++
+        if (taps >= need) {
+            taps = 0
+            val d = svc.env.value.density
+            svc.toggleTopSix((params.x + sizePx / 2f) / d, (params.y + sizePx / 2f) / d)
+            return
+        }
+        root.postDelayed(resolveTaps, prefs.tapWindowMs.toLong().coerceIn(150L, 500L))
+    }
+
+    private fun resolve() {
+        val n = taps
+        taps = 0
+        if (n == 1) svc.toggleSearch()
+        // n == 2 in triple-tap mode: nothing (so a double tap never does anything in Lookout).
     }
 
     /** Ignore hide rules for a while, so Juice can be tested over other apps from Setup. */
@@ -348,6 +386,7 @@ class JuiceWindow(private val svc: OverlayService) {
         attached = false
         jobs.forEach { it.cancel() }; jobs.clear()
         snap?.cancel()
+        root.removeCallbacks(resolveTaps)
         runCatching { svc.wm.removeViewImmediate(root) }
         owner.destroy()
     }

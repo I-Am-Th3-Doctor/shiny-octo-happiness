@@ -48,12 +48,19 @@ enum class LiveKind(val key: String, val title: String) {
     CALL("call", "Ongoing call"),
     RINGER("ringer", "Silent / vibrate / Do Not Disturb"),
     HEADPHONES("headphones", "Headphones connected"),
-    NOTIFICATIONS("notifications", "Notification peeks"),
+    NOTIFICATIONS("notifications", "Notifications"),
     ALARM("alarm", "Alarm & snooze"),
     NAVIGATION("navigation", "Navigation"),
+    LIVE("live", "Live updates & scores"),
     RECORDING("recording", "Screen recording"),
     BLUETOOTH("bluetooth", "Bluetooth device battery"),
     WEATHER("weather", "Weather"),
+}
+
+enum class TapGesture(val key: String, val title: String, val taps: Int) {
+    OFF("off", "Off", 0),
+    DOUBLE("double", "Double-tap", 2),
+    TRIPLE("triple", "Triple-tap", 3),
 }
 
 enum class SourceKind(val key: String, val title: String, val subtitle: String) {
@@ -131,12 +138,31 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("notif_blocked", emptySet())!!.toSet()
         set(v) = sp.edit().putStringSet("notif_blocked", v).apply()
     /** Per-app island colour (ARGB); absent = taken from the app icon. */
-    fun appColor(pkg: String): Int? = if (sp.contains("app_color_$pkg")) sp.getInt("app_color_$pkg", 0) else null
-    fun setAppColor(pkg: String, c: Int?) = sp.edit().apply { if (c == null) remove("app_color_$pkg") else putInt("app_color_$pkg", c) }.apply()
-    fun appColorPkgs(): List<String> = sp.all.keys.filter { it.startsWith("app_color_") }.map { it.removePrefix("app_color_") }
-    var tapIdleSearch: Boolean
-        get() = b("island_tap_idle_search", true)
-        set(v) = setB("island_tap_idle_search", v)
+    /** An app's own island colours: background and text (ARGB), or null for automatic. */
+    fun appColors(pkg: String): Pair<Int, Int>? {
+        if (!sp.contains("app_colors_$pkg")) return null
+        val p = sp.getString("app_colors_$pkg", "")!!.split('|')
+        val bg = p.getOrNull(0)?.toLongOrNull(16)?.toInt() ?: return null
+        val fg = p.getOrNull(1)?.toLongOrNull(16)?.toInt() ?: return null
+        return bg to fg
+    }
+    fun setAppColors(pkg: String, c: Pair<Int, Int>?) = sp.edit().apply {
+        if (c == null) remove("app_colors_$pkg") else putString("app_colors_$pkg", "${Integer.toHexString(c.first)}|${Integer.toHexString(c.second)}")
+    }.apply()
+    fun appColorPkgs(): List<String> = sp.all.keys.filter { it.startsWith("app_colors_") }.map { it.removePrefix("app_colors_") }
+
+    /** Top-six apps panel: which Juice gesture opens it. */
+    var topSixGesture: TapGesture
+        get() = TapGesture.entries.firstOrNull { it.key == sp.getString("top_six_gesture", null) } ?: TapGesture.DOUBLE
+        set(v) { sp.edit().putString("top_six_gesture", v.key).apply() }
+    /** The six apps (package names), in order; empty = the most-used. */
+    var topSix: List<String>
+        get() = sp.getString("top_six_apps", "")!!.split(',').filter { it.isNotBlank() }
+        set(v) { sp.edit().putString("top_six_apps", v.take(6).joinToString(",")).apply() }
+    /** How long Juice waits for a second (or third) tap, ms. */
+    var tapWindowMs: Float
+        get() = f("tap_window_ms", 280f)
+        set(v) = setF("tap_window_ms", v)
     var hideKeyboard: Boolean
         get() = b("island_hide_keyboard", true)
         set(v) = setB("island_hide_keyboard", v)
@@ -146,10 +172,6 @@ class Prefs(context: Context) {
     /** Camera cutout the island last measured on each screen, "l,t,r,b@WxH". */
     fun detectedCutout(s: ScreenKind): String? = sp.getString("cutout_${s.key}", null)
     fun setDetectedCutout(s: ScreenKind, v: String) { if (detectedCutout(s) != v) sp.edit().putString("cutout_${s.key}", v).apply() }
-    /** Quick notes (newest first), kept only in Lookout's private storage. */
-    var notes: List<String>
-        get() = runCatching { org.json.JSONArray(sp.getString("quick_notes", "[]")).let { a -> List(a.length()) { a.getString(it) } } }.getOrDefault(emptyList())
-        set(v) = sp.edit().putString("quick_notes", org.json.JSONArray(v.take(50)).toString()).apply()
     var pipOnCollapse: Boolean
         get() = b("pill_pip_on_collapse", true)
         set(v) = setB("pill_pip_on_collapse", v)

@@ -20,8 +20,9 @@ import dev.searchlight.lookout.data.LiveKind
 import dev.searchlight.lookout.overlay.OverlayService
 
 /**
- * Used only for the pill's live activities (music, calls, timers), notification peeks and
- * reading a weather app's notification for Juice's outfit. Nothing is stored or sent anywhere.
+ * Used only for the island's live activities (music, calls, timers…), its notification queue
+ * (with buttons, inline reply and an explicit dismiss, the only thing that ever cancels one) and
+ * reading a weather app's notification. Nothing is stored or sent anywhere.
  */
 class LookoutNotificationListener : NotificationListenerService() {
     companion object {
@@ -40,7 +41,12 @@ class LookoutNotificationListener : NotificationListenerService() {
         instance = this
         LiveStore.listenerConnected.value = true
         runCatching { setupMedia() }.onFailure { dev.searchlight.lookout.system.Diag.error("setupMedia", it) }
-        runCatching { activeNotifications?.forEach { process(it, initial = true) } }
+        // The queue is the shade: populate from everything already there.
+        runCatching {
+            LiveStore.clearNotifications()
+            activeNotifications?.sortedBy { it.postTime }?.forEach { process(it, initial = true) }
+            dev.searchlight.lookout.system.Diag.info("Notification listener connected: ${LiveStore.peeks.value.size} notifications queued from the shade")
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -65,6 +71,17 @@ class LookoutNotificationListener : NotificationListenerService() {
         "com.google.android.apps.maps", "com.waze", "com.here.app.maps", "net.osmand", "net.osmand.plus",
         "com.sygic.aura", "app.organicmaps", "com.mapbox.navigation", "com.citymapper.app.release",
     )
+    private val scoreApps = listOf(
+        "com.espn.score_center", "com.fivemobile.thescore", "com.yahoo.mobile.client.android.sportacular",
+        "com.mobilefootie.wc2010", "com.mobilefootie.fotmob", "de.motain.iliga", "com.bbc.sport", "com.cbs.sports",
+        "com.foxsports.android", "com.nbaimd.gametime.nba2011", "com.bamnetworks.mobile.android.gameday.atbat",
+        "com.livescore", "com.sofascore.results", "com.google.android.apps.sports",
+    )
+    private val quietCategories = setOf(
+        Notification.CATEGORY_SERVICE, Notification.CATEGORY_STATUS, Notification.CATEGORY_SYSTEM,
+        Notification.CATEGORY_PROGRESS, Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_RECOMMENDATION,
+    )
+    private val FLAG_PROMOTED_ONGOING = 0x00040000 // Notification.FLAG_PROMOTED_ONGOING (Android 16)
     private val recordingText = Regex("(screen ?record|recording screen|screen capture|recording\\s*[0-9:]+)", RegexOption.IGNORE_CASE)
 
     private fun actionsOf(n: Notification): List<NotifAction> =
@@ -141,6 +158,15 @@ class LookoutNotificationListener : NotificationListenerService() {
             LiveStore.putActivity(activity(IslandKind.NAV, title ?: "Navigating"))
             return
         }
+        // Live updates (Android 16 promoted ongoing) and live scores from sports apps
+        if (ongoing && !isMedia && ((n.flags and FLAG_PROMOTED_ONGOING) != 0 || ex.getBoolean("android.requestPromotedOngoing") ||
+                scoreApps.any { pkg.startsWith(it) })
+        ) {
+            if (!prefs.live(LiveKind.LIVE)) { LiveStore.remove(sbn.key); return }
+            val critical = ex.getCharSequence("android.shortCriticalText")?.toString()
+            LiveStore.putActivity(activity(IslandKind.LIVE, title ?: LookoutApp.apps.packageLabel(pkg)).copy(text = listOfNotNull(critical, text).joinToString(" · ").ifEmpty { null }))
+            return
+        }
         // Timers & stopwatches
         val clocky = pkg.contains("clock") || n.category == Notification.CATEGORY_STOPWATCH ||
             n.category == Notification.CATEGORY_ALARM && ongoing
@@ -149,30 +175,42 @@ class LookoutNotificationListener : NotificationListenerService() {
             LiveStore.putActivity(activity(IslandKind.TIMER, title ?: "Timer").copy(text = if (chrono) text else text))
             return
         }
+        // Not (or no longer) a live activity. Nothing here ever cancels a notification.
         LiveStore.remove(sbn.key)
 
-        // Notification heads-up
-        if (initial || ongoing || isMedia) return
+        // Notifications: every one in the shade the island may show is queued (also those already
+        // there when the listener connects); only a fresh, alerting one gets the heads-up.
+        if (ongoing || isMedia) return
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        if ((n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0) return
+        if (n.category in quietCategories) return
         if (!prefs.live(LiveKind.NOTIFICATIONS)) return
-        if (pkg in prefs.notifBlocked) return
+        if (title.isNullOrEmpty() && text.isNullOrEmpty()) return
         val ranking = Ranking()
-        if (currentRanking?.getRanking(sbn.key, ranking) == true &&
-            ranking.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT) return
+        val importance = if (currentRanking?.getRanking(sbn.key, ranking) == true) ranking.importance else android.app.NotificationManager.IMPORTANCE_DEFAULT
+        if (importance <= android.app.NotificationManager.IMPORTANCE_MIN) return
         val now = System.currentTimeMillis()
-        if ((n.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 && alertedKeys.containsKey(sbn.key)) return
+        val alerting = !initial && importance >= android.app.NotificationManager.IMPORTANCE_DEFAULT &&
+            !((n.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 && alertedKeys.containsKey(sbn.key)) &&
+            OverlayService.instance?.env?.value?.foregroundPkg != pkg && pkg !in prefs.notifBlocked
         alertedKeys[sbn.key] = now
         if (alertedKeys.size > 64) alertedKeys.remove(alertedKeys.keys.first())
-        if (OverlayService.instance?.env?.value?.foregroundPkg == pkg) return
-        if (title.isNullOrEmpty() && text.isNullOrEmpty()) return
         // Messaging style: show the latest message rather than the summary line.
         val lastMsg = runCatching {
             val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java)
             msgs?.lastOrNull()?.let { (it as android.os.Bundle).getCharSequence("text")?.toString() }
         }.getOrNull()
         val app = LookoutApp.apps.packageLabel(pkg)
-        LiveStore.putPeek(NotifPeek(sbn.key, pkg, app, title ?: app, lastMsg ?: text,
-            largeImage(n) ?: LookoutApp.apps.packageIcon(pkg), actionsOf(n), n.contentIntent, now))
+        val sender = runCatching {
+            val msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java)
+            msgs?.lastOrNull()?.let { (it as android.os.Bundle).getCharSequence("sender")?.toString() }
+        }.getOrNull()
+        val body = lastMsg?.let { if (!sender.isNullOrBlank() && sender != title) "$sender: $it" else it }
+            ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: text
+        LiveStore.putPeek(NotifPeek(sbn.key, pkg, app, title ?: app, body,
+            largeImage(n) ?: LookoutApp.apps.packageIcon(pkg), actionsOf(n), n.contentIntent ?: n.fullScreenIntent, sbn.postTime,
+            clearable = sbn.isClearable, color = n.color))
+        if (alerting) LiveStore.headsUp.value = sbn.key
     }
 
     // ---- weather (only from the app the user picked, or well-known weather apps when unset)

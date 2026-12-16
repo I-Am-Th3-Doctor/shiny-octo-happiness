@@ -92,6 +92,7 @@ import dev.searchlight.lookout.data.AccentSlot
 import dev.searchlight.lookout.data.Attire
 import dev.searchlight.lookout.data.LiveKind
 import dev.searchlight.lookout.data.ScreenKind
+import dev.searchlight.lookout.data.TapGesture
 import dev.searchlight.lookout.data.SourceKind
 import dev.searchlight.lookout.data.ThemeMode
 import dev.searchlight.lookout.data.WeatherMode
@@ -327,13 +328,12 @@ private fun PillSettings() {
         ToggleRow("Hide in landscape", null, prefs.hidePillLandscape) { prefs.hidePillLandscape = it }
         ToggleRow("Hide while the keyboard is up", "Another app's keyboard — your own reply field keeps the island", prefs.hideKeyboard) { prefs.hideKeyboard = it }
         ToggleRow("Full-screen apps hide the island", null, prefs.hideFullscreen) { prefs.hideFullscreen = it }
-        ToggleRow("Tap the idle island to search", "Off = an idle tap does nothing; search stays on Juice, the tile and the assistant", prefs.tapIdleSearch) { prefs.tapIdleSearch = it }
         SliderRow("Notification heads-up", prefs.headsUpMs / 1000f, 2f..10f, unit = "s") { prefs.headsUpMs = it * 1000f }
     }
 
     SectionTitle("Gestures")
     Card {
-        Note("Tap: expand · Long-press: quick actions (calculator, clipboard, notes, torch, toggles) · Swipe up: collapse (a notification becomes a dot) · Swipe sideways: next / previous activity, or dismiss a heads-up · Drag down: media card, drag it back up (or swipe up) to close.")
+        Note("Tap: expand (the idle island opens a status card: battery, time, weather, Bluetooth, network) · Tap a card: open its app · Long-press: the card · Swipe up: collapse · Swipe sideways: next / previous activity (dots show where you are) · Dismiss: ✕ on the card, swipe down on a notification, or a long sideways swipe. A dismissed notification is cleared from the shade too, after a 1-second undo; calls, media and timers only shrink. Drag down on media: the media card; drag it back up (or swipe up) to close. Search stays on Juice, the tile and the assistant.")
     }
 
     SectionTitle("Theme")
@@ -375,6 +375,11 @@ private fun PillSettings() {
     }
 }
 
+/** Island backgrounds and text: the dark ones a capsule wants, plus the accents and white. */
+private val islandSwatches = listOf(
+    0xFF000000, 0xFF1C1C1E, 0xFF0B1433, 0xFF1B2E1F, 0xFF3A0D16, 0xFF2B1747,
+).map { it.toInt() } + dev.searchlight.lookout.ui.accentSwatches + listOf(0xFF111111.toInt())
+
 @Composable
 private fun IslandNotificationSettings() {
     val prefs = LookoutApp.prefs
@@ -383,27 +388,19 @@ private fun IslandNotificationSettings() {
     var colorFor by remember { mutableStateOf<String?>(null) }
     SectionTitle("Notifications on the island")
     Card {
-        Note("New notifications drop down for a few seconds with their buttons and inline reply, then shrink to a dot in the app's colour. Tap the dot to open it again; swipe sideways to dismiss.")
+        Note("Every notification in the shade is queued on the island, newest first. A new one shows for a few seconds (tap it for its buttons and inline reply), then shrinks to its app icon and an accent dot. Opening it, letting it shrink or swiping past it never clears it — only a dismiss does.")
         NavRow("Never show these apps", "Filter apps out of the island", trailing = "${prefs.notifBlocked.size}") { pickBlocked = true }
-        NavRow("App colours", "Each app uses its icon's colour; pick an app to choose its own", trailing = "${prefs.appColorPkgs().size}") { pickColor = true }
+        NavRow("App colours", "Pick an app to give its island its own background and text colour", trailing = "${prefs.appColorPkgs().size}") { pickColor = true }
         prefs.appColorPkgs().forEach { pkg ->
+            val c = prefs.appColors(pkg)
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(14.dp).background(shape = androidx.compose.foundation.shape.CircleShape, color = androidx.compose.ui.graphics.Color(prefs.appColor(pkg) ?: 0)))
+                Box(Modifier.size(width = 34.dp, height = 18.dp).background(shape = androidx.compose.foundation.shape.RoundedCornerShape(9.dp),
+                    color = androidx.compose.ui.graphics.Color(c?.first ?: 0)), contentAlignment = Alignment.Center) {
+                    Text("Aa", fontSize = 10.sp, color = androidx.compose.ui.graphics.Color(c?.second ?: -1))
+                }
                 Text(LookoutApp.apps.packageLabel(pkg), Modifier.weight(1f).padding(start = 10.dp), fontSize = 14.sp)
                 TextButton({ colorFor = pkg }) { Text("Change") }
-                TextButton({ prefs.setAppColor(pkg, null) }) { Text("Auto") }
-            }
-        }
-    }
-    val notes = prefs.notes
-    if (notes.isNotEmpty()) {
-        SectionTitle("Quick notes")
-        Card {
-            notes.forEachIndexed { i, n ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(n, Modifier.weight(1f), fontSize = 14.sp)
-                    TextButton({ prefs.notes = notes.filterIndexed { j, _ -> j != i } }) { Text("Delete") }
-                }
+                TextButton({ prefs.setAppColors(pkg, null) }) { Text("Auto") }
             }
         }
     }
@@ -415,15 +412,60 @@ private fun IslandNotificationSettings() {
             confirmButton = { TextButton({ colorFor = null }) { Text("Done") } },
             title = { Text(LookoutApp.apps.packageLabel(pkg)) },
             text = {
-                AccentPicker("Island colour", prefs.appColor(pkg) ?: dev.searchlight.lookout.ui.island.AppColors.auto(pkg).let {
-                    android.graphics.Color.argb((it.alpha * 255).toInt(), (it.red * 255).toInt(), (it.green * 255).toInt(), (it.blue * 255).toInt())
-                }) { prefs.setAppColor(pkg, it) }
+                val cur = prefs.appColors(pkg) ?: (0xFF000000.toInt() to 0xFFFFFFFF.toInt())
+                Column {
+                    AccentPicker("Background", cur.first, islandSwatches) { bg ->
+                        // Text follows to whichever of white / near-black reads, until you pick it.
+                        val fg = if (prefs.appColors(pkg) == null) dev.searchlight.lookout.ui.island.AppColors.readableOn(bg) else cur.second
+                        prefs.setAppColors(pkg, bg to fg)
+                    }
+                    AccentPicker("Text", cur.second, islandSwatches) { fg -> prefs.setAppColors(pkg, cur.first to fg) }
+                }
             },
         )
     }
 }
 
 // ---------------------------------------------------------------- Juice
+
+/** Top six: which tap count on Juice opens it, how long he waits, and which apps. */
+@Composable
+private fun TopSixSettings() {
+    val prefs = LookoutApp.prefs
+    val ctx = LocalContext.current
+    var pick by remember { mutableStateOf(false) }
+    SectionTitle("Top six apps")
+    Card {
+        Note("Opens on Juice: single tap = search, ${prefs.topSixGesture.let { if (it == TapGesture.OFF) "the top six is off" else it.title.lowercase() + " = your top six apps" }}. " +
+            "Pick triple-tap if a double tap clashes with the phone's own double-tap-to-lock: then a double tap on Juice does nothing. " +
+            "To tell a single tap from a double, Juice waits a moment after the first tap (he hops to show he got it); turn the gesture off for search with no wait at all.")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Gesture", Modifier.weight(1f), fontSize = 15.sp)
+            SingleChoiceSegmentedButtonRow {
+                TapGesture.entries.forEachIndexed { i, g ->
+                    SegmentedButton(prefs.topSixGesture == g, { prefs.topSixGesture = g }, SegmentedButtonDefaults.itemShape(i, TapGesture.entries.size)) {
+                        Text(g.title.removeSuffix("-tap"), fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+        if (prefs.topSixGesture != TapGesture.OFF) {
+            SliderRow("Tap window", prefs.tapWindowMs, 180f..450f, unit = "ms") { prefs.tapWindowMs = it }
+        }
+        val apps = remember(prefs.topSix, prefs.launchCounts.size) { dev.searchlight.lookout.ui.TopSix.apps(ctx) }
+        NavRow("Apps", if (prefs.topSix.isEmpty()) "Most used: " + apps.joinToString(", ") { it.label } else apps.joinToString(", ") { it.label },
+            trailing = if (prefs.topSix.isEmpty()) "Auto" else "${prefs.topSix.size}/6") { pick = true }
+        if (prefs.topSix.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp)) {
+            TextButton({ prefs.topSix = emptyList() }) { Text("Back to most used") }
+        }
+    }
+    if (pick) AppPicker("Top six (pick up to 6)", prefs.topSix.toSet(), true, { pick = false }) { sel ->
+        // Keep the order you had; new ones go at the end.
+        val kept = prefs.topSix.filter { it in sel }
+        prefs.topSix = (kept + sel.filter { it !in kept }).take(6)
+        pick = false
+    }
+}
 
 @Composable
 private fun JuiceSettings() {
@@ -449,9 +491,10 @@ private fun JuiceSettings() {
         }
     }
     Card {
-        ToggleRow("Show Juice", "Tap him to search. Long-press to drag; he snaps to the nearest edge. He starts on the left so he stays clear of the system accessibility button.", prefs.juiceEnabled) { prefs.juiceEnabled = it }
+        ToggleRow("Show Juice", "Tap him to search. ${prefs.topSixGesture.let { g -> if (g == TapGesture.OFF) "" else g.title + " him for your top six apps. " }}Long-press to drag; he snaps to the nearest edge. He starts on the left so he stays clear of the system accessibility button.", prefs.juiceEnabled) { prefs.juiceEnabled = it }
         SliderRow("Size", prefs.juiceSize, 40f..96f) { prefs.juiceSize = it }
     }
+    TopSixSettings()
     SectionTitle("Edge")
     Card {
         ScreenKind.entries.forEach { s ->
@@ -515,7 +558,7 @@ private fun Privacy(tick: Int) {
             if (android.provider.Settings.canDrawOverlays(ctx)) "Granted" else "Not granted", true) {
             ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         },
-        Receipt(Icons.Rounded.Notifications, "Notification access", "Island activities (calls, alarms, timers, recording, media, navigation), notification peeks with their buttons and inline reply, and the weather app's notification for Juice's outfit. Nothing is stored.",
+        Receipt(Icons.Rounded.Notifications, "Notification access", "Island activities (calls, alarms, timers, recording, media, navigation, live scores), the island's notification queue with buttons and inline reply, and dismiss — the only thing that clears a notification, and only when you dismiss it on the island; and the weather app's notification for Juice's outfit. Nothing is stored.",
             if (Status.listener(ctx)) "On" else "Off", true) { ctx.listenerSettings() },
         Receipt(Icons.Rounded.Contacts, "Contacts", "Name search with call/text buttons. Asked the first time you search contacts.",
             if (g(Manifest.permission.READ_CONTACTS)) "Granted" else "Not granted", true) { ctx.appInfo() },

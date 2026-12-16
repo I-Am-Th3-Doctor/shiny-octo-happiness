@@ -2,6 +2,34 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — Searchlight's island, ported; top six on Juice
+
+This replaces the previous island release's behaviour where they differ.
+
+- **Reactive only.** The long-press quick-action panel is gone: no calculator, clipboard, notes, toggles or Wi-Fi/Bluetooth buttons. A long-press now opens the card.
+- **Expanded card wraps its content**, up to about 40% of the screen, and scrolls past that. It's never full screen.
+- **Carousel.** The next activity peeks in as you swipe sideways. Dots (or "3/12") show your position.
+- **Notifications are the shade.**
+  - Every notification already there when Lookout starts is queued (`getActiveNotifications()`), each as its own stop.
+  - A new one shows "who: what" beside the camera for a few seconds, then shrinks to its app icon and an accent dot.
+  - The whole card is the tap target.
+  - The queue persists while the island is idle.
+- **Real dismiss.**
+  - ✕ on the card, swipe down on a compact notification, or a long sideways swipe clears the notification from the shade (`cancelNotification`) after a 1-second Undo.
+  - Notifications that can't be cleared, and calls, media and timers, shrink to the minimal pill instead.
+  - Collapsing, timing out, the carousel, opening a notification and its action buttons never cancel anything.
+- **Idle tap opens a status card:** battery and charging, time and date, weather, Bluetooth devices with battery, network. It's read-only. The island no longer opens search: Juice, the tile, the accessibility button and the assistant do.
+- **Live updates and scores** (Android 16 promoted notifications, plus score apps) join the queue.
+- **Per-app background and text colours** replace the single accent.
+- **The island only takes its own touches.** Its window hugs the capsule: no slack below it, and only a sliver for the shadow. A tap outside an open card closes the card and still reaches the app.
+- Short events (ringer, headphones, plug-in, new track) stay at pill height. The charger gets a green sweep.
+- **Top six apps.**
+  - Double-tap Juice (default) or triple-tap (setting) for six apps in a panel that peels out of him. It works over other apps like search.
+  - Pick the apps, or let Lookout use the ones you open most.
+  - With triple-tap, a double tap does nothing, which avoids Motorola's double-tap-to-lock.
+  - A single tap still opens search, after the short tap window. Juice hops on each tap. With the gesture off, there's no wait.
+- **Proof checklist** adds your browser (YouTube, music app and browser, on the inner and cover screens), each check's touch-area size, and the notification queue's state.
+
 ## 0.1.x — Dynamic Island
 
 - **The pill is now a full island.** A fully rounded capsule with a soft shadow, anchored at the camera and not movable. Four states: idle (thin bar), compact, expanded card, and a minimal side bubble for the second ongoing activity.

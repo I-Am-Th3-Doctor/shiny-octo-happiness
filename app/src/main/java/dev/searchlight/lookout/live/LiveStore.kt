@@ -52,6 +52,8 @@ enum class IslandKind(val priority: Int, val sticky: Boolean, val accent: Accent
     RECORDING(85, true, AccentSlot.RECORD),
     MEDIA(80, true, AccentSlot.MUSIC),
     NAV(70, true, AccentSlot.NAV),
+    /** Android 16 live updates (promoted ongoing notifications) and score apps' ongoing scores. */
+    LIVE(65, true, AccentSlot.NAV),
     CHARGING(60, true, AccentSlot.CHARGING),
     DEVICE(55, false, AccentSlot.DEVICE),
     NOTIFICATION(50, false, AccentSlot.NOTIFY),
@@ -78,7 +80,11 @@ data class LiveActivity(
     val ringing: Boolean = false,
 )
 
-/** A recent alerting notification for heads-up, collapse-to-dot and inline reply. */
+/**
+ * A notification in the shade that the island may show: each is its own stop on the carousel.
+ * The shade is the source of truth: it's here from the moment the listener connects and stays
+ * until it leaves the shade or is dismissed in the island.
+ */
 data class NotifPeek(
     val key: String,
     val pkg: String,
@@ -89,6 +95,10 @@ data class NotifPeek(
     val actions: List<NotifAction>,
     val contentIntent: PendingIntent?,
     val postedAt: Long,
+    /** Can be cleared from the shade (not ongoing, not a foreground service). */
+    val clearable: Boolean = true,
+    /** The app's own accent for this notification; 0 for none. */
+    val color: Int = 0,
 )
 
 data class BtDevice(val address: String, val name: String, val level: Int?, val connectedAt: Long)
@@ -115,8 +125,14 @@ object LiveStore {
     private val _activities = MutableStateFlow<Map<String, LiveActivity>>(emptyMap())
     val activities: StateFlow<Map<String, LiveActivity>> = _activities
     private val _peeks = MutableStateFlow<List<NotifPeek>>(emptyList())
-    /** Newest first. */
+    /** Every notification in the shade the island may show, newest first (before per-app filtering). */
     val peeks: StateFlow<List<NotifPeek>> = _peeks
+    /** A notification that just arrived and alerts: shown big for a moment, then it shrinks to its icon. */
+    val headsUp = MutableStateFlow<String?>(null)
+    /** Dismissed in the island but can't be cleared: out of the island, still in the shade. */
+    private val putAway = HashSet<String>()
+    /** The last time the island cleared a notification: what asked, which app, when (diagnostics). */
+    @Volatile var lastCancel: String? = null
     val bluetooth = MutableStateFlow<BtDevice?>(null)
     val headphones = MutableStateFlow(false)
     val weather = MutableStateFlow(WeatherInfo(Weather.UNKNOWN, null, 0))
@@ -126,11 +142,43 @@ object LiveStore {
     fun emit(e: PillEvent) { events.tryEmit(e) }
 
     fun putActivity(a: LiveActivity) = _activities.update { it + (a.key to a) }
-    fun putPeek(p: NotifPeek) = _peeks.update { list -> (listOf(p) + list.filter { it.key != p.key }).take(8) }
-    fun dismissPeek(key: String) = _peeks.update { list -> list.filter { it.key != key } }
+    fun putPeek(p: NotifPeek) {
+        if (p.key in putAway) return
+        _peeks.update { list -> (list.filter { it.key != p.key } + p).sortedByDescending { it.postedAt }.take(MAX_NOTES) }
+    }
+
+    /** Gone from the shade (cleared anywhere, or the app withdrew it). */
     fun remove(key: String) {
         _activities.update { it - key }
         _peeks.update { list -> list.filter { it.key != key } }
+        putAway -= key
+        if (headsUp.value == key) headsUp.value = null
     }
-    fun clearNotifications() { _activities.value = emptyMap(); _peeks.value = emptyList() }
+    fun clearNotifications() { _activities.value = emptyMap(); _peeks.value = emptyList(); putAway.clear(); headsUp.value = null }
+
+    /** The heads-up moment is over (or it was opened): it stays in the queue. Never cancels. */
+    fun headsUpDone(key: String? = null) { if (key == null || headsUp.value == key) headsUp.value = null }
+
+    /**
+     * The one place the island clears a notification, and only for an explicit dismiss ([why]:
+     * the X, a swipe down, a long swipe). Cleared from the shade for real when it can be
+     * (NotificationListenerService.cancelNotification); one that can't is only put away from the island.
+     */
+    fun dismiss(p: NotifPeek, why: String) {
+        val l = LookoutNotificationListener.instance
+        if (p.clearable && l != null) {
+            runCatching { l.cancelNotification(p.key) }
+                .onFailure { dev.searchlight.lookout.system.Diag.error("cancelNotification", it) }
+            lastCancel = "$why · ${p.pkg} · ${java.text.DateFormat.getTimeInstance().format(java.util.Date())}"
+            dev.searchlight.lookout.system.Diag.info("Island dismissed ${p.pkg} ($why): cleared from the shade")
+        } else {
+            putAway += p.key
+            dev.searchlight.lookout.system.Diag.info("Island put away ${p.pkg} ($why): can't be cleared, still in the shade")
+        }
+        // Out of the island now; the shade's own removal confirms it a moment later.
+        _peeks.update { list -> list.filter { it.key != p.key } }
+        if (headsUp.value == p.key) headsUp.value = null
+    }
+
+    const val MAX_NOTES = 24
 }
