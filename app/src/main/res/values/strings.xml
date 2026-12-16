@@ -822,8 +822,6 @@
     <string name="island_minutes">%1$d min</string>
     <string name="island_hours_minutes">%1$d h %2$d min</string>
     <string name="island_dismiss">Dismiss</string>
-    <string name="island_dismissed">Dismissed</string>
-    <string name="island_undo">Undo</string>
     <string name="island_status_battery">Battery</string>
     <string name="island_status_weather">Weather</string>
     <string name="island_status_bluetooth">Bluetooth</string>

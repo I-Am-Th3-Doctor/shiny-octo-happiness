@@ -75,7 +75,7 @@ class IslandView(context: Context) : FrameLayout(context) {
      * A swipe down on a notification (the pill or its open card): dismiss it.
      */
     var onDismiss: ((why: String) -> Unit)? = null
-    /** Something is showing that a dismiss swipe can act on (false while idle or undoing). */
+    /** Something is showing that a dismiss swipe can act on (false while idle). */
     var dismissable = false
     /** This touch began just beside the pill (in its widened touch area): never a dismiss. */
     var touchFromEdge = false

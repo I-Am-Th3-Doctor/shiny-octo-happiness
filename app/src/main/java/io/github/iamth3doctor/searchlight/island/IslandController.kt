@@ -162,7 +162,6 @@ class IslandController(
         view.onLongPress = ::expandNow
         view.onSwipeUp = {
             when {
-                undoing != null -> Unit // the undo pill runs its course
                 busy && busyOpen -> busyOpen = false // back to the small pill, out of the way
                 statusOpen -> statusOpen = false
                 expanded -> expanded = false
@@ -224,7 +223,6 @@ class IslandController(
 
     fun stop() {
         if (!started) return
-        commitDismiss() // leaving home: no undo to come back to
         started = false
         try { activity.unregisterReceiver(battery) } catch (e: Exception) { /* not registered */ }
         IslandFeed.removeListener(changed)
@@ -517,7 +515,7 @@ class IslandController(
             activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
             activity.resources.configuration.smallestScreenWidthDp,
         )
-        view.dismissable = f != null && undoing == null
+        view.dismissable = f != null
         view.downDismissesNow = f?.kind == Kind.NOTIFICATION
         if (off) reserve(0)
         if (!off && busy && !busyOpen) {
@@ -542,20 +540,6 @@ class IslandController(
             return
         }
         if (!off && !busy) reserve(0)
-        if (!off) undoing?.let { u ->
-            // "Dismissed · Undo", for a few seconds; then the next thing (or idle).
-            bubble.visibility = View.GONE
-            shownKey = null
-            mediaCard = null
-            view.dismissable = false
-            view.setCarousel(0, 0, null, null)
-            view.setColors(IslandView.BLACK, IslandView.WHITE, IslandView.GREEN)
-            view.showCompact(IslandView.Compact(picture = appIcon(u.pkg), glyph = IslandView.Glyph.BELL,
-                text = str(R.string.island_dismissed), trailing = str(R.string.island_undo)))
-            view.setStubDot(false)
-            view.setMode(IslandView.Mode.COMPACT)
-            return
-        }
         if (off) {
             view.setMode(IslandView.Mode.HIDDEN)
             bubble.visibility = View.GONE
@@ -939,7 +923,6 @@ class IslandController(
     }
 
     private fun tap() {
-        if (undoing != null) { undo(); return }
         if (busy && !busyOpen) {
             // The small pill while the drawer or search is up: open it up anyway, on request.
             busyOpen = true
@@ -961,7 +944,6 @@ class IslandController(
 
     /** Sideways: the next activity. Never a dismiss (that's its own, longer swipe). */
     private fun side(step: Int) {
-        if (undoing != null) return // the undo pill: it runs its course
         val f = front ?: return
         if (entries.size < 2) return
         val i = entries.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
@@ -972,51 +954,24 @@ class IslandController(
 
     /**
      * Dismissed (the X, a long sideways swipe, or a swipe down on a notification). A notification
-     * that can be cleared is cleared for real, from the shade too, after a few seconds to undo.
+     * that can be cleared is cleared for real, from the shade too, straight away.
      * One that can't stays in the shade and just leaves the island. Calls, media, timers, alarms,
      * directions and live updates are never cancelled: the island only tucks them away.
      */
     private fun dismiss(e: Entry, why: String) {
-        if (undoing != null) commitDismiss()
         val l = e.live
         when {
-            e.kind == Kind.NOTIFICATION && l != null && l.clearable -> {
-                undoing = l
-                undoWhy = why
+            // Cleared from the shade (or, if it can't be, it only leaves the island).
+            e.kind == Kind.NOTIFICATION && l != null -> {
                 hidden += e.key
-                main.removeCallbacks(dismissNow)
-                main.postDelayed(dismissNow, UNDO_MS)
+                IslandFeed.dismiss(l, why)
             }
-            e.kind == Kind.NOTIFICATION && l != null -> IslandFeed.dismiss(l, why) // can't be cleared: only leaves the island
             e.kind == Kind.NOTIFICATION -> hidden += e.key
             e.kind == Kind.CHARGING || e.kind == Kind.WEATHER -> hidden += e.key
             e.kind == Kind.BLUETOOTH -> btUntil = 0
             else -> collapsed = true // still going: the small pill
         }
         expanded = false
-        render()
-    }
-
-    /** A notification dismissed a moment ago, still in the shade while it can be undone. */
-    private var undoing: IslandFeed.Live? = null
-    private var undoWhy = ""
-    private val dismissNow = Runnable { commitDismiss() }
-
-    /** The undo time's up (or something else happened): clear it from the shade now. */
-    private fun commitDismiss() {
-        val l = undoing ?: return
-        undoing = null
-        main.removeCallbacks(dismissNow)
-        IslandFeed.dismiss(l, undoWhy)
-        if (started) render()
-    }
-
-    private fun undo() {
-        val l = undoing ?: return
-        undoing = null
-        main.removeCallbacks(dismissNow)
-        hidden -= l.key
-        pinned = l.key
         render()
     }
 
@@ -1552,8 +1507,6 @@ class IslandController(
         const val KEY_RECORDING = "recording"
         const val KEY_WEATHER = "weather"
         const val KEY_STATUS = "status"
-        /** How long a dismissed notification can be brought back before it's cleared. */
-        const val UNDO_MS = 1000L
         /** After the island failed to draw, how long before it tries again. */
         const val RETRY_MS = 5_000L
         /** The largest side of the artwork the island keeps (px). */
