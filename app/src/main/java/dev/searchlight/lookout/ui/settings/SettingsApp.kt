@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -480,15 +481,17 @@ private fun JuiceSettings() {
     var pickWeather by remember { mutableStateOf(false) }
     val current = ScreenKind.of(LocalConfiguration.current)
     val owl = prefs.bubbleCharacter == BubbleCharacter.OWL
+    val oc = prefs.owlColorway
+    val portrait = prefs.bubbleFraming == dev.searchlight.lookout.data.BubbleFraming.PORTRAIT
 
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         listOf(
-            "Rest" to JuiceLook(owl = owl),
-            "Alert" to JuiceLook(owl = owl, glow = true),
-            "Sunny" to JuiceLook(owl = owl, sunglasses = true),
-            "Cold" to JuiceLook(owl = owl, scarf = true),
-            "Rain" to JuiceLook(owl = owl, umbrella = true),
-            "Sleepy" to JuiceLook(owl = owl, sleepy = true),
+            "Rest" to JuiceLook(owl = owl, owlColors = oc, portrait = portrait),
+            "Alert" to JuiceLook(owl = owl, owlColors = oc, portrait = portrait, glow = true),
+            "Sunny" to JuiceLook(owl = owl, owlColors = oc, portrait = portrait, sunglasses = true),
+            "Cold" to JuiceLook(owl = owl, owlColors = oc, portrait = portrait, scarf = true),
+            "Rain" to JuiceLook(owl = owl, owlColors = oc, portrait = portrait, umbrella = true),
+            "Sleepy" to JuiceLook(owl = owl, owlColors = oc, portrait = portrait, sleepy = true),
         ).forEach { (label, look) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Juice(look, Modifier.size(52.dp))
@@ -508,6 +511,29 @@ private fun JuiceSettings() {
                     }
                 }
             }
+        }
+        if (owl) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                dev.searchlight.lookout.data.OwlColorway.entries.forEach { c ->
+                    Column(Modifier.clickable { prefs.owlColorway = c }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Juice(JuiceLook(owl = true, owlColors = c, portrait = portrait), Modifier.size(48.dp), animate = false)
+                        Text(c.title, fontSize = 10.sp, fontWeight = if (c == oc) FontWeight.Bold else FontWeight.Normal,
+                            color = if (c == oc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Framing", Modifier.weight(1f), fontSize = 15.sp)
+                SingleChoiceSegmentedButtonRow {
+                    dev.searchlight.lookout.data.BubbleFraming.entries.forEachIndexed { i, f ->
+                        SegmentedButton(prefs.bubbleFraming == f, { prefs.bubbleFraming = f },
+                            SegmentedButtonDefaults.itemShape(i, dev.searchlight.lookout.data.BubbleFraming.entries.size)) {
+                            Text(if (f == dev.searchlight.lookout.data.BubbleFraming.FULL) "Full owl" else "Head in circle", fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            if (portrait) Note("Head in circle: the lantern isn't shown; the circle's rim glows amber instead when search or the top six is open, and on your first tap.")
         }
         Note("Only the look changes: taps, dragging, position on each screen, size, opacity, peek and auto-hide stay exactly as they are.")
         SliderRow("Size", prefs.juiceSize, 40f..96f) { prefs.juiceSize = it }

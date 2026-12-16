@@ -43,6 +43,10 @@ data class JuiceLook(
     val lifted: Boolean = false,
     /** Draw the owl (with lantern) instead of Juice. */
     val owl: Boolean = false,
+    /** The owl's colourway. */
+    val owlColors: dev.searchlight.lookout.data.OwlColorway = dev.searchlight.lookout.data.OwlColorway.NAVY,
+    /** Frame the owl head-and-scarf in a round disc instead of the full figure with lantern. */
+    val portrait: Boolean = false,
 )
 
 private val Ink = Color(0xFF3E2723)

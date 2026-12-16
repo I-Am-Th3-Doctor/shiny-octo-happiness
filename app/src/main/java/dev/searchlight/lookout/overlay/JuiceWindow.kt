@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import dev.searchlight.lookout.LookoutApp
 import dev.searchlight.lookout.data.Attire
@@ -275,7 +276,7 @@ class JuiceWindow(private val svc: OverlayService) {
         val d = svc.env.value.density
         val owl = prefs.bubbleCharacter == dev.searchlight.lookout.data.BubbleCharacter.OWL
         return dev.searchlight.lookout.ui.PillAnchor((params.x + visibleW / 2f) / d, params.y / d, visibleW / d, sizePx / d,
-            startColor = if (owl) 0xFF1B2A4A else 0xFFF2A900)
+            startColor = if (owl) (dev.searchlight.lookout.ui.OwlPalette.of(prefs.owlColorway).body.toArgb().toLong() and 0xFFFFFFFFL) else 0xFFF2A900)
     }
 
     private fun tapped() {
@@ -421,6 +422,8 @@ class JuiceWindow(private val svc: OverlayService) {
             sleepy = dressed && p.attire(Attire.SLEEPY) && (night || dnd) && !e.searchOpen && !e.topSixOpen,
             facingLeft = if (dragging) look.value.facingLeft else right,
             owl = p.bubbleCharacter == dev.searchlight.lookout.data.BubbleCharacter.OWL,
+            owlColors = p.owlColorway,
+            portrait = p.bubbleFraming == dev.searchlight.lookout.data.BubbleFraming.PORTRAIT,
         )
         if (!dragging && snap == null) place(e, right)
     }

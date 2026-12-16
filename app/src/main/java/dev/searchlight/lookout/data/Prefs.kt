@@ -77,6 +77,20 @@ enum class TapZone(val key: String, val title: String, val where: String) {
     STATUS_STRIP("top", "Status-bar strip", "the status bar, from the left edge to the island"),
 }
 
+/** The lighthouse-keeper owl's colourways. */
+enum class OwlColorway(val key: String, val title: String) {
+    NAVY("navy", "Navy & amber"),
+    FOREST("forest", "Forest & cream"),
+    CHARCOAL("charcoal", "Charcoal & ember"),
+    PLUM("plum", "Plum & gold"),
+}
+
+/** How the owl sits in the bubble. */
+enum class BubbleFraming(val key: String, val title: String) {
+    FULL("full", "Full owl with lantern"),
+    PORTRAIT("portrait", "Head in a circle"),
+}
+
 /** The bubble character. */
 enum class BubbleCharacter(val key: String, val title: String) {
     OWL("owl", "Lighthouse-keeper owl"),
@@ -238,6 +252,12 @@ class Prefs(context: Context) {
     var bubbleCharacter: BubbleCharacter
         get() = BubbleCharacter.entries.firstOrNull { it.key == sp.getString("bubble_character", null) } ?: BubbleCharacter.OWL
         set(v) { sp.edit().putString("bubble_character", v.key).apply() }
+    var owlColorway: OwlColorway
+        get() = OwlColorway.entries.firstOrNull { it.key == sp.getString("owl_colorway", null) } ?: OwlColorway.NAVY
+        set(v) { sp.edit().putString("owl_colorway", v.key).apply() }
+    var bubbleFraming: BubbleFraming
+        get() = BubbleFraming.entries.firstOrNull { it.key == sp.getString("bubble_framing", null) } ?: BubbleFraming.FULL
+        set(v) { sp.edit().putString("bubble_framing", v.key).apply() }
     /** Opacity once the bubble has been left alone for a moment (0.2..1). */
     var bubbleRestAlpha: Float
         get() = f("bubble_rest_alpha", 0.85f)

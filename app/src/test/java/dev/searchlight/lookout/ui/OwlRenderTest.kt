@@ -31,7 +31,7 @@ import java.io.File
 class OwlRenderTest {
     @Before fun gate() = Assume.assumeTrue(System.getenv("LOOKOUT_SNAPSHOTS") != null)
 
-    private val states = listOf(
+    private var states = listOf(
         "idle" to Triple(JuiceLook(owl = true), OwlLight.IDLE, 0f),
         "first tap" to Triple(JuiceLook(owl = true), OwlLight.IDLE + (1 - OwlLight.IDLE) * 0.85f, 0f),
         "alert" to Triple(JuiceLook(owl = true, glow = true), 1f, 0f),
@@ -71,6 +71,25 @@ class OwlRenderTest {
         }
         val out = File("build/snapshots").apply { mkdirs() }
         File(out, "$name.png").outputStream().use { img.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private val baseStates = states
+
+    private fun colourways(portrait: Boolean) = dev.searchlight.lookout.data.OwlColorway.entries.flatMap { c ->
+        listOf(
+            "${c.key} idle" to Triple(JuiceLook(owl = true, owlColors = c, portrait = portrait), OwlLight.IDLE, 0f),
+            "${c.key} alert" to Triple(JuiceLook(owl = true, owlColors = c, portrait = portrait, glow = true), 1f, 0f),
+        )
+    }
+
+    @Test fun colourwaysAndFraming() {
+        states = colourways(false)
+        render("owl_colours_large", 140f, 2f, Color(0xFFEEF2F7))
+        render("owl_colours_56dp_3x", 56f, 3f, Color(0xFF101418))
+        states = colourways(true)
+        render("owl_portrait_large", 140f, 2f, Color(0xFFEEF2F7))
+        render("owl_portrait_56dp_3x", 56f, 3f, Color(0xFF101418))
+        states = baseStates
     }
 
     @Test fun bubbleSizes() {

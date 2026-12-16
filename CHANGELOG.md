@@ -2,6 +2,19 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — Owl redrawn to the reference design; colourways and framing
+
+- **Redrawn to match the reference sheet**, still entirely in code:
+  - a keeper's peaked cap with a band and a lighthouse badge whose light follows the lantern;
+  - large cream face discs with brown, glossy eyes;
+  - a fringed knit scarf with a knot and a drooping tail;
+  - a scalloped cream belly, little amber feet, and a lantern held up in the raised wing.
+- Knit ribs, belly scallops and badge rays appear only when the owl is drawn large enough to see them. At bubble size it stays flat and crisp.
+- **Colourways:** navy & amber (default), forest & cream (copper lantern), charcoal & ember (iron lantern), plum & gold. Search peels open in the owl's own colour.
+- **Framing:** full owl with lantern (default), or head in a circle. In the circle there's no lantern; the rim glows amber instead for the first tap and while search or the top six is open.
+- **Weather:** in rain a sou'wester replaces the keeper's cap; in the cold, a knit beanie.
+- States, animations and every gesture are unchanged.
+
 ## 0.1.x — The lighthouse-keeper owl
 
 - **New mascot.** A lighthouse-keeper owl sentinel, drawn in code with flat vector shapes: compact deep-navy body, cream belly, warm amber scarf, big eyes, and a small brass lantern held in the wing facing the screen centre. Juice stays selectable (*Bubble & summon › Character*); switching keeps position and settings, and taps/drag/snap behave identically.
