@@ -41,14 +41,20 @@ data class JuiceLook(
     val sleepy: Boolean = false,
     val facingLeft: Boolean = true,
     val lifted: Boolean = false,
+    /** Draw the owl (with lantern) instead of Juice. */
+    val owl: Boolean = false,
 )
 
 private val Ink = Color(0xFF3E2723)
 private val LampBody = Color(0xFF37474F)
 
-/** Juice: round, yellow, searchlight lamp on his head. Drawn entirely in code. */
+/**
+ * The bubble character: Juice (round, yellow, searchlight lamp on his head) or the owl with a
+ * lantern ([JuiceLook.owl]). [flash] (0..1) brightens the lamp/lantern right away, used as the
+ * first-tap feedback while Lookout waits to see whether a double or triple tap follows.
+ */
 @Composable
-fun Juice(look: JuiceLook, modifier: Modifier = Modifier, animate: Boolean = true) {
+fun Juice(look: JuiceLook, modifier: Modifier = Modifier, animate: Boolean = true, flash: Float = 0f) {
     // Idle motion comes in short bursts so the always-on overlay isn't redrawing every frame.
     val phase = remember { Animatable(0f) }
     LaunchedEffect(animate) {
@@ -72,7 +78,8 @@ fun Juice(look: JuiceLook, modifier: Modifier = Modifier, animate: Boolean = tru
     val lift by animateFloatAsState(if (look.lifted) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "lift")
     Canvas(modifier) {
         val bob = if (animate) sin(phase.value * 2 * PI).toFloat() else 0f
-        drawJuice(look, bob, blink.value, glow, lift)
+        val light = maxOf(glow, flash.coerceIn(0f, 1f))
+        if (look.owl) drawOwl(look, bob, blink.value, light, lift) else drawJuice(look, bob, blink.value, light, lift)
     }
 }
 

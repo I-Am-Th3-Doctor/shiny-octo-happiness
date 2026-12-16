@@ -69,6 +69,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +95,9 @@ import dev.searchlight.lookout.data.Attire
 import dev.searchlight.lookout.data.LiveKind
 import dev.searchlight.lookout.data.ScreenKind
 import dev.searchlight.lookout.data.TapGesture
+import dev.searchlight.lookout.data.TapZone
+import dev.searchlight.lookout.data.SummonAction
+import dev.searchlight.lookout.data.BubbleCharacter
 import dev.searchlight.lookout.data.SourceKind
 import dev.searchlight.lookout.data.ThemeMode
 import dev.searchlight.lookout.data.WeatherMode
@@ -109,7 +114,7 @@ import java.time.LocalDate
 import java.util.Date
 
 private enum class Screen(val title: String) {
-    HOME("Lookout"), SETUP("Setup & diagnostics"), SOURCES("Search sources"), PILL("Pill"), JUICE("Juice"), PRIVACY("Privacy receipt"), BACKUP("Backup & restore")
+    HOME("Lookout"), SETUP("Setup & diagnostics"), SOURCES("Search sources"), PILL("Pill"), JUICE("Bubble & summon"), PRIVACY("Privacy receipt"), BACKUP("Backup & restore")
 }
 
 @Composable
@@ -213,7 +218,7 @@ private fun Home(tick: Int, go: (Screen) -> Unit) {
     Card {
         NavRow("Search sources", "Apps, contacts, calendar, settings, switches…", Icons.Rounded.Search) { go(Screen.SOURCES) }
         NavRow("Pill", "Camera alignment, themes, live activities", Icons.Rounded.SmartButton) { go(Screen.PILL) }
-        NavRow("Juice", "Edge, size, attire, hide rules", Icons.Rounded.Face) { go(Screen.JUICE) }
+        NavRow("Bubble & summon", "Owl bubble, top six, tap zones, two-finger gesture", Icons.Rounded.Face) { go(Screen.JUICE) }
         NavRow("Privacy receipt", "Every permission, why, and its state", Icons.Rounded.Shield) { go(Screen.PRIVACY) }
         NavRow("Backup & restore", "Settings and learned corrections, to a local file", Icons.Rounded.Backup) { go(Screen.BACKUP) }
     }
@@ -428,7 +433,7 @@ private fun IslandNotificationSettings() {
 
 // ---------------------------------------------------------------- Juice
 
-/** Top six: which tap count on Juice opens it, how long he waits, and which apps. */
+/** Top six: which tap count on the bubble opens it, how long it waits, and which apps. */
 @Composable
 private fun TopSixSettings() {
     val prefs = LookoutApp.prefs
@@ -436,9 +441,9 @@ private fun TopSixSettings() {
     var pick by remember { mutableStateOf(false) }
     SectionTitle("Top six apps")
     Card {
-        Note("Opens on Juice: single tap = search, ${prefs.topSixGesture.let { if (it == TapGesture.OFF) "the top six is off" else it.title.lowercase() + " = your top six apps" }}. " +
-            "Pick triple-tap if a double tap clashes with the phone's own double-tap-to-lock: then a double tap on Juice does nothing. " +
-            "To tell a single tap from a double, Juice waits a moment after the first tap (he hops to show he got it); turn the gesture off for search with no wait at all.")
+        Note("On the bubble: single tap = search, ${prefs.topSixGesture.let { if (it == TapGesture.OFF) "the top six is off" else it.title.lowercase() + " = your top six apps" }}. " +
+            "Pick triple-tap if a double tap clashes with Motorola's double-tap-to-lock: then a double tap on the bubble does nothing. " +
+            "To tell a single tap from a double, the bubble waits for the tap window after the first tap — but the lantern brightens the instant you touch it, so you see the tap was taken. Turn the gesture off for search with no wait at all.")
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Gesture", Modifier.weight(1f), fontSize = 15.sp)
             SingleChoiceSegmentedButtonRow {
@@ -474,15 +479,16 @@ private fun JuiceSettings() {
     var pickHidden by remember { mutableStateOf(false) }
     var pickWeather by remember { mutableStateOf(false) }
     val current = ScreenKind.of(LocalConfiguration.current)
+    val owl = prefs.bubbleCharacter == BubbleCharacter.OWL
 
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         listOf(
-            "Search" to JuiceLook(glow = true),
-            "Sunny" to JuiceLook(sunglasses = true),
-            "Cold" to JuiceLook(scarf = true),
-            "Rain" to JuiceLook(umbrella = true),
-            "Music" to JuiceLook(headphones = true),
-            "Night" to JuiceLook(sleepy = true),
+            "Rest" to JuiceLook(owl = owl),
+            "Tapped" to JuiceLook(owl = owl, glow = true),
+            "Sunny" to JuiceLook(owl = owl, sunglasses = true),
+            "Cold" to JuiceLook(owl = owl, scarf = true),
+            "Rain" to JuiceLook(owl = owl, umbrella = true),
+            "Night" to JuiceLook(owl = owl, sleepy = true),
         ).forEach { (label, look) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Juice(look, Modifier.size(52.dp))
@@ -490,16 +496,37 @@ private fun JuiceSettings() {
             }
         }
     }
+    SectionTitle("Bubble")
     Card {
-        ToggleRow("Show Juice", "Tap him to search. ${prefs.topSixGesture.let { g -> if (g == TapGesture.OFF) "" else g.title + " him for your top six apps. " }}Long-press to drag; he snaps to the nearest edge. He starts on the left so he stays clear of the system accessibility button.", prefs.juiceEnabled) { prefs.juiceEnabled = it }
+        ToggleRow("Show the bubble", "Always on top, over every app. Tap = search. ${prefs.topSixGesture.let { g -> if (g == TapGesture.OFF) "" else g.title + " = top six. " }}Long-press to drag anywhere; it snaps to the nearest edge and remembers its spot separately on the cover and inner screens. Only the bubble itself takes touches — everything around it goes to the app.", prefs.juiceEnabled) { prefs.juiceEnabled = it }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Character", Modifier.weight(1f), fontSize = 15.sp)
+            SingleChoiceSegmentedButtonRow {
+                BubbleCharacter.entries.forEachIndexed { i, c ->
+                    SegmentedButton(prefs.bubbleCharacter == c, { prefs.bubbleCharacter = c }, SegmentedButtonDefaults.itemShape(i, BubbleCharacter.entries.size)) {
+                        Text(if (c == BubbleCharacter.OWL) "Owl" else c.title, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
         SliderRow("Size", prefs.juiceSize, 40f..96f) { prefs.juiceSize = it }
+        SliderRow("Opacity at rest", prefs.bubbleRestAlpha * 100f, 20f..100f, unit = "%") { prefs.bubbleRestAlpha = it / 100f }
+        SliderRow("Edge peek (hidden at rest)", prefs.bubblePeek * 100f, 0f..60f, unit = "%") { prefs.bubblePeek = it / 100f }
+        Note("At rest = untouched for about 2 seconds. A touch brings it fully out at full opacity. When tucked in, only the part you can see is touchable.")
+    }
+    SectionTitle("Bubble auto-hide")
+    Card {
+        ToggleRow("Over full-screen video", "Anything that hides the status bar", prefs.bubbleHideFullscreen) { prefs.bubbleHideFullscreen = it }
+        ToggleRow("Over games", "Apps Android tags as games", prefs.bubbleHideGames) { prefs.bubbleHideGames = it }
+        ToggleRow("While the keyboard is up", null, prefs.bubbleHideKeyboard) { prefs.bubbleHideKeyboard = it }
+        ToggleRow("In landscape", null, prefs.hideJuiceLandscape) { prefs.hideJuiceLandscape = it }
     }
     TopSixSettings()
     SectionTitle("Edge")
     Card {
         ScreenKind.entries.forEach { s ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(s.title + if (s == current) " •" else "", Modifier.weight(1f), fontSize = 15.sp)
+                Text(s.title + (if (s == current) " •" else "") + "  ${(prefs.juiceY(s) * 100).toInt()}% down", Modifier.weight(1f), fontSize = 15.sp)
                 SingleChoiceSegmentedButtonRow {
                     SegmentedButton(!prefs.juiceRight(s), { prefs.setJuiceRight(s, false) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Left") }
                     SegmentedButton(prefs.juiceRight(s), { prefs.setJuiceRight(s, true) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Right") }
@@ -509,6 +536,12 @@ private fun JuiceSettings() {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
             OutlinedButton({ ScreenKind.entries.forEach { prefs.resetJuice(it) } }) { Text("Reset positions") }
         }
+    }
+    TapZoneSettings()
+    TwoFingerSettings()
+    SectionTitle("Other ways to summon")
+    Card {
+        Note("Always available, no setup in here: the Quick Settings “Search” tile; holding power / the assist gesture once Lookout is the default digital assistant; and the system accessibility button (floating button or nav-bar icon), which Lookout claims — tapping it toggles search. Setup & diagnostics shows which of these are working.")
     }
     SectionTitle("Attire")
     Card {
@@ -525,17 +558,89 @@ private fun JuiceSettings() {
         NavRow("Weather app", prefs.weatherPkg?.let { LookoutApp.apps.packageLabel(it) } ?: "Auto-detect common weather apps",
             trailing = if (w.at > 0) "${w.condition.name.lowercase()}${w.tempC?.let { " · $it°C" } ?: ""}" else null) { pickWeather = true }
     }
-    SectionTitle("Hide rules")
+    SectionTitle("Island hide rules")
     Card {
-        ToggleRow("Hide over full-screen apps", "Video, reading modes — anything that hides the status bar (pill too)", prefs.hideFullscreen) { prefs.hideFullscreen = it }
-        ToggleRow("Hide over games", "Apps Android tags as games (pill too)", prefs.hideGames) { prefs.hideGames = it }
-        ToggleRow("Hide in landscape", null, prefs.hideJuiceLandscape) { prefs.hideJuiceLandscape = it }
-        NavRow("Hide over these apps", "Pill and Juice stay out of the way", trailing = "${prefs.hiddenPkgs.size}") { pickHidden = true }
+        ToggleRow("Island: hide over full-screen apps", "Video, reading modes — anything that hides the status bar", prefs.hideFullscreen) { prefs.hideFullscreen = it }
+        ToggleRow("Island: hide over games", "Apps Android tags as games", prefs.hideGames) { prefs.hideGames = it }
+        NavRow("Hide over these apps", "The island and the bubble stay out of the way", trailing = "${prefs.hiddenPkgs.size}") { pickHidden = true }
     }
     if (pickHidden) AppPicker("Hide over…", prefs.hiddenPkgs, true, { pickHidden = false }) { prefs.hiddenPkgs = it; pickHidden = false }
     if (pickWeather) AppPicker("Weather app", setOfNotNull(prefs.weatherPkg), false, { pickWeather = false }) {
         prefs.weatherPkg = it.firstOrNull(); pickWeather = false
     }
+}
+
+/** Optional invisible tap zones. */
+@Composable
+private fun TapZoneSettings() {
+    val prefs = LookoutApp.prefs
+    SectionTitle("Invisible tap zones")
+    Card {
+        Note("Off by default. Each zone is a small invisible patch that wakes search or the top six with a double or triple tap. " +
+            "Be aware: every touch inside a zone is taken by Lookout, not by the app underneath — Android doesn't let an overlay pass a touch on. " +
+            "If a touch there isn't the pattern (a swipe, a long press, a lone tap), the zone steps aside for 2.5 s so doing it again reaches the app. " +
+            "Pick spots where you rarely touch: the status-bar strip blocks pulling the shade down from that stretch, and corners can cover app buttons.")
+        ToggleRow("Use tap zones", null, prefs.zonesEnabled) { prefs.zonesEnabled = it }
+        if (prefs.zonesEnabled) {
+            TapZone.entries.forEach { z ->
+                ToggleRow(z.title, "Covers ${z.where}", prefs.zoneOn(z)) { prefs.setZoneOn(z, it) }
+                if (prefs.zoneOn(z)) Row(Modifier.fillMaxWidth().padding(start = 36.dp, end = 20.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(TapGesture.DOUBLE, TapGesture.TRIPLE).forEach { g ->
+                        FilterChip(prefs.zoneTaps(z) == g, { prefs.setZoneTaps(z, g) }, { Text(g.title, fontSize = 12.sp) })
+                    }
+                    Text("→", fontSize = 13.sp)
+                    listOf(SummonAction.SEARCH, SummonAction.TOP_SIX).forEach { a ->
+                        FilterChip(prefs.zoneAction(z) == a, { prefs.setZoneAction(z, a) }, { Text(a.title, fontSize = 12.sp) })
+                    }
+                }
+            }
+            SliderRow("Corner zone size", prefs.zoneSize, 32f..96f) { prefs.zoneSize = it }
+            ToggleRow("Switch off over full-screen apps", null, prefs.zonesHideFullscreen) { prefs.zonesHideFullscreen = it }
+            ToggleRow("Switch off while the keyboard is up", null, prefs.zonesHideKeyboard) { prefs.zonesHideKeyboard = it }
+            Row(Modifier.padding(horizontal = 16.dp)) {
+                TextButton({ dev.searchlight.lookout.overlay.OverlayService.instance?.showZoneOutlines(10_000) }) { Text("Show zone outlines for 10 s") }
+            }
+        }
+    }
+}
+
+/** Two-finger double/triple tap through the accessibility service — opt-in, with a 30 s test. */
+@Composable
+private fun TwoFingerSettings() {
+    val prefs = LookoutApp.prefs
+    val g by dev.searchlight.lookout.overlay.OverlayService.gestures.collectAsState()
+    var confirm by remember { mutableStateOf(false) }
+    SectionTitle("Two-finger gesture (anywhere)")
+    Card {
+        Note("A two-finger double or triple tap anywhere, over any app. The catch: Android only hands these gestures to an accessibility service that also switches on touch exploration — the mode TalkBack uses. " +
+            "While it's on, one finger explores instead of tapping: double-tap to activate what you last touched, and use two fingers to scroll. That changes the whole phone, so it's off by default. " +
+            "Try it for 30 seconds first: Setup & diagnostics then says whether this phone actually delivered the gesture. Lookout still never reads the screen and never taps for you.")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ dev.searchlight.lookout.overlay.OverlayService.instance?.testTwoFinger(30_000) },
+                enabled = dev.searchlight.lookout.overlay.OverlayService.instance != null && !prefs.twoFingerEnabled) { Text("Test for 30 s") }
+        }
+        Note("Status: ${g.note}" + (g.lastGesture?.let { " · last seen: $it" } ?: ""))
+        ToggleRow("Keep two-finger gesture on", "Leaves touch exploration on until you switch this off", prefs.twoFingerEnabled) {
+            if (it) confirm = true else prefs.twoFingerEnabled = false
+        }
+        listOf("Two-finger double tap" to prefs.twoFingerDouble, "Two-finger triple tap" to prefs.twoFingerTriple).forEachIndexed { i, (label, cur) ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f), fontSize = 14.sp)
+                SummonAction.entries.forEach { a ->
+                    FilterChip(cur == a, { if (i == 0) prefs.twoFingerDouble = a else prefs.twoFingerTriple = a },
+                        { Text(a.title, fontSize = 12.sp) }, Modifier.padding(start = 4.dp))
+                }
+            }
+        }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Turn on touch exploration?") },
+        text = { Text("Single-finger touches will explore instead of tap across the whole phone (double-tap to activate, two fingers to scroll) until you switch this off. To get out quickly: double-tap this switch, or turn Lookout off in Settings › Accessibility (or with the accessibility shortcut).") },
+        confirmButton = { TextButton({ prefs.twoFingerEnabled = true; confirm = false }) { Text("Turn on") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
+    )
 }
 
 // ---------------------------------------------------------------- Privacy receipt
@@ -552,7 +657,7 @@ private fun Privacy(tick: Int) {
     val items = listOf(
         Receipt(Icons.Rounded.CloudOff, "Internet", "Not declared. Lookout cannot open a network connection — this is read from its own installed manifest just now.",
             if (internet) "DECLARED (unexpected!)" else "Not declared", !internet, null),
-        Receipt(Icons.Rounded.Accessibility, "Accessibility service", "Draws the pill, Juice and search over other apps, and reads only the foreground app's package name to apply hide rules and spot “already open”. Cannot read screen content; never taps.",
+        Receipt(Icons.Rounded.Accessibility, "Accessibility service", "Draws the island, the bubble, any tap zones and search over other apps; reads only the foreground app's package name to apply hide rules and spot “already open”; claims the accessibility button. Only if you switch on the two-finger gesture does it also turn on touch exploration so the system can tell it about two-finger taps (it receives the gesture name, nothing else). Cannot read screen content; never taps or performs gestures.",
             if (Status.overlay(ctx)) "On" else "Off", true) { ctx.a11ySettings() },
         Receipt(Icons.Rounded.Layers, "Display over other apps", "Lookout waits for this before drawing the pill and Juice, and uses it as a fallback window type if Android refuses the accessibility overlay.",
             if (android.provider.Settings.canDrawOverlays(ctx)) "Granted" else "Not granted", true) {

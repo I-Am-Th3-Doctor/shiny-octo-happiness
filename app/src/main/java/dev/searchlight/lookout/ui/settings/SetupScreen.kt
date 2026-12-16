@@ -79,8 +79,14 @@ private fun ago(t: Long): String {
 }
 
 private fun juiceReport(): String {
-    val st = OverlayService.instance?.juiceStatus() ?: return "Juice: no window"
-    return "Juice: attached=${st.attached} type=${st.windowType} shown=${st.shown} forced=${st.forced} " +
+    val svc = OverlayService.instance
+    val st = svc?.juiceStatus() ?: return "Bubble: no window"
+    val trig = dev.searchlight.lookout.system.Triggers.last.value.values.joinToString("; ") { "${it.trigger.title}: ${it.saw}→${it.did} over ${it.over} ${ago(it.at)}" }
+    val zones = svc.zoneStatus().joinToString("; ") { "${it.zone.key}: attached=${it.attached} active=${it.active} ${it.x},${it.y} ${it.w}x${it.h} off=${it.inactiveBecause}" }
+    val g = OverlayService.gestures.value
+    return "Triggers: ${trig.ifEmpty { "none fired yet" }}\nZones: $zones\nTwo-finger: requested=${g.requested} touchExploration=${g.touchExploration} last=${g.lastGesture} display=${g.lastDisplay} note=${g.note}\n" +
+        "Bubble: ${st.character} screen=${st.screen} display=${st.displayId} edge=${if (st.onRight) "right" else "left"} visibleW=${st.visibleW} peek=${st.peekPx} resting=${st.resting} " +
+        "attached=${st.attached} type=${st.windowType} shown=${st.shown} forced=${st.forced} " +
         "hidden=${st.hiddenBecause} params=${st.x},${st.y} size=${st.size} screen=${st.screenW}x${st.screenH} (${st.screenSource}) " +
         "laidOut=${st.onScreenX},${st.onScreenY} ${st.laidOutW}x${st.laidOutH} onScreen=${st.visibleOnScreen} " +
         "drawn=${ago(st.lastDrawAt)} touch=${ago(st.lastTouchAt)} tap=${ago(st.lastTapAt)}"
@@ -96,7 +102,11 @@ private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
         return
     }
     StatusRow(null, "Window", if (st.attached) Mark.OK else Mark.FAIL,
-        if (st.attached) "Attached as ${st.windowType}" else "Not attached to the screen", null, null)
+        if (st.attached) "${st.character} · attached as ${st.windowType} on display ${st.displayId} (${st.screen})" else "Not attached to the screen", null, null)
+    StatusRow(null, "Touch target", if (st.attached) Mark.OK else Mark.UNKNOWN,
+        "Window is ${st.visibleW}×${st.laidOutH}px — exactly the visible bubble" +
+            (if (st.peekPx > 0) " (${st.peekPx}px tucked past the ${if (st.onRight) "right" else "left"} edge, not touchable)" else "") +
+            ". Every touch outside it goes to the app.", null, null)
     val onScreen = st.visibleOnScreen
     StatusRow(null, "Position", when (onScreen) { true -> Mark.OK; false -> Mark.FAIL; null -> Mark.UNKNOWN },
         "At ${st.onScreenX ?: "?"}, ${st.onScreenY ?: "?"} · ${st.laidOutW}×${st.laidOutH}px on a ${st.screenW}×${st.screenH} screen (${st.screenSource})" +
@@ -110,11 +120,101 @@ private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
             else -> "Hidden by a rule: " + st.hiddenBecause.joinToString("; ") + ". While hidden he can't be tapped."
         }, null, null)
     StatusRow(null, "Touches", if (st.lastTouchAt > 0) Mark.OK else Mark.UNKNOWN,
-        "Last touch ${ago(st.lastTouchAt)} · last tap ${ago(st.lastTapAt)}. Tap Juice over another app, come back, and check this changed.", null, null)
-    Note("This screen is Lookout itself, so the rules here are the in-app ones. To test over another app: tap Force show, switch to that app and tap Juice, then come back and read Touches.")
+        "Last touch ${ago(st.lastTouchAt)} · last tap ${ago(st.lastTapAt)}. Tap the bubble over another app, come back, and check this changed.", null, null)
+    Note("This screen is Lookout itself, so the rules here are the in-app ones. To test over another app: tap Force show, switch to that app and tap the bubble, then come back and read Touches.")
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ svc.forceShowJuice(120_000) }) { Text("Force show 2 min") }
         OutlinedButton({ svc.resetJuicePosition() }) { Text("Reset position") }
+    }
+}
+
+/** Every summon trigger: is it set up, is it working, what it last detected, and why not if not. */
+@Composable
+private fun TriggerDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
+    val ctx = LocalContext.current
+    val svc = OverlayService.instance
+    val prefs = dev.searchlight.lookout.LookoutApp.prefs
+    val last by dev.searchlight.lookout.system.Triggers.last.collectAsState()
+    val g by OverlayService.gestures.collectAsState()
+    val btn by OverlayService.button.collectAsState()
+    fun seen(t: dev.searchlight.lookout.system.Trigger) = last[t]?.let { " · last: ${it.saw} → ${it.did}${it.over?.let { o -> " over " + dev.searchlight.lookout.LookoutApp.apps.packageLabel(o) } ?: ""}, ${ago(it.at)}" } ?: " · nothing detected yet"
+
+    val bubble = svc?.juiceStatus()
+    StatusRow(null, dev.searchlight.lookout.system.Trigger.BUBBLE.title,
+        when { svc == null -> Mark.FAIL; bubble == null || !bubble.attached -> Mark.FAIL; last[dev.searchlight.lookout.system.Trigger.BUBBLE] != null -> Mark.OK; bubble.shown -> Mark.TODO; else -> Mark.OPTIONAL },
+        when {
+            svc == null -> "Unavailable: the accessibility service isn't running"
+            !prefs.juiceEnabled -> "Switched off in Bubble & summon"
+            bubble == null || !bubble.attached -> "Unavailable: the window couldn't be added (see Overlay start-up)"
+            !bubble.shown -> "Hidden right now: ${bubble.hiddenBecause.joinToString("; ")}"
+            else -> "Active: tap = search, ${prefs.topSixGesture.title.lowercase()} = top six, window ${prefs.tapWindowMs.toInt()} ms"
+        } + seen(dev.searchlight.lookout.system.Trigger.BUBBLE), null, null)
+
+    val zs = svc?.zoneStatus().orEmpty()
+    dev.searchlight.lookout.data.TapZone.entries.forEach { z ->
+        val t = when (z) { dev.searchlight.lookout.data.TapZone.BOTTOM_LEFT -> dev.searchlight.lookout.system.Trigger.ZONE_BL; dev.searchlight.lookout.data.TapZone.BOTTOM_RIGHT -> dev.searchlight.lookout.system.Trigger.ZONE_BR; else -> dev.searchlight.lookout.system.Trigger.ZONE_TOP }
+        val st = zs.firstOrNull { it.zone == z }
+        val on = prefs.zonesEnabled && prefs.zoneOn(z)
+        if (!on) { StatusRow(null, t.title, Mark.OPTIONAL, "Off (optional)" + seen(t), null, null); return@forEach }
+        StatusRow(null, t.title,
+            when { st == null || !st.attached -> Mark.FAIL; last[t] != null -> Mark.OK; st.active -> Mark.TODO; else -> Mark.OPTIONAL },
+            when {
+                st == null || !st.attached -> "Unavailable: the zone window couldn't be added"
+                System.currentTimeMillis() < st.steppedAsideUntil -> "Stepped aside for a moment (last touch wasn't the pattern)"
+                !st.active -> "Paused: ${st.inactiveBecause.joinToString("; ")}"
+                else -> "Active: ${prefs.zoneTaps(z).title.lowercase()} → ${prefs.zoneAction(z).title.lowercase()} · ${st.w}×${st.h}px at ${st.x},${st.y}"
+            } + seen(t), null, null)
+    }
+
+    StatusRow(null, dev.searchlight.lookout.system.Trigger.TWO_FINGER.title,
+        when { !g.requested -> Mark.OPTIONAL; g.lastGesture != null -> Mark.OK; !g.touchExploration -> Mark.FAIL; else -> Mark.TODO },
+        when {
+            svc == null -> "Unavailable: the accessibility service isn't running"
+            !g.requested -> "Off (optional) — Bubble & summon › Two-finger gesture › Test for 30 s" +
+                (g.lastGesture?.let { " · last delivered: $it on display ${g.lastDisplay}, ${ago(g.lastAt)}" } ?: "")
+            g.lastGesture != null -> "Working: the system delivered “${g.lastGesture}” on display ${g.lastDisplay}, ${ago(g.lastAt)}" + (if (g.testing) " (test running)" else "")
+            else -> (if (g.testing) "Test running: " else "") + g.note
+        } + seen(dev.searchlight.lookout.system.Trigger.TWO_FINGER), null, null)
+
+    StatusRow(null, dev.searchlight.lookout.system.Trigger.A11Y_BUTTON.title,
+        when (btn) { OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK; OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.TODO; else -> Mark.FAIL },
+        when (btn) {
+            OverlayService.ButtonState.CLAIMED_AVAILABLE -> "Claimed and shown — tapping it toggles search"
+            OverlayService.ButtonState.CLAIMED_HIDDEN -> "Claimed, but the system isn't showing it: choose the accessibility button as Lookout's shortcut in Settings › Accessibility"
+            else -> "Not claimed: the service isn't running"
+        } + seen(dev.searchlight.lookout.system.Trigger.A11Y_BUTTON), null, null)
+    StatusRow(null, dev.searchlight.lookout.system.Trigger.QS_TILE.title, if (last[dev.searchlight.lookout.system.Trigger.QS_TILE] != null) Mark.OK else Mark.TODO,
+        "Add “Search” from the Quick Settings edit panel" + seen(dev.searchlight.lookout.system.Trigger.QS_TILE), null, null)
+    val rm = ctx.getSystemService(android.app.role.RoleManager::class.java)
+    val isAssistant = runCatching { rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) }.getOrDefault(false)
+    StatusRow(null, dev.searchlight.lookout.system.Trigger.ASSIST.title, if (isAssistant) Mark.OK else Mark.OPTIONAL,
+        (if (isAssistant) "Lookout is the default digital assistant" else "Optional: make Lookout the default digital assistant app") + seen(dev.searchlight.lookout.system.Trigger.ASSIST), null, null)
+}
+
+/** Proof the bubble's taps were detected over the four app kinds the request names. */
+@Composable
+private fun BubbleProof(@Suppress("UNUSED_PARAMETER") tick: Int) {
+    val ctx = LocalContext.current
+    val seen by dev.searchlight.lookout.system.Triggers.seenOver.collectAsState()
+    val apps = dev.searchlight.lookout.LookoutApp.apps
+    val sms = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(ctx) }.getOrNull()
+    val messaging = setOfNotNull(sms, "com.whatsapp", "org.telegram.messenger", "com.facebook.orca", "org.thoughtcrime.securesms",
+        "com.google.android.apps.messaging", "com.discord", "com.instagram.android", "com.snapchat.android")
+    val proof = dev.searchlight.lookout.overlay.OverlayProof
+    val kinds = listOf<Pair<String, (String) -> Boolean>>(
+        "YouTube" to { p -> p == proof.YOUTUBE },
+        "Browser" to { p -> proof.isBrowser(ctx, p) },
+        "Messaging app" to { p -> p in messaging },
+        "Game" to { p -> apps.isGame(p) },
+    )
+    Note("Tap the bubble over each of these — once, then with your top-six tap pattern — and come back. Each row lists the tap patterns Lookout detected while that app was in front. (Full-screen video and games hide the bubble by default; exit full screen, or switch that auto-hide off, to test there.)")
+    kinds.forEach { (name, match) ->
+        val hits = seen.filterKeys(match)
+        val pats = hits.values.flatten().toSet()
+        val mark = when { pats.contains("single tap") && pats.any { it != "single tap" } -> Mark.OK; pats.isNotEmpty() -> Mark.TODO; else -> Mark.TODO }
+        StatusRow(null, name, mark,
+            if (hits.isEmpty()) "No taps seen over one yet"
+            else hits.entries.joinToString(" · ") { (p, s) -> apps.packageLabel(p) + ": " + s.joinToString(", ") }, null, null)
     }
 }
 
@@ -259,7 +359,11 @@ fun SetupScreen() {
     SectionTitle("Island over other apps — proof")
     Card { ProofSection(tick) }
 
-    SectionTitle("Juice (live)")
+    SectionTitle("Summon triggers on this phone")
+    Card { TriggerDiagnostics(tick) }
+    SectionTitle("Bubble over other apps — proof")
+    Card { BubbleProof(tick) }
+    SectionTitle("Bubble window (live)")
     Card { JuiceDiagnostics(tick) }
 
     SectionTitle("Overlay start-up")

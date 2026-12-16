@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Only window-state events (for the foreground package name). No content retrieval,
-     no gestures, no key filtering. -->
+     no gesture dispatch (canPerformGestures=false), no key filtering.
+     canRequestTouchExplorationMode: lets Lookout *receive* two-finger taps when the user opts
+     in (Settings › Summon › Two-finger gesture); off unless they do. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagRequestAccessibilityButton"
     android:canRetrieveWindowContent="false"
     android:canPerformGestures="false"
+    android:canRequestTouchExplorationMode="true"
     android:canRequestFilterKeyEvents="false"
     android:description="@string/a11y_description"
     android:notificationTimeout="100"

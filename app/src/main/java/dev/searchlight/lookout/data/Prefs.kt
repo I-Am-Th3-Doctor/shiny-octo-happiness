@@ -63,6 +63,26 @@ enum class TapGesture(val key: String, val title: String, val taps: Int) {
     TRIPLE("triple", "Triple-tap", 3),
 }
 
+/** What a summon trigger (owl taps, a tap zone, a two-finger gesture) does. */
+enum class SummonAction(val key: String, val title: String) {
+    NONE("none", "Nothing"),
+    SEARCH("search", "Search"),
+    TOP_SIX("top_six", "Top six"),
+}
+
+/** Optional invisible tap zones. Off by default; every touch inside one is consumed. */
+enum class TapZone(val key: String, val title: String, val where: String) {
+    BOTTOM_LEFT("bl", "Bottom-left corner", "the bottom-left corner, above the navigation area"),
+    BOTTOM_RIGHT("br", "Bottom-right corner", "the bottom-right corner, above the navigation area"),
+    STATUS_STRIP("top", "Status-bar strip", "the status bar, from the left edge to the island"),
+}
+
+/** The bubble character. */
+enum class BubbleCharacter(val key: String, val title: String) {
+    OWL("owl", "Owl with lantern"),
+    JUICE("juice", "Juice"),
+}
+
 enum class SourceKind(val key: String, val title: String, val subtitle: String) {
     APPS("apps", "Apps", "Fuzzy, typo-tolerant app search with categories"),
     CONTACTS("contacts", "Contacts", "Names with inline call and text buttons"),
@@ -161,7 +181,7 @@ class Prefs(context: Context) {
         set(v) { sp.edit().putString("top_six_apps", v.take(6).joinToString(",")).apply() }
     /** How long Juice waits for a second (or third) tap, ms. */
     var tapWindowMs: Float
-        get() = f("tap_window_ms", 280f)
+        get() = f("tap_window_ms", 300f)
         set(v) = setF("tap_window_ms", v)
     var hideKeyboard: Boolean
         get() = b("island_hide_keyboard", true)
@@ -213,6 +233,64 @@ class Prefs(context: Context) {
     fun juiceY(s: ScreenKind) = f("juice_y_${s.key}", 0.30f)
     fun setJuiceY(s: ScreenKind, v: Float) = setF("juice_y_${s.key}", v)
     fun resetJuice(s: ScreenKind) = sp.edit().remove("juice_right_${s.key}").remove("juice_y_${s.key}").apply()
+
+    // ---- the bubble (owl / Juice) — the always-on summon surface
+    var bubbleCharacter: BubbleCharacter
+        get() = BubbleCharacter.entries.firstOrNull { it.key == sp.getString("bubble_character", null) } ?: BubbleCharacter.OWL
+        set(v) { sp.edit().putString("bubble_character", v.key).apply() }
+    /** Opacity once the bubble has been left alone for a moment (0.2..1). */
+    var bubbleRestAlpha: Float
+        get() = f("bubble_rest_alpha", 0.85f)
+        set(v) = setF("bubble_rest_alpha", v)
+    /** How much of the bubble tucks off the screen edge at rest (0..0.6 of its width). */
+    var bubblePeek: Float
+        get() = f("bubble_peek", 0f)
+        set(v) = setF("bubble_peek", v)
+    var bubbleHideFullscreen: Boolean
+        get() = b("bubble_hide_fullscreen", b("hide_fullscreen", true))
+        set(v) = setB("bubble_hide_fullscreen", v)
+    var bubbleHideGames: Boolean
+        get() = b("bubble_hide_games", b("hide_games", true))
+        set(v) = setB("bubble_hide_games", v)
+    var bubbleHideKeyboard: Boolean
+        get() = b("bubble_hide_keyboard", true)
+        set(v) = setB("bubble_hide_keyboard", v)
+
+    // ---- invisible tap zones (off by default)
+    var zonesEnabled: Boolean
+        get() = b("zones_enabled", false)
+        set(v) = setB("zones_enabled", v)
+    fun zoneOn(z: TapZone) = b("zone_on_${z.key}", false)
+    fun setZoneOn(z: TapZone, v: Boolean) = setB("zone_on_${z.key}", v)
+    /** Tap count for a zone: double or triple (never single — a single tap must stay the app's). */
+    fun zoneTaps(z: TapZone): TapGesture =
+        TapGesture.entries.firstOrNull { it.key == sp.getString("zone_taps_${z.key}", null) && it != TapGesture.OFF } ?: TapGesture.DOUBLE
+    fun setZoneTaps(z: TapZone, g: TapGesture) { sp.edit().putString("zone_taps_${z.key}", g.key).apply() }
+    fun zoneAction(z: TapZone): SummonAction =
+        SummonAction.entries.firstOrNull { it.key == sp.getString("zone_action_${z.key}", null) && it != SummonAction.NONE }
+            ?: if (z == TapZone.BOTTOM_RIGHT) SummonAction.TOP_SIX else SummonAction.SEARCH
+    fun setZoneAction(z: TapZone, a: SummonAction) { sp.edit().putString("zone_action_${z.key}", a.key).apply() }
+    /** Side of a corner zone, dp. */
+    var zoneSize: Float
+        get() = f("zone_size", 48f)
+        set(v) = setF("zone_size", v)
+    var zonesHideFullscreen: Boolean
+        get() = b("zones_hide_fullscreen", true)
+        set(v) = setB("zones_hide_fullscreen", v)
+    var zonesHideKeyboard: Boolean
+        get() = b("zones_hide_keyboard", true)
+        set(v) = setB("zones_hide_keyboard", v)
+
+    // ---- two-finger accessibility gestures (needs touch exploration: opt-in)
+    var twoFingerEnabled: Boolean
+        get() = b("two_finger_enabled", false)
+        set(v) = setB("two_finger_enabled", v)
+    var twoFingerDouble: SummonAction
+        get() = SummonAction.entries.firstOrNull { it.key == sp.getString("two_finger_double", null) } ?: SummonAction.SEARCH
+        set(v) { sp.edit().putString("two_finger_double", v.key).apply() }
+    var twoFingerTriple: SummonAction
+        get() = SummonAction.entries.firstOrNull { it.key == sp.getString("two_finger_triple", null) } ?: SummonAction.TOP_SIX
+        set(v) { sp.edit().putString("two_finger_triple", v.key).apply() }
 
     var weatherMode: WeatherMode
         get() = WeatherMode.entries.firstOrNull { it.key == sp.getString("weather_mode", "auto") } ?: WeatherMode.AUTO

@@ -53,10 +53,12 @@ data class OverlayEnv(
 enum class OverlayPhase { STARTING, WAITING_FOR_PERMISSION, RUNNING, SAFE_MODE, FAILED }
 
 /**
- * Accessibility service used for two things only:
- *  1. hosting overlay windows (pill, Juice, search) over every app;
- *  2. the package name from TYPE_WINDOW_STATE_CHANGED, for hide rules and "already open".
- * canRetrieveWindowContent=false; it never reads the screen and never performs gestures.
+ * Accessibility service used for these things only:
+ *  1. hosting overlay windows (pill, bubble, tap zones, search) over every app;
+ *  2. the package name from TYPE_WINDOW_STATE_CHANGED, for hide rules and "already open";
+ *  3. the system accessibility button as a search trigger;
+ *  4. opt-in only: two-finger double/triple tap via onGesture (needs touch exploration).
+ * canRetrieveWindowContent=false; it never reads the screen and never performs gestures or taps.
  *
  * Start-up is defensive: every step is guarded and recorded in [Diag]. An exception here would
  * kill the process, and Android responds by switching the service back off — so nothing may throw.
@@ -72,7 +74,26 @@ class OverlayService : AccessibilityService() {
 
         /** Whether the system accessibility button (floating button / nav-bar icon) is claimed and shown. */
         val button = MutableStateFlow(ButtonState.NOT_CLAIMED)
+
+        /** Two-finger gesture state, for Setup & diagnostics. */
+        val gestures = MutableStateFlow(GestureStatus())
     }
+
+    /**
+     * [requested]: Lookout asked for multi-finger gestures (setting on, or a test running).
+     * [touchExploration]: the system reports touch exploration is now on (gestures need it).
+     * [lastGesture]/[lastAt]/[lastDisplay]: the last gesture the system actually delivered — the
+     * only proof it works on this phone. [note] explains any failure.
+     */
+    data class GestureStatus(
+        val requested: Boolean = false,
+        val testing: Boolean = false,
+        val touchExploration: Boolean = false,
+        val lastGesture: String? = null,
+        val lastAt: Long = 0L,
+        val lastDisplay: Int = -1,
+        val note: String = "off",
+    )
 
     enum class ButtonState { NOT_CLAIMED, CLAIMED_HIDDEN, CLAIMED_AVAILABLE }
 
@@ -88,6 +109,8 @@ class OverlayService : AccessibilityService() {
     private var juice: JuiceWindow? = null
     private var search: SearchWindow? = null
     private var topSix: TopSixWindow? = null
+    private var zones: TapZones? = null
+    private var twoFingerTestUntil = 0L
     private var monitors: SystemMonitors? = null
     private var ignored: Set<String> = emptySet()
     private var overlayJob: Job? = null
@@ -118,6 +141,7 @@ class OverlayService : AccessibilityService() {
             Diag.guard(Step.METRICS) { updateMetrics() }
             runCatching { getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null) }
             Diag.guard(Step.A11Y_BUTTON) { claimAccessibilityButton() }
+            scope.launch { LookoutApp.prefs.version.collect { runCatching { applyGestureMode() }.onFailure { Diag.error("gesture mode", it) } } }
             monitors = Diag.guard(Step.MONITORS) {
                 SystemMonitors(this).also { m ->
                     m.start()
@@ -169,7 +193,7 @@ class OverlayService : AccessibilityService() {
         val controller = accessibilityButtonController
         val cb = object : AccessibilityButtonController.AccessibilityButtonCallback() {
             override fun onClicked(controller: AccessibilityButtonController) {
-                Diag.info("Accessibility button tapped")
+                dev.searchlight.lookout.system.Triggers.fired(dev.searchlight.lookout.system.Trigger.A11Y_BUTTON, "button tap", "toggle search")
                 try { toggleSearch() } catch (t: Throwable) {
                     Diag.error("accessibility button", t)
                     runCatching { dev.searchlight.lookout.SummonActivity.openFallback(this@OverlayService) }
@@ -182,6 +206,82 @@ class OverlayService : AccessibilityService() {
         controller.registerAccessibilityButtonCallback(cb)
         buttonCallback = cb
         updateButtonState(controller.isAccessibilityButtonAvailable)
+    }
+
+    /**
+     * Two-finger double/triple tap anywhere. Android only delivers multi-finger gestures to a
+     * service that also turns on touch exploration — the TalkBack-style mode where one finger
+     * explores and a double tap activates. That changes how the whole phone responds to touch,
+     * so it's opt-in, explained in Settings, and testable for 30 s before committing.
+     */
+    private fun applyGestureMode() {
+        val testing = System.currentTimeMillis() < twoFingerTestUntil
+        val want = LookoutApp.prefs.twoFingerEnabled || testing
+        val bits = AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE or
+            AccessibilityServiceInfo.FLAG_REQUEST_MULTI_FINGER_GESTURES or
+            AccessibilityServiceInfo.FLAG_REQUEST_2_FINGER_PASSTHROUGH
+        val info = serviceInfo
+        if (info == null) {
+            gestures.value = gestures.value.copy(requested = want, testing = testing, note = "service info unavailable")
+            return
+        }
+        val flags = if (want) info.flags or bits else info.flags and bits.inv()
+        if (flags != info.flags) {
+            info.flags = flags
+            serviceInfo = info
+            Diag.info(if (want) "Requested touch exploration + multi-finger gestures" else "Released touch exploration")
+        }
+        scope.launch {
+            delay(400) // the system applies the new flags asynchronously
+            val am = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            val te = am?.isTouchExplorationEnabled == true
+            val cur = gestures.value
+            val note = when {
+                !want -> "off"
+                !te -> "requested, but the system did not turn on touch exploration — this build doesn't let Lookout use multi-finger gestures"
+                cur.lastGesture == null -> "touch exploration on — waiting for a two-finger tap. If none is detected, this phone doesn't deliver multi-finger gestures to Lookout"
+                else -> "working"
+            }
+            gestures.value = cur.copy(requested = want, testing = testing, touchExploration = te, note = note)
+        }
+    }
+
+    /** Turn the two-finger gesture on for [ms] only, to see whether this phone delivers it. */
+    fun testTwoFinger(ms: Long) {
+        twoFingerTestUntil = System.currentTimeMillis() + ms
+        applyGestureMode()
+        scope.launch { delay(ms + 50); applyGestureMode() }
+    }
+
+    override fun onGesture(gestureEvent: android.accessibilityservice.AccessibilityGestureEvent): Boolean {
+        return try {
+            val id = gestureEvent.gestureId
+            val name = android.accessibilityservice.AccessibilityGestureEvent.gestureIdToString(id)
+            gestures.value = gestures.value.copy(lastGesture = name, lastAt = System.currentTimeMillis(),
+                lastDisplay = gestureEvent.displayId, note = "working")
+            val p = LookoutApp.prefs
+            val action = when (id) {
+                GESTURE_2_FINGER_DOUBLE_TAP -> p.twoFingerDouble to "two-finger double tap"
+                GESTURE_2_FINGER_TRIPLE_TAP -> p.twoFingerTriple to "two-finger triple tap"
+                else -> null
+            }
+            if (action == null) {
+                Diag.info("Gesture $name (display ${gestureEvent.displayId}) — not assigned")
+                return false
+            }
+            val (a, saw) = action
+            dev.searchlight.lookout.system.Triggers.fired(dev.searchlight.lookout.system.Trigger.TWO_FINGER, saw, a.title.lowercase())
+            val e = _env.value
+            when (a) {
+                dev.searchlight.lookout.data.SummonAction.SEARCH -> toggleSearch()
+                dev.searchlight.lookout.data.SummonAction.TOP_SIX ->
+                    toggleTopSix(e.bounds.width() / 2f / e.density, e.bounds.height() / 2f / e.density)
+                dev.searchlight.lookout.data.SummonAction.NONE -> return false
+            }
+            true
+        } catch (t: Throwable) {
+            Diag.error("onGesture", t); false
+        }
     }
 
     private fun updateButtonState(available: Boolean) {
@@ -213,6 +313,7 @@ class OverlayService : AccessibilityService() {
         Diag.guard(Step.METRICS) { updateMetrics() }
         pill = Diag.guard(Step.PILL, "type=${typeName()}") { PillWindow(this).also { it.attach() } }
         juice = Diag.guard(Step.JUICE, "type=${typeName()}") { JuiceWindow(this).also { it.attach() } }
+        zones = runCatching { TapZones(this).also { it.start() } }.onFailure { Diag.error("tap zones", it) }.getOrNull()
         phase.value = if (pill == null && juice == null) OverlayPhase.FAILED else OverlayPhase.RUNNING
         if (juice != null) scope.launch {
             delay(1500)
@@ -243,6 +344,7 @@ class OverlayService : AccessibilityService() {
         runCatching { topSix?.destroy() }; topSix = null
         runCatching { pill?.destroy() }; pill = null
         runCatching { juice?.destroy() }; juice = null
+        runCatching { zones?.destroy() }; zones = null
     }
 
     private fun typeName() =
@@ -358,6 +460,8 @@ class OverlayService : AccessibilityService() {
     fun juiceStatus(): JuiceStatus? = juice?.status()
     fun forceShowJuice(ms: Long) { juice?.forceShow(ms) }
     fun resetJuicePosition() { juice?.resetPosition() }
+    fun zoneStatus(): List<ZoneStatus> = zones?.status().orEmpty()
+    fun showZoneOutlines(ms: Long) { zones?.showOutlines(ms) }
 
     fun toggleSearch() { if (search != null) closeSearch() else openSearch() }
 
@@ -411,6 +515,7 @@ class OverlayService : AccessibilityService() {
         runCatching { getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener) }
         buttonCallback?.let { cb -> runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(cb) } }
         buttonCallback = null
+        gestures.value = GestureStatus()
         button.value = ButtonState.NOT_CLAIMED
         runCatching { monitors?.stop() }
         Diag.clearOverlayStart()

@@ -18,6 +18,7 @@ class SearchTileService : TileService() {
     }
 
     override fun onClick() {
+        Triggers.fired(Trigger.QS_TILE, "tile tap", "search")
         val pi = PendingIntent.getActivity(this, 0,
             Intent(this, SummonActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         if (isLocked) unlockAndRun { startActivityAndCollapse(pi) } else startActivityAndCollapse(pi)

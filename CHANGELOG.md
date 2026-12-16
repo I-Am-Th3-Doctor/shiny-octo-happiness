@@ -2,6 +2,28 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — Summon from anywhere: owl bubble, tap zones, two-finger tap
+
+- **Owl bubble.** Juice's window is now the bubble you summon Lookout from, Wispr Flow-style. It shows a little owl with a lantern by default; Juice is still available under *Character*.
+  - Tap = search. Double-tap (default) or triple-tap = top six.
+  - The lantern brightens the instant your finger lands, so the tap window (now 300 ms by default) never feels like a dead tap.
+  - Its touch target is exactly the visible bubble. Everything around it goes to the app.
+  - Drag it anywhere; it snaps to the nearest edge and remembers its spot per screen (cover and inner separately).
+  - New settings: opacity at rest, edge peek (how much tucks off-screen when untouched), and auto-hide over full-screen video, games and the keyboard — each its own switch, separate from the island's.
+- **Invisible tap zones (optional, off).** Bottom-left, bottom-right and the status-bar strip.
+  - Each zone gets its own double or triple tap → search or top six.
+  - Settings says plainly that touches inside a zone are consumed. A touch that isn't the pattern makes the zone step aside for 2.5 s.
+  - Zones switch off over full-screen apps and with the keyboard up.
+- **Two-finger double/triple tap anywhere (optional, off).** Uses Android's multi-finger accessibility gestures.
+  - These need touch exploration, which changes how one finger works across the whole phone. Turning it on asks for confirmation, and *Test for 30 s* tries it first.
+  - Setup reports "Working" only once the system has actually delivered a gesture. Otherwise it says why not.
+- **Setup & diagnostics** gains a per-trigger status list:
+  - Each trigger shows active, paused or unavailable, with the reason, and the last tap or gesture it detected over which app.
+  - Bubble window details: type, display, edge, touch target size, peek.
+  - A proof checklist for YouTube, a browser, a messaging app and a game.
+- Kept: QS tile, assistant, accessibility button (claimed; tapping it toggles search).
+- Privacy receipt and README updated. The service still can't read the screen and never taps or performs gestures. No internet permission.
+
 ## 0.1.x — Searchlight's island, ported; top six on Juice
 
 This replaces the previous island release's behaviour where they differ.

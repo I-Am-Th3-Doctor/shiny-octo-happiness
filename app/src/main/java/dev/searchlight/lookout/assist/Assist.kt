@@ -25,6 +25,7 @@ class LookoutSession(ctx: android.content.Context) : VoiceInteractionSession(ctx
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         val svc = OverlayService.instance
+        dev.searchlight.lookout.system.Triggers.fired(dev.searchlight.lookout.system.Trigger.ASSIST, "assist invoked", "search")
         if (svc != null && OverlayService.overlayReady) svc.openSearch()
         else startAssistantActivity(Intent(context, SearchActivity::class.java))
         hide()

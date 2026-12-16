@@ -23,6 +23,8 @@ import dev.searchlight.lookout.live.LiveStore
 import dev.searchlight.lookout.live.Weather
 import dev.searchlight.lookout.system.Diag
 import dev.searchlight.lookout.system.Haptics
+import dev.searchlight.lookout.system.Trigger
+import dev.searchlight.lookout.system.Triggers
 import dev.searchlight.lookout.ui.Juice
 import dev.searchlight.lookout.ui.JuiceLook
 import dev.searchlight.lookout.ui.LookoutTheme
@@ -38,6 +40,7 @@ import kotlin.math.roundToInt
 @SuppressLint("ViewConstructor")
 class DragFrame(
     ctx: Context,
+    private val onDown: () -> Unit = {},
     private val onTap: () -> Unit,
     private val onLift: () -> Unit,
     private val onDrag: (Float, Float) -> Unit,
@@ -74,6 +77,7 @@ class DragFrame(
                 lastTouchAt = System.currentTimeMillis()
                 downX = ev.rawX; downY = ev.rawY; lastX = downX; lastY = downY
                 moved = false; lifted = false
+                onDown()
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
@@ -112,6 +116,13 @@ data class JuiceStatus(
     val onScreenX: Int?, val onScreenY: Int?,
     val laidOutW: Int, val laidOutH: Int,
     val lastDrawAt: Long, val lastTouchAt: Long, val lastTapAt: Long,
+    val character: String = "",
+    val visibleW: Int = 0,
+    val peekPx: Int = 0,
+    val resting: Boolean = false,
+    val onRight: Boolean = false,
+    val screen: String = "",
+    val displayId: Int = 0,
 ) {
     /** True when the laid-out window overlaps the screen by at least half of Juice. */
     val visibleOnScreen: Boolean? get() {
@@ -125,11 +136,20 @@ data class JuiceStatus(
 }
 
 class JuiceWindow(private val svc: OverlayService) {
+    private companion object { const val REST_MS = 1800L }
     private val owner = OverlayOwner()
     private val compose = ComposeView(svc)
-    private val root = DragFrame(svc, onTap = ::tapped, onLift = ::lift, onDrag = ::dragBy, onDrop = ::drop)
-    /** Bumped on each counted tap: Juice gives a little hop so you can see the tap was taken. */
+    private val root = DragFrame(svc, onDown = ::wake, onTap = ::tapped, onLift = ::lift, onDrag = ::dragBy, onDrop = ::drop)
+    /** Bumped on each counted tap: the bubble gives a little hop so you can see the tap was taken. */
     private val hint = MutableStateFlow(0)
+    /** True from the first tap until the tap window closes: the lantern (or lamp) is turned up. */
+    private val lit = MutableStateFlow(false)
+    /** False once the bubble has been left alone: it fades to the rest opacity and tucks into the edge. */
+    private val awake = MutableStateFlow(true)
+    private val rest = Runnable { awake.value = false; recompute() }
+    private val unlight = Runnable { lit.value = false }
+    private var onRight = false
+    private var visibleW = 0
     private var taps = 0
     private val resolveTaps = Runnable { resolve() }
     // No FLAG_LAYOUT_NO_LIMITS: if our idea of the screen size is stale (fold/unfold, cover vs.
@@ -154,23 +174,45 @@ class JuiceWindow(private val svc: OverlayService) {
 
     fun attach() {
         root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.clipChildren = true
         owner.start(root)
+        // The pill window reports the keyboard too, but the bubble may be the only window shown.
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            runCatching {
+                svc.setImeVisible(insets.isVisible(android.view.WindowInsets.Type.ime()))
+                svc.setStatusBarVisible(insets.isVisible(android.view.WindowInsets.Type.statusBars()))
+            }
+            insets
+        }
         compose.setContent {
             LookoutTheme {
                 val l by look.collectAsState()
                 val v by visible.collectAsState()
                 val shown by animateFloatAsState(if (v) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 400f), label = "juice")
                 val h by hint.collectAsState()
+                val on by lit.collectAsState()
+                val wake by awake.collectAsState()
+                // Instant on the first tap (60 ms up), slow fade back after the tap window.
+                val flash by androidx.compose.animation.core.animateFloatAsState(
+                    if (on) 1f else 0f,
+                    if (on) androidx.compose.animation.core.tween(60) else androidx.compose.animation.core.tween(380),
+                    label = "flash",
+                )
+                val restAlpha = prefs.bubbleRestAlpha.coerceIn(0.2f, 1f)
+                val alpha by androidx.compose.animation.core.animateFloatAsState(
+                    if (wake || l.glow) 1f else restAlpha, androidx.compose.animation.core.tween(if (wake) 90 else 600), label = "rest",
+                )
                 val hop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
                 androidx.compose.runtime.LaunchedEffect(h) {
                     if (h > 0) { hop.snapTo(1f); hop.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 700f)) }
                 }
                 Juice(l, Modifier.fillMaxSize().graphicsLayer {
-                    alpha = shown.coerceIn(0f, 1f)
+                    this.alpha = shown.coerceIn(0f, 1f) * alpha
                     scaleX = shown * (1f + 0.10f * hop.value); scaleY = shown * (1f - 0.08f * hop.value)
-                })
+                }, flash = flash)
             }
         }
+        scheduleRest()
         recompute()
         try {
             svc.addOverlayWindow(root, params)
@@ -194,15 +236,24 @@ class JuiceWindow(private val svc: OverlayService) {
      * double tap does nothing. Each counted tap makes Juice hop, so the short wait is visible.
      */
     private fun tapped() {
+        wake()
         val need = prefs.topSixGesture.taps
-        if (need == 0) { svc.toggleSearch(); return }
+        if (need == 0) {
+            flashBriefly()
+            Triggers.fired(Trigger.BUBBLE, "single tap", "search")
+            svc.toggleSearch(); return
+        }
         root.removeCallbacks(resolveTaps)
+        root.removeCallbacks(unlight)
         taps++
         hint.value++
+        lit.value = true // immediate feedback on the very first tap, before the window closes
         if (taps >= need) {
             taps = 0
+            root.postDelayed(unlight, 120)
             val d = svc.env.value.density
-            svc.toggleTopSix((params.x + sizePx / 2f) / d, (params.y + sizePx / 2f) / d)
+            Triggers.fired(Trigger.BUBBLE, if (need == 2) "double tap" else "triple tap", "top six")
+            svc.toggleTopSix((params.x + visibleW / 2f) / d, (params.y + sizePx / 2f) / d)
             return
         }
         root.postDelayed(resolveTaps, prefs.tapWindowMs.toLong().coerceIn(150L, 500L))
@@ -211,8 +262,28 @@ class JuiceWindow(private val svc: OverlayService) {
     private fun resolve() {
         val n = taps
         taps = 0
-        if (n == 1) svc.toggleSearch()
-        // n == 2 in triple-tap mode: nothing (so a double tap never does anything in Lookout).
+        lit.value = false
+        if (n == 1) { Triggers.fired(Trigger.BUBBLE, "single tap", "search"); svc.toggleSearch() }
+        else if (n == 2) Triggers.fired(Trigger.BUBBLE, "double tap", "nothing (triple-tap mode)")
+    }
+
+    private fun flashBriefly() {
+        lit.value = true
+        root.removeCallbacks(unlight)
+        root.postDelayed(unlight, 160)
+    }
+
+    /** A touch: full opacity, slide fully out of the edge, and restart the rest timer. */
+    private fun wake() {
+        val was = awake.value
+        awake.value = true
+        scheduleRest()
+        if (!was) recompute()
+    }
+
+    private fun scheduleRest() {
+        root.removeCallbacks(rest)
+        root.postDelayed(rest, REST_MS)
     }
 
     /** Ignore hide rules for a while, so Juice can be tested over other apps from Setup. */
@@ -246,6 +317,10 @@ class JuiceWindow(private val svc: OverlayService) {
             onScreenX = if (laid) loc[0] else null, onScreenY = if (laid) loc[1] else null,
             laidOutW = root.width, laidOutH = root.height,
             lastDrawAt = root.lastDrawAt, lastTouchAt = root.lastTouchAt, lastTapAt = root.lastTapAt,
+            character = prefs.bubbleCharacter.title,
+            visibleW = visibleW, peekPx = sizePx - visibleW, resting = !awake.value,
+            onRight = onRight, screen = svc.env.value.screen.title,
+            displayId = root.display?.displayId ?: svc.env.value.displayId,
         )
     }
 
@@ -254,23 +329,27 @@ class JuiceWindow(private val svc: OverlayService) {
         val p = prefs
         val fg = e.foregroundPkg
         val reasons = buildList {
-            if (!p.juiceEnabled) add("Juice is switched off (Juice › Show Juice)")
+            if (!p.juiceEnabled) add("the bubble is switched off (Bubble › Show the bubble)")
             if (e.paused) add("Lookout is paused")
             if (e.locked) add("phone is locked")
-            if (e.landscape && p.hideJuiceLandscape) add("landscape (Juice › Hide in landscape)")
-            if (p.hideFullscreen && !e.statusBarVisible && !e.searchOpen) add("full-screen app — status bar hidden (${fg ?: "unknown app"})")
-            if (p.hideGames && LookoutApp.apps.isGame(fg) && !e.searchOpen) add("game in front: $fg")
+            if (e.landscape && p.hideJuiceLandscape) add("landscape (Bubble & summon › Bubble auto-hide › In landscape)")
+            if (p.bubbleHideFullscreen && !e.statusBarVisible && !e.searchOpen) add("full-screen app — status bar hidden (${fg ?: "unknown app"})")
+            if (p.bubbleHideGames && LookoutApp.apps.isGame(fg) && !e.searchOpen) add("game in front: $fg")
+            if (p.bubbleHideKeyboard && e.imeVisible && !e.searchOpen) add("keyboard is up")
             if (fg in p.hiddenPkgs && !e.searchOpen) add("hidden over $fg")
         }
         val forced = System.currentTimeMillis() < forceUntil
         val show = reasons.isEmpty() || forced
         if (reasons != hiddenBecause) {
-            Diag.info(if (reasons.isEmpty()) "Juice shown (fg=$fg)" else "Juice hidden: ${reasons.joinToString("; ")}")
+            Diag.info(if (reasons.isEmpty()) "Bubble shown (fg=$fg)" else "Bubble hidden: ${reasons.joinToString("; ")}")
         }
         hiddenBecause = reasons
         visible.value = show
         params.flags = if (show) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        // A hidden window must not count as obscuring the app below (Android 12+ blocks touches
+        // that pass through an opaque untrusted overlay), so drop its window alpha to zero too.
+        params.alpha = if (show) 1f else 0f
 
         val hour = LocalTime.now().hour
         val night = hour >= 22 || hour < 6
@@ -295,6 +374,7 @@ class JuiceWindow(private val svc: OverlayService) {
             headphones = dressed && p.attire(Attire.HEADPHONES) && music,
             sleepy = dressed && p.attire(Attire.SLEEPY) && night && !e.searchOpen,
             facingLeft = if (dragging) look.value.facingLeft else right,
+            owl = p.bubbleCharacter == dev.searchlight.lookout.data.BubbleCharacter.OWL,
         )
         if (!dragging && snap == null) place(e, right)
     }
@@ -324,16 +404,40 @@ class JuiceWindow(private val svc: OverlayService) {
         screenW = b.width(); screenH = b.height()
         sizePx = (prefs.juiceSize * d).roundToInt().coerceIn(24, maxOf(24, minOf(b.width(), b.height()) / 3))
         val margin = (4 * d).roundToInt()
-        params.width = sizePx
+        onRight = right
+        // Edge peek: at rest part of the bubble tucks past the screen edge. The window itself is
+        // only the visible part, so the touch target is exactly what you can see.
+        val peek = if (!awake.value && !look.value.glow) (prefs.bubblePeek.coerceIn(0f, 0.6f) * sizePx).roundToInt() else 0
+        visibleW = sizePx - peek
+        val edgeGap = if (peek > 0) 0 else margin
+        params.width = visibleW
         params.height = sizePx
-        params.x = (if (right) b.width() - sizePx - margin else margin).coerceIn(0, maxOf(0, b.width() - sizePx))
+        params.x = (if (right) b.width() - visibleW - edgeGap else edgeGap).coerceIn(0, maxOf(0, b.width() - visibleW))
+        fitChild(right)
         params.y = (prefs.juiceY(e.screen) * (b.height() - sizePx)).roundToInt().coerceIn(0, maxOf(0, b.height() - sizePx))
         if (attached) runCatching { svc.wm.updateViewLayout(root, params) }.onFailure { Diag.error("Juice updateViewLayout", it) }
     }
 
+    /** The character keeps its full size; on the left edge it slides left so its hidden part is past the edge. */
+    private fun fitChild(right: Boolean) {
+        val lp = compose.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.width != sizePx || lp.height != sizePx) {
+            lp.width = sizePx; lp.height = sizePx
+            compose.layoutParams = lp
+        }
+        compose.translationX = if (right) 0f else (visibleW - sizePx).toFloat()
+    }
+
     private fun lift() {
         dragging = true
+        root.removeCallbacks(resolveTaps); taps = 0; lit.value = false
         snap?.cancel(); snap = null
+        // Fully out while dragging.
+        if (visibleW != sizePx) {
+            if (onRight) params.x -= sizePx - visibleW
+            visibleW = sizePx; params.width = sizePx; fitChild(onRight)
+            runCatching { svc.wm.updateViewLayout(root, params) }
+        }
         Haptics.tick(svc)
         look.value = look.value.copy(lifted = true)
     }
@@ -342,6 +446,7 @@ class JuiceWindow(private val svc: OverlayService) {
         params.x += dx.roundToInt()
         params.y += dy.roundToInt()
         val b = liveBounds(svc.env.value)
+        params.x = params.x.coerceIn(0, maxOf(0, b.width() - sizePx))
         params.y = params.y.coerceIn(0, maxOf(0, b.height() - sizePx))
         val facingLeft = params.x + sizePx / 2 > b.width() / 2
         if (facingLeft != look.value.facingLeft) look.value = look.value.copy(facingLeft = facingLeft)
@@ -368,8 +473,11 @@ class JuiceWindow(private val svc: OverlayService) {
                 snap = null
                 dragging = false
                 val frac = if (b.height() > sizePx) params.y.toFloat() / (b.height() - sizePx) else 0.4f
+                // Stored per screen (Razr Fold cover and inner each keep their own spot).
                 prefs.setJuiceRight(e.screen, right)
                 prefs.setJuiceY(e.screen, frac.coerceIn(0f, 1f))
+                Diag.info("Bubble dropped on ${e.screen.title}: ${if (right) "right" else "left"} edge, ${(frac * 100).roundToInt()}% down")
+                scheduleRest()
             }
             start()
         }
@@ -387,6 +495,8 @@ class JuiceWindow(private val svc: OverlayService) {
         jobs.forEach { it.cancel() }; jobs.clear()
         snap?.cancel()
         root.removeCallbacks(resolveTaps)
+        root.removeCallbacks(rest)
+        root.removeCallbacks(unlight)
         runCatching { svc.wm.removeViewImmediate(root) }
         owner.destroy()
     }
