@@ -1440,7 +1440,7 @@ class IslandController(
         const val KEY_WEATHER = "weather"
         const val KEY_STATUS = "status"
         /** How long a dismissed notification can be brought back before it's cleared. */
-        const val UNDO_MS = 4000L
+        const val UNDO_MS = 2000L
         /** The most notifications on the carousel at once (the newest). */
         const val MAX_NOTES = 8
         /** Room kept below the small pill, while busy, before the drawer's or results' content. */
