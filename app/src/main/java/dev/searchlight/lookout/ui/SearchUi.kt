@@ -127,7 +127,13 @@ import kotlin.math.roundToInt
 
 /** Where the pill sits on screen (dp, in the search window's coordinates). The card grows from here. */
 @Immutable
-data class PillAnchor(val centerX: Float, val top: Float, val w: Float, val h: Float)
+data class PillAnchor(
+    val centerX: Float, val top: Float, val w: Float, val h: Float,
+    /** Where the card's top ends up; differs from [top] when search peels out of the bubble. */
+    val settleTop: Float = top,
+    /** The colour the card starts as (the bubble's body); null = the island's. */
+    val startColor: Long? = null,
+)
 
 /**
  * The pill "peels" open downward into the search card. [closing] runs the reverse spring,
@@ -175,11 +181,11 @@ fun SearchScreen(
                 val width = lerp(anchor.w.dp, cardW, pv)
                 val targetCx = anchor.centerX.dp.coerceIn(cardW / 2 + 12.dp, maxW - cardW / 2 - 12.dp)
                 val cx = lerp(anchor.centerX.dp, targetCx, pv)
-                val top = anchor.top.dp
-                val maxCardH = (avail - top - 12.dp).coerceAtLeast(anchor.h.dp + 60.dp)
-                val corner = lerp((anchor.h / 2).dp, 28.dp, pc)
+                val top = lerp(anchor.top.dp, anchor.settleTop.dp, pv)
+                val maxCardH = (avail - anchor.settleTop.dp - 12.dp).coerceAtLeast(anchor.h.dp + 60.dp)
+                val corner = lerp((minOf(anchor.w, anchor.h) / 2).dp, 28.dp, pc)
                 val shape = RoundedCornerShape(corner)
-                val bg = lerpColor(pillColors.bg, scheme.surfaceContainer, pc)
+                val bg = lerpColor(anchor.startColor?.let { Color(it) } ?: pillColors.bg, scheme.surfaceContainer, pc)
                 Box(
                     Modifier
                         .offset(x = cx - width / 2, y = top)

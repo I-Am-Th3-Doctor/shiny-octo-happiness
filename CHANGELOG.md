@@ -2,6 +2,24 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — The lighthouse-keeper owl
+
+- **New mascot.** A lighthouse-keeper owl sentinel, drawn in code with flat vector shapes: compact deep-navy body, cream belly, warm amber scarf, big eyes, and a small brass lantern held in the wing facing the screen centre. Juice stays selectable (*Bubble & summon › Character*); switching keeps position and settings, and taps/drag/snap behave identically.
+- **States.**
+  - Idle: calm, lantern dim.
+  - Alert: lantern bright amber with a soft halo while search *or the top six* is open.
+  - Sleepy: eyes half-closed and lantern very dim, at night and now also during Do Not Disturb.
+  - The first tap still brightens the lantern at once.
+- **Attire, adapted.**
+  - A sou'wester only while rain is actually falling: a reading from the last 90 minutes. Forecast wording ("rain later", "chance of showers", "storm tonight") no longer counts as rain.
+  - A knit cap when it's cold; sunglasses on clear days; headphones with music.
+- **Animation.**
+  - Blink, and a subtle bob/breathing in short bursts (not every frame).
+  - The lantern swings while you drag and sways back when you stop.
+  - A slight squash when the bubble lands on an edge.
+  - Search now peels open from the bubble itself rather than the island.
+- Renders checked at 56 dp (2.2× and 3×) and 40 dp on dark, light and photo backgrounds with an opt-in render test (`LOOKOUT_SNAPSHOTS=1 ./gradlew testDebugUnitTest --tests '*OwlRenderTest*'`, PNGs in `app/build/snapshots`).
+
 ## 0.1.x — Summon from anywhere: owl bubble, tap zones, two-finger tap
 
 - **Owl bubble.** Juice's window is now the bubble you summon Lookout from, Wispr Flow-style. It shows a little owl with a lantern by default; Juice is still available under *Character*.

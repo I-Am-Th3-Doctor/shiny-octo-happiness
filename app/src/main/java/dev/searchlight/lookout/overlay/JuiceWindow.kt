@@ -144,6 +144,15 @@ class JuiceWindow(private val svc: OverlayService) {
     private val hint = MutableStateFlow(0)
     /** True from the first tap until the tap window closes: the lantern (or lamp) is turned up. */
     private val lit = MutableStateFlow(false)
+    /** Lantern swing target (degrees) while dragging; springs back to 0 with a little sway. */
+    private val swing = MutableStateFlow(0f)
+    private val swingSettle = Runnable { swing.value = 0f }
+    /** Bumped when the bubble lands on an edge: a small squash. */
+    private val squash = MutableStateFlow(0)
+    private var dnd = false
+    private val dndReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context?, i: android.content.Intent?) { readDnd(); recompute() }
+    }
     /** False once the bubble has been left alone: it fades to the rest opacity and tucks into the edge. */
     private val awake = MutableStateFlow(true)
     private val rest = Runnable { awake.value = false; recompute() }
@@ -202,14 +211,28 @@ class JuiceWindow(private val svc: OverlayService) {
                 val alpha by androidx.compose.animation.core.animateFloatAsState(
                     if (wake || l.glow) 1f else restAlpha, androidx.compose.animation.core.tween(if (wake) 90 else 600), label = "rest",
                 )
+                val sw by swing.collectAsState()
+                val sq by squash.collectAsState()
+                val swingA = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+                androidx.compose.runtime.LaunchedEffect(sw) {
+                    // Underdamped: the lantern sways past and settles, like it's hanging.
+                    swingA.animateTo(sw, spring(dampingRatio = 0.28f, stiffness = 120f))
+                }
+                val squashA = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+                androidx.compose.runtime.LaunchedEffect(sq) {
+                    if (sq > 0) { squashA.snapTo(1f); squashA.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 600f)) }
+                }
                 val hop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
                 androidx.compose.runtime.LaunchedEffect(h) {
                     if (h > 0) { hop.snapTo(1f); hop.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 700f)) }
                 }
                 Juice(l, Modifier.fillMaxSize().graphicsLayer {
                     this.alpha = shown.coerceIn(0f, 1f) * alpha
-                    scaleX = shown * (1f + 0.10f * hop.value); scaleY = shown * (1f - 0.08f * hop.value)
-                }, flash = flash)
+                    val q = squashA.value
+                    // landing on the edge squashes against it: narrower, a touch taller
+                    scaleX = shown * (1f + 0.10f * hop.value - 0.12f * q); scaleY = shown * (1f - 0.08f * hop.value + 0.08f * q)
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (onRight) 1f else 0f, 0.5f)
+                }, flash = flash, swing = swingA.value)
             }
         }
         scheduleRest()
@@ -225,6 +248,11 @@ class JuiceWindow(private val svc: OverlayService) {
             jobs += svc.scope.launch { f.collect { recompute() } }
         }
         jobs += svc.scope.launch { while (true) { delay(60_000); recompute() } }
+        readDnd()
+        runCatching {
+            svc.registerReceiver(dndReceiver, android.content.IntentFilter(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED),
+                android.content.Context.RECEIVER_NOT_EXPORTED)
+        }.onFailure { Diag.error("DND receiver", it) }
         // Once the window has a real display, re-place against the display's live size.
         root.post { recompute() }
     }
@@ -235,13 +263,28 @@ class JuiceWindow(private val svc: OverlayService) {
      * the chosen count (double or triple) opens the top six straight away. In triple-tap mode a
      * double tap does nothing. Each counted tap makes Juice hop, so the short wait is visible.
      */
+    private fun readDnd() {
+        dnd = runCatching {
+            svc.getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter >
+                android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+        }.getOrDefault(false)
+    }
+
+    /** Search peels open out of the bubble itself. */
+    private fun bubbleAnchor(): dev.searchlight.lookout.ui.PillAnchor {
+        val d = svc.env.value.density
+        val owl = prefs.bubbleCharacter == dev.searchlight.lookout.data.BubbleCharacter.OWL
+        return dev.searchlight.lookout.ui.PillAnchor((params.x + visibleW / 2f) / d, params.y / d, visibleW / d, sizePx / d,
+            startColor = if (owl) 0xFF1B2A4A else 0xFFF2A900)
+    }
+
     private fun tapped() {
         wake()
         val need = prefs.topSixGesture.taps
         if (need == 0) {
             flashBriefly()
             Triggers.fired(Trigger.BUBBLE, "single tap", "search")
-            svc.toggleSearch(); return
+            svc.toggleSearch(bubbleAnchor()); return
         }
         root.removeCallbacks(resolveTaps)
         root.removeCallbacks(unlight)
@@ -263,7 +306,7 @@ class JuiceWindow(private val svc: OverlayService) {
         val n = taps
         taps = 0
         lit.value = false
-        if (n == 1) { Triggers.fired(Trigger.BUBBLE, "single tap", "search"); svc.toggleSearch() }
+        if (n == 1) { Triggers.fired(Trigger.BUBBLE, "single tap", "search"); svc.toggleSearch(bubbleAnchor()) }
         else if (n == 2) Triggers.fired(Trigger.BUBBLE, "double tap", "nothing (triple-tap mode)")
     }
 
@@ -354,7 +397,8 @@ class JuiceWindow(private val svc: OverlayService) {
         val hour = LocalTime.now().hour
         val night = hour >= 22 || hour < 6
         val w = LiveStore.weather.value
-        val fresh = System.currentTimeMillis() - w.at < 12 * 3600_000L
+        val age = System.currentTimeMillis() - w.at
+        val fresh = age < 12 * 3600_000L
         val cond = when (p.weatherMode) {
             WeatherMode.AUTO -> if (fresh) w.condition else Weather.UNKNOWN
             WeatherMode.CLEAR -> Weather.CLEAR
@@ -367,12 +411,14 @@ class JuiceWindow(private val svc: OverlayService) {
         val music = LiveStore.media.value?.playing == true
         val right = p.juiceRight(e.screen)
         look.value = look.value.copy(
-            glow = e.searchOpen,
+            glow = e.searchOpen || e.topSixOpen,
             sunglasses = dressed && p.attire(Attire.SUNGLASSES) && cond == Weather.CLEAR && hour in 7..19,
             scarf = dressed && p.attire(Attire.SCARF) && cold,
-            umbrella = dressed && p.attire(Attire.UMBRELLA) && cond == Weather.RAIN,
+            // Rain gear only while rain is falling now: a reading from the last 90 minutes (or set by hand).
+            umbrella = dressed && p.attire(Attire.UMBRELLA) && cond == Weather.RAIN &&
+                (p.weatherMode == WeatherMode.RAIN || age < 90 * 60_000L),
             headphones = dressed && p.attire(Attire.HEADPHONES) && music,
-            sleepy = dressed && p.attire(Attire.SLEEPY) && night && !e.searchOpen,
+            sleepy = dressed && p.attire(Attire.SLEEPY) && (night || dnd) && !e.searchOpen && !e.topSixOpen,
             facingLeft = if (dragging) look.value.facingLeft else right,
             owl = p.bubbleCharacter == dev.searchlight.lookout.data.BubbleCharacter.OWL,
         )
@@ -443,6 +489,10 @@ class JuiceWindow(private val svc: OverlayService) {
     }
 
     private fun dragBy(dx: Float, dy: Float) {
+        // The lantern trails the motion, then sways back once the finger slows.
+        swing.value = (-dx * 2.2f).coerceIn(-32f, 32f)
+        root.removeCallbacks(swingSettle)
+        root.postDelayed(swingSettle, 90)
         params.x += dx.roundToInt()
         params.y += dy.roundToInt()
         val b = liveBounds(svc.env.value)
@@ -470,6 +520,7 @@ class JuiceWindow(private val svc: OverlayService) {
                 if (attached) runCatching { svc.wm.updateViewLayout(root, params) }
             }
             doOnEnd {
+                squash.value++
                 snap = null
                 dragging = false
                 val frac = if (b.height() > sizePx) params.y.toFloat() / (b.height() - sizePx) else 0.4f
@@ -497,6 +548,8 @@ class JuiceWindow(private val svc: OverlayService) {
         root.removeCallbacks(resolveTaps)
         root.removeCallbacks(rest)
         root.removeCallbacks(unlight)
+        root.removeCallbacks(swingSettle)
+        runCatching { svc.unregisterReceiver(dndReceiver) }
         runCatching { svc.wm.removeViewImmediate(root) }
         owner.destroy()
     }

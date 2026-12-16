@@ -79,7 +79,7 @@ enum class TapZone(val key: String, val title: String, val where: String) {
 
 /** The bubble character. */
 enum class BubbleCharacter(val key: String, val title: String) {
-    OWL("owl", "Owl with lantern"),
+    OWL("owl", "Lighthouse-keeper owl"),
     JUICE("juice", "Juice"),
 }
 
@@ -95,10 +95,10 @@ enum class SourceKind(val key: String, val title: String, val subtitle: String) 
 
 enum class Attire(val key: String, val title: String) {
     SUNGLASSES("sunglasses", "Sunglasses on clear days"),
-    SCARF("scarf", "Scarf when it's cold"),
-    UMBRELLA("umbrella", "Umbrella when it rains"),
+    SCARF("scarf", "Bundled up when it's cold (owl: knit cap)"),
+    UMBRELLA("umbrella", "Rain gear while rain is falling (owl: sou'wester)"),
     HEADPHONES("headphones", "Headphones with music"),
-    SLEEPY("sleepy", "Sleepy at night"),
+    SLEEPY("sleepy", "Sleepy at night and in Do Not Disturb"),
 }
 
 enum class WeatherMode(val key: String, val title: String) {

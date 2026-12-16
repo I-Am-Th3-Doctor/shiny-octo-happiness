@@ -11,166 +11,241 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 
-private val OwlInk = Color(0xFF2B1D14)
-private val Feather = Color(0xFF8D6E63)
-private val FeatherDark = Color(0xFF5D4037)
-private val Belly = Color(0xFFD7CCC8)
+/** The lighthouse-keeper owl's palette: deep navy, cream, warm amber, brass. */
+object OwlPalette {
+    val Navy = Color(0xFF1B2A4A)
+    val NavyDeep = Color(0xFF111C33)
+    val NavyLight = Color(0xFF2E4372)
+    val Cream = Color(0xFFF4E7CB)
+    val CreamShade = Color(0xFFE2CFA6)
+    val Amber = Color(0xFFF2A33A)
+    val AmberDeep = Color(0xFFC77A17)
+    val Brass = Color(0xFFC9A04A)
+    val BrassDark = Color(0xFF7E5E22)
+    val Glow = Color(0xFFFFC24D)
+    val Ink = Color(0xFF0B1222)
+}
+
+/** Lantern brightness for each state (before the first-tap flash and the alert glow are added). */
+object OwlLight {
+    const val SLEEPY = 0.08f
+    const val IDLE = 0.30f
+}
 
 /**
- * The owl bubble: a round little owl holding a lantern on the side facing the screen centre.
- * [light] (0..1) is how bright the lantern is: it rests dim, brightens at once on the first tap
- * (so the tap-count wait is visible) and stays lit while search is open. Drawn entirely in code.
+ * The lighthouse-keeper owl: a compact round navy owl with a cream belly, an amber scarf, big
+ * eyes and a small brass lantern held out in the inward wing. Flat shapes with soft shading so it
+ * stays readable at bubble size (~56 dp).
+ *
+ * [light] 0..1 is the lantern: very dim asleep, dim at rest, bright amber with a soft halo when
+ * search or the top six is open. [swing] (degrees) swings the lantern from the wing while the
+ * bubble is dragged. [breathe] (-1..1) is the idle breathing. Drawn entirely in code.
  */
-fun DrawScope.drawOwl(look: JuiceLook, bob: Float, blink: Float, light: Float, lift: Float) {
+fun DrawScope.drawOwl(look: JuiceLook, bob: Float, blink: Float, light: Float, lift: Float, swing: Float = 0f, breathe: Float = 0f) {
     val s = size.minDimension
     if (s < 4f) return // gradients throw on a zero radius
+    val P = OwlPalette
     val dir = if (look.facingLeft) -1f else 1f
-    val scale = 1f + 0.1f * lift
-    val cx = size.width / 2 - dir * s * 0.06f
-    val cy = s * 0.56f + bob * s * 0.018f - lift * s * 0.03f
-    val r = s * 0.30f * scale
+    val scale = 1f + 0.08f * lift
+    val cx = size.width / 2 - dir * s * 0.07f
+    val cy = s * 0.57f + bob * s * 0.016f - lift * s * 0.03f
+    val r = s * 0.31f * scale
+    val bw = r * (1f + 0.025f * breathe) // breathing widens the body a touch
+    val bh = r * (1.04f - 0.015f * breathe)
+    val lit = light.coerceIn(0f, 1f)
 
-    // Lantern, hanging from the inward wing. Drawn first so its halo sits behind the owl.
-    val lx = cx + dir * r * 1.05f
-    val ly = cy + r * 0.38f
-    val lw = r * 0.46f
-    val lh = r * 0.58f
-    val lit = 0.28f + 0.72f * light.coerceIn(0f, 1f)
-    if (light > 0.01f) {
-        val halo = r * (0.9f + 0.7f * light)
-        drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE082).copy(alpha = 0.85f * light), Color(0x00FFE082)),
-            center = Offset(lx, ly), radius = halo), halo, Offset(lx, ly))
+    // ---- lantern geometry: hangs from the tip of the inward wing.
+    val pivot = Offset(cx + dir * r * 1.02f, cy + r * 0.02f)
+    val lw = r * 0.44f
+    val lh = r * 0.56f
+    val lanternC = Offset(pivot.x, pivot.y + r * 0.22f + lh * 0.5f)
+
+    // Halo first, so it sits behind everything. Only above half brightness: alert, not ambient.
+    if (lit > 0.5f) {
+        val k = (lit - 0.5f) / 0.5f
+        // Kept inside the bubble's own bounds (its window clips): fades out before any edge.
+        val room = minOf(lanternC.x, size.width - lanternC.x, lanternC.y, size.height - lanternC.y)
+        val halo = minOf(r * (0.75f + 0.55f * k), room).coerceAtLeast(lw)
+        drawCircle(
+            Brush.radialGradient(listOf(P.Glow.copy(alpha = 0.55f * k), P.Glow.copy(alpha = 0.18f * k), Color.Transparent),
+                center = lanternC, radius = halo),
+            halo, lanternC,
+        )
     }
-    // handle
-    drawArc(Color(0xFF3E2723), 180f, 180f, false, Offset(lx - lw * 0.28f, ly - lh * 0.5f - lw * 0.32f), Size(lw * 0.56f, lw * 0.56f),
-        style = Stroke(s * 0.02f, cap = StrokeCap.Round))
-    // cap + base
-    drawRoundRect(Color(0xFF3E2723), Offset(lx - lw * 0.6f, ly - lh * 0.5f), Size(lw * 1.2f, lh * 0.16f), CornerRadius(lh * 0.06f))
-    drawRoundRect(Color(0xFF3E2723), Offset(lx - lw * 0.6f, ly + lh * 0.38f), Size(lw * 1.2f, lh * 0.14f), CornerRadius(lh * 0.06f))
-    // glass with the flame light
-    val glassTop = ly - lh * 0.34f
-    val glassH = lh * 0.72f
-    drawRoundRect(
-        Brush.verticalGradient(
-            listOf(lerpTo(Color(0xFF8D6E3A), Color(0xFFFFF8E1), lit), lerpTo(Color(0xFF6D4C1F), Color(0xFFFFB300), lit)),
-            startY = glassTop, endY = glassTop + glassH,
-        ),
-        Offset(lx - lw / 2, glassTop), Size(lw, glassH), CornerRadius(lw * 0.18f),
-    )
-    drawOval(lerpTo(Color(0xFFBF8F3F), Color.White, lit), Offset(lx - lw * 0.13f, ly - lh * 0.12f), Size(lw * 0.26f, lh * 0.36f))
-    drawLine(Color(0xFF3E2723), Offset(lx, glassTop), Offset(lx, glassTop + glassH), s * 0.01f)
 
-    // Ear tufts.
+    // ---- ear tufts
     for (sx in listOf(-1f, 1f)) {
         val tuft = Path().apply {
-            moveTo(cx + sx * r * 0.35f, cy - r * 0.78f)
-            lineTo(cx + sx * r * 0.78f, cy - r * 1.18f)
-            lineTo(cx + sx * r * 0.72f, cy - r * 0.6f)
+            moveTo(cx + sx * bw * 0.30f, cy - bh * 0.80f)
+            quadraticTo(cx + sx * bw * 0.62f, cy - bh * 1.12f, cx + sx * bw * 0.80f, cy - bh * 1.16f)
+            quadraticTo(cx + sx * bw * 0.80f, cy - bh * 0.88f, cx + sx * bw * 0.72f, cy - bh * 0.58f)
             close()
         }
-        drawPath(tuft, FeatherDark)
+        drawPath(tuft, P.NavyDeep)
     }
 
-    // Headphone band behind the head.
     if (look.headphones) {
-        drawArc(Color(0xFF263238), 190f, 160f, false, Offset(cx - r * 1.08f, cy - r * 1.08f), Size(r * 2.16f, r * 2.16f),
+        drawArc(Color(0xFF263238), 190f, 160f, false, Offset(cx - bw * 1.08f, cy - bh * 1.08f), Size(bw * 2.16f, bh * 2.16f),
             style = Stroke(s * 0.045f, cap = StrokeCap.Round))
     }
 
-    // Body.
-    val body = Brush.radialGradient(
-        listOf(Color(0xFFA1887F), Feather, FeatherDark),
-        center = Offset(cx - r * 0.35f, cy - r * 0.4f), radius = r * 1.7f,
+    // ---- body: navy with a soft top-left highlight
+    val bodyRect = Rect(cx - bw, cy - bh, cx + bw, cy + bh)
+    drawOval(
+        Brush.radialGradient(listOf(P.NavyLight, P.Navy, P.NavyDeep), center = Offset(cx - bw * 0.35f, cy - bh * 0.45f), radius = r * 1.75f),
+        bodyRect.topLeft, bodyRect.size,
     )
-    drawOval(body, Offset(cx - r, cy - r), Size(r * 2, r * 2.05f))
-    // belly with a few feather marks
-    drawOval(Belly, Offset(cx - r * 0.56f, cy + r * 0.05f), Size(r * 1.12f, r * 0.92f))
-    for ((dx, dy) in listOf(-0.22f to 0.35f, 0.18f to 0.32f, -0.02f to 0.58f, -0.3f to 0.68f, 0.26f to 0.66f)) {
-        drawArc(Color(0xFFA1887F), 20f, 140f, false, Offset(cx + dx * r - r * 0.09f, cy + dy * r - r * 0.05f), Size(r * 0.18f, r * 0.12f),
-            style = Stroke(s * 0.012f, cap = StrokeCap.Round))
-    }
-    // wings; the inward one reaches out to the lantern handle
-    drawOval(FeatherDark, Offset(cx - dir * r * 1.02f - r * 0.2f, cy - r * 0.05f), Size(r * 0.4f, r * 0.85f))
-    val wing = Path().apply {
-        moveTo(cx + dir * r * 0.82f, cy - r * 0.05f)
-        quadraticTo(cx + dir * r * 1.15f, cy + r * 0.0f, lx, ly - lh * 0.5f - lw * 0.05f)
-        quadraticTo(cx + dir * r * 1.05f, cy + r * 0.5f, cx + dir * r * 0.78f, cy + r * 0.6f)
-        close()
-    }
-    drawPath(wing, FeatherDark)
-
-    // Scarf, clipped to the body.
-    if (look.scarf) {
-        val clip = Path().apply { addOval(Rect(Offset(cx - r, cy - r), Size(r * 2, r * 2.05f))) }
-        clipPath(clip) {
-            drawRect(Color(0xFFE53935), Offset(cx - r, cy + r * 0.12f), Size(r * 2, r * 0.24f))
-            for (k in 0..5) drawRect(Color(0xFFFFCDD2).copy(alpha = 0.7f), Offset(cx - r + k * r * 0.38f, cy + r * 0.12f), Size(r * 0.1f, r * 0.24f))
+    // faint rim so the navy body still reads on dark wallpapers
+    drawOval(P.NavyLight.copy(alpha = 0.7f), bodyRect.topLeft, bodyRect.size, style = Stroke(s * 0.012f))
+    // lantern light warms the near side of the body a little
+    if (lit > 0.05f) {
+        clipPath(Path().apply { addOval(bodyRect) }) {
+            drawCircle(Brush.radialGradient(listOf(P.Glow.copy(alpha = 0.22f * lit), Color.Transparent), center = lanternC, radius = r * 1.3f),
+                r * 1.3f, lanternC)
         }
-        drawRoundRect(Color(0xFFC62828), Offset(cx - dir * r * 0.4f - r * 0.1f, cy + r * 0.26f), Size(r * 0.2f, r * 0.45f), CornerRadius(r * 0.05f))
     }
 
-    // Face disc + big eyes, looking toward the screen centre.
-    val eyeY = cy - r * 0.3f
-    val eyeDx = r * 0.4f
-    val er = r * 0.33f
-    for (sx in listOf(-1f, 1f)) drawCircle(Color(0xFFEFEBE9), er * 1.12f, Offset(cx + sx * eyeDx, eyeY))
-    if (look.sleepy) {
-        for (sx in listOf(-1f, 1f)) {
-            drawArc(OwlInk, 20f, 140f, false, Offset(cx + sx * eyeDx - er * 0.55f, eyeY - er * 0.3f), Size(er * 1.1f, er * 0.7f),
-                style = Stroke(s * 0.024f, cap = StrokeCap.Round))
+    // ---- cream belly (plain: feather marks read as a second face at bubble size)
+    val belly = Rect(cx - bw * 0.6f, cy + bh * 0.08f, cx + bw * 0.6f, cy + bh * 0.98f)
+    drawOval(Brush.verticalGradient(listOf(P.Cream, P.CreamShade), startY = belly.top, endY = belly.bottom), belly.topLeft, belly.size)
+
+    // ---- outer wing (away from the lantern)
+    drawOval(P.NavyDeep, Offset(cx - dir * bw * 0.98f - r * 0.2f, cy - bh * 0.05f), Size(r * 0.4f, r * 0.86f))
+
+    // ---- amber scarf: band across the neck (below the beak) + a tail on the outer side
+    val scarfTop = cy + bh * 0.10f
+    val scarfH = bh * 0.22f
+    clipPath(Path().apply { addOval(bodyRect) }) {
+        drawRect(
+            Brush.verticalGradient(listOf(P.Amber, P.AmberDeep), startY = scarfTop, endY = scarfTop + scarfH),
+            Offset(cx - bw, scarfTop), Size(bw * 2, scarfH),
+        )
+    }
+    val tailX = cx - dir * bw * 0.36f
+    withTransform({ rotate(dir * 10f, Offset(tailX, scarfTop + scarfH * 0.6f)) }) {
+        drawRoundRect(P.AmberDeep, Offset(tailX - r * 0.1f, scarfTop + scarfH * 0.5f), Size(r * 0.2f, r * 0.44f), CornerRadius(r * 0.06f))
+        drawLine(P.Amber, Offset(tailX - r * 0.1f, scarfTop + scarfH * 0.5f + r * 0.38f), Offset(tailX + r * 0.1f, scarfTop + scarfH * 0.5f + r * 0.38f), s * 0.012f)
+    }
+
+    // ---- eyes: big cream discs, amber ring, dark pupils looking toward the screen centre
+    val eyeY = cy - bh * 0.36f
+    val eyeDx = bw * 0.40f
+    val er = r * 0.34f
+    for (sx in listOf(-1f, 1f)) {
+        val c = Offset(cx + sx * eyeDx, eyeY)
+        drawCircle(P.Cream, er * 1.08f, c)
+        drawCircle(lerpTo(P.AmberDeep, P.Amber, 0.5f + 0.5f * lit), er * 0.74f, c)
+        val pupil = Offset(c.x + dir * er * 0.14f, c.y + er * 0.04f)
+        drawCircle(P.Ink, er * 0.46f, pupil)
+        drawCircle(Color.White, er * 0.15f, Offset(pupil.x + dir * er * 0.12f - er * 0.05f, pupil.y - er * 0.18f))
+        // lids: half-closed when sleepy, fully down at the peak of a blink
+        val lid = if (look.sleepy) maxOf(0.55f, blink) else blink
+        if (lid > 0.02f) {
+            clipPath(Path().apply { addOval(Rect(c, er * 1.1f)) }) {
+                drawRect(P.Navy, Offset(c.x - er * 1.2f, c.y - er * 1.2f), Size(er * 2.4f, er * 2.2f * lid))
+            }
+            drawLine(P.NavyDeep, Offset(c.x - er * 1.0f, c.y - er * 1.1f + er * 2.2f * lid), Offset(c.x + er * 1.0f, c.y - er * 1.1f + er * 2.2f * lid),
+                s * 0.016f, StrokeCap.Round)
         }
-        val zx = cx - dir * r * 1.1f
-        val zy = cy - r * 1.05f
-        val z = r * 0.22f
-        val p = Path().apply { moveTo(zx, zy); lineTo(zx + z, zy); lineTo(zx, zy + z); lineTo(zx + z, zy + z) }
-        drawPath(p, Color.White.copy(alpha = 0.85f), style = Stroke(s * 0.02f, cap = StrokeCap.Round))
-    } else {
+    }
+    // brows: give the face expression (soft when sleepy, raised when alert)
+    val browLift = if (look.sleepy) -0.05f else 0.08f * lit
+    for (sx in listOf(-1f, 1f)) {
+        val x0 = cx + sx * eyeDx * 0.2f
+        val x1 = cx + sx * eyeDx * 1.5f
+        drawLine(P.NavyDeep, Offset(x0, eyeY - er * (1.12f + browLift)), Offset(x1, eyeY - er * (1.32f + browLift)), s * 0.03f, StrokeCap.Round)
+    }
+    if (look.sunglasses && !look.sleepy) {
         for (sx in listOf(-1f, 1f)) {
             val c = Offset(cx + sx * eyeDx, eyeY)
-            // iris warms a little with the lantern
-            drawCircle(lerpTo(Color(0xFFFFA000), Color(0xFFFFD54F), light), er * 0.78f, c)
-            val eh = er * 1.0f * (1f - 0.92f * blink)
-            drawOval(OwlInk, Offset(c.x + dir * er * 0.12f - er * 0.38f, c.y - eh / 2), Size(er * 0.76f, eh))
-            if (blink < 0.5f) drawCircle(Color.White, er * 0.16f, Offset(c.x + dir * er * 0.2f, c.y - er * 0.2f))
-            // eyelid while blinking
-            if (blink > 0.05f) drawArc(Feather, 180f, 180f, true, Offset(c.x - er * 1.12f, c.y - er * 1.12f * blink), Size(er * 2.24f, er * 2.24f * blink))
+            drawCircle(Brush.verticalGradient(listOf(Color(0xFF3A3A3A), Color(0xFF0E0E0E)), startY = c.y - er, endY = c.y + er), er * 0.98f, c)
+            drawLine(Color.White.copy(alpha = 0.35f), Offset(c.x - er * 0.45f, c.y - er * 0.35f), Offset(c.x - er * 0.1f, c.y - er * 0.55f), s * 0.012f, StrokeCap.Round)
         }
-        if (look.sunglasses) {
-            for (sx in listOf(-1f, 1f)) {
-                val c = Offset(cx + sx * eyeDx, eyeY)
-                drawCircle(Brush.verticalGradient(listOf(Color(0xFF424242), Color(0xFF111111)), startY = c.y - er, endY = c.y + er), er * 0.95f, c)
-                drawLine(Color.White.copy(alpha = 0.35f), Offset(c.x - er * 0.4f, c.y - er * 0.4f), Offset(c.x - er * 0.05f, c.y - er * 0.55f), s * 0.012f, StrokeCap.Round)
-            }
-            drawLine(Color(0xFF111111), Offset(cx - eyeDx + er * 0.9f, eyeY), Offset(cx + eyeDx - er * 0.9f, eyeY), s * 0.02f)
-        }
+        drawLine(Color(0xFF0E0E0E), Offset(cx - eyeDx + er * 0.95f, eyeY), Offset(cx + eyeDx - er * 0.95f, eyeY), s * 0.02f)
     }
-    // Beak.
+
+    // ---- beak
     val beak = Path().apply {
-        moveTo(cx - r * 0.1f, eyeY + er * 0.55f)
-        lineTo(cx + r * 0.1f, eyeY + er * 0.55f)
-        lineTo(cx + dir * r * 0.02f, eyeY + er * 1.15f)
+        moveTo(cx - r * 0.1f, eyeY + er * 0.62f)
+        lineTo(cx + r * 0.1f, eyeY + er * 0.62f)
+        lineTo(cx + dir * r * 0.02f, eyeY + er * 1.18f)
         close()
     }
-    drawPath(beak, Color(0xFFFF8F00))
+    drawPath(beak, P.Amber)
+    drawLine(P.AmberDeep, Offset(cx - r * 0.1f, eyeY + er * 0.62f), Offset(cx + r * 0.1f, eyeY + er * 0.62f), s * 0.008f)
 
-    // Ear cups in front.
+    // ---- headgear
+    if (look.umbrella) {
+        // sou'wester: a lighthouse keeper's rain hat, amber with a wide sloping brim
+        val top = cy - bh * 1.02f
+        val crown = Path().apply {
+            moveTo(cx - bw * 0.62f, cy - bh * 0.72f)
+            quadraticTo(cx - bw * 0.55f, top - r * 0.22f, cx, top - r * 0.24f)
+            quadraticTo(cx + bw * 0.55f, top - r * 0.22f, cx + bw * 0.62f, cy - bh * 0.72f)
+            close()
+        }
+        drawPath(crown, Brush.verticalGradient(listOf(P.Amber, P.AmberDeep), startY = top - r * 0.24f, endY = cy - bh * 0.72f))
+        drawOval(P.AmberDeep, Offset(cx - bw * 1.0f, cy - bh * 0.82f), Size(bw * 2.0f, r * 0.24f))
+        drawOval(P.Amber, Offset(cx - bw * 0.96f, cy - bh * 0.84f), Size(bw * 1.92f, r * 0.16f))
+    } else if (look.scarf) {
+        // cold: knit cap with a cream band and bobble
+        val capTop = cy - bh * 1.08f
+        drawArc(P.Amber, 180f, 180f, true, Offset(cx - bw * 0.62f, capTop), Size(bw * 1.24f, r * 0.62f))
+        drawRoundRect(P.Cream, Offset(cx - bw * 0.66f, capTop + r * 0.26f), Size(bw * 1.32f, r * 0.16f), CornerRadius(r * 0.06f))
+        drawCircle(P.Cream, r * 0.12f, Offset(cx, capTop - r * 0.02f))
+    }
+
     if (look.headphones) {
         for (sx in listOf(-1f, 1f)) {
-            drawRoundRect(Color(0xFF263238), Offset(cx + sx * r * 1.0f - r * 0.15f, cy - r * 0.5f), Size(r * 0.3f, r * 0.56f), CornerRadius(r * 0.14f))
-            drawRoundRect(Color(0xFFFF5E8A), Offset(cx + sx * r * 1.0f - r * 0.06f, cy - r * 0.36f), Size(r * 0.12f, r * 0.28f), CornerRadius(r * 0.06f))
+            drawRoundRect(Color(0xFF263238), Offset(cx + sx * bw * 1.0f - r * 0.15f, cy - bh * 0.5f), Size(r * 0.3f, r * 0.56f), CornerRadius(r * 0.14f))
+            drawRoundRect(P.Amber, Offset(cx + sx * bw * 1.0f - r * 0.06f, cy - bh * 0.36f), Size(r * 0.12f, r * 0.28f), CornerRadius(r * 0.06f))
         }
     }
 
-    // Umbrella overhead (rain).
-    if (look.umbrella) {
-        val ux = cx - dir * r * 0.2f
-        val uy = cy - r * 1.15f
-        val ur = r * 0.8f
-        drawArc(Brush.verticalGradient(listOf(Color(0xFF4FC3F7), Color(0xFF0288D1)), startY = uy - ur * 0.7f, endY = uy),
-            180f, 180f, true, Offset(ux - ur, uy - ur * 0.7f), Size(ur * 2, ur * 1.4f))
-        drawLine(Color(0xFF5D4037), Offset(ux, uy - ur * 0.7f), Offset(ux, uy + r * 0.05f), strokeWidth = s * 0.02f, cap = StrokeCap.Round)
+    // ---- lantern, swinging from the wing tip
+    withTransform({ rotate(swing, pivot) }) {
+        // handle
+        drawArc(P.BrassDark, 180f, 180f, false, Offset(pivot.x - lw * 0.3f, pivot.y), Size(lw * 0.6f, r * 0.44f),
+            style = Stroke(s * 0.018f, cap = StrokeCap.Round))
+        drawLine(P.BrassDark, Offset(pivot.x, pivot.y), Offset(pivot.x, pivot.y + r * 0.22f), s * 0.014f)
+        val top = lanternC.y - lh * 0.5f
+        // cap
+        val cap = Path().apply {
+            moveTo(lanternC.x - lw * 0.62f, top + lh * 0.16f)
+            lineTo(lanternC.x, top - lh * 0.02f)
+            lineTo(lanternC.x + lw * 0.62f, top + lh * 0.16f)
+            close()
+        }
+        drawPath(cap, P.Brass)
+        // glass + flame
+        val gTop = top + lh * 0.16f
+        val gH = lh * 0.66f
+        drawRoundRect(
+            Brush.verticalGradient(
+                listOf(lerpTo(Color(0xFF5A4520), Color(0xFFFFF3D0), lit), lerpTo(Color(0xFF3E2F14), P.Glow, lit)),
+                startY = gTop, endY = gTop + gH,
+            ),
+            Offset(lanternC.x - lw / 2, gTop), Size(lw, gH), CornerRadius(lw * 0.14f),
+        )
+        drawOval(lerpTo(Color(0xFF8A6A30), Color.White, lit), Offset(lanternC.x - lw * 0.12f, gTop + gH * 0.3f), Size(lw * 0.24f, gH * 0.42f))
+        // frame bars
+        drawLine(P.BrassDark, Offset(lanternC.x - lw / 2, gTop), Offset(lanternC.x - lw / 2, gTop + gH), s * 0.012f)
+        drawLine(P.BrassDark, Offset(lanternC.x + lw / 2, gTop), Offset(lanternC.x + lw / 2, gTop + gH), s * 0.012f)
+        // base
+        drawRoundRect(P.Brass, Offset(lanternC.x - lw * 0.62f, gTop + gH), Size(lw * 1.24f, lh * 0.16f), CornerRadius(lh * 0.05f))
     }
+
+    // ---- inward wing over the handle, so the owl visibly holds it
+    val wing = Path().apply {
+        moveTo(cx + dir * bw * 0.80f, cy - bh * 0.12f)
+        quadraticTo(cx + dir * bw * 1.12f, cy - bh * 0.1f, pivot.x + dir * r * 0.06f, pivot.y + r * 0.02f)
+        quadraticTo(pivot.x - dir * r * 0.1f, cy + bh * 0.42f, cx + dir * bw * 0.74f, cy + bh * 0.5f)
+        close()
+    }
+    drawPath(wing, P.NavyDeep)
 }
 
 private fun lerpTo(a: Color, b: Color, t: Float): Color {

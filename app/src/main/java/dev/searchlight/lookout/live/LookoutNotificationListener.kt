@@ -229,8 +229,12 @@ class LookoutNotificationListener : NotificationListenerService() {
             val f = t.groupValues[2] == "f" || (t.groupValues[2].isEmpty() && java.util.Locale.getDefault().country == "US")
             tempC = if (f) ((v - 32) * 5 / 9) else v
         }
+        // Rain only when it's falling now — not "rain later", "40% chance of showers", "storm tonight".
+        val forecast = Regex("later|chance|likely|expected|possible|tonight|tomorrow|starting|from \\d|in \\d+ ?min|until|ending|stops")
+        val rainWord = listOf("rain", "shower", "drizzle", "storm", "thunder").any { low.contains(it) }
         val cond = when {
-            listOf("rain", "shower", "drizzle", "storm", "thunder").any { low.contains(it) } -> Weather.RAIN
+            rainWord && !forecast.containsMatchIn(low) -> Weather.RAIN
+            rainWord -> Weather.CLOUDY
             listOf("snow", "sleet", "ice", "frost", "freez").any { low.contains(it) } -> Weather.COLD
             listOf("clear", "sunny", "sun ").any { low.contains(it) } -> Weather.CLEAR
             listOf("cloud", "overcast", "fog", "mist").any { low.contains(it) } -> Weather.CLOUDY

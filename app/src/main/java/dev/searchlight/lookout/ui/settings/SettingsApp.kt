@@ -484,11 +484,11 @@ private fun JuiceSettings() {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         listOf(
             "Rest" to JuiceLook(owl = owl),
-            "Tapped" to JuiceLook(owl = owl, glow = true),
+            "Alert" to JuiceLook(owl = owl, glow = true),
             "Sunny" to JuiceLook(owl = owl, sunglasses = true),
             "Cold" to JuiceLook(owl = owl, scarf = true),
             "Rain" to JuiceLook(owl = owl, umbrella = true),
-            "Night" to JuiceLook(owl = owl, sleepy = true),
+            "Sleepy" to JuiceLook(owl = owl, sleepy = true),
         ).forEach { (label, look) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Juice(look, Modifier.size(52.dp))
@@ -509,6 +509,7 @@ private fun JuiceSettings() {
                 }
             }
         }
+        Note("Only the look changes: taps, dragging, position on each screen, size, opacity, peek and auto-hide stay exactly as they are.")
         SliderRow("Size", prefs.juiceSize, 40f..96f) { prefs.juiceSize = it }
         SliderRow("Opacity at rest", prefs.bubbleRestAlpha * 100f, 20f..100f, unit = "%") { prefs.bubbleRestAlpha = it / 100f }
         SliderRow("Edge peek (hidden at rest)", prefs.bubblePeek * 100f, 0f..60f, unit = "%") { prefs.bubblePeek = it / 100f }

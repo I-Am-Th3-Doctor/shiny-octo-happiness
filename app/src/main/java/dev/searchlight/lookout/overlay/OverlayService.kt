@@ -43,6 +43,7 @@ data class OverlayEnv(
     val landscape: Boolean = false,
     val locked: Boolean = false,
     val searchOpen: Boolean = false,
+    val topSixOpen: Boolean = false,
     val paused: Boolean = false,
     val density: Float = 3f,
     val imeVisible: Boolean = false,
@@ -463,14 +464,15 @@ class OverlayService : AccessibilityService() {
     fun zoneStatus(): List<ZoneStatus> = zones?.status().orEmpty()
     fun showZoneOutlines(ms: Long) { zones?.showOutlines(ms) }
 
-    fun toggleSearch() { if (search != null) closeSearch() else openSearch() }
+    /** [from]: where search peels open from (the bubble); null = from the island. */
+    fun toggleSearch(from: dev.searchlight.lookout.ui.PillAnchor? = null) { if (search != null) closeSearch() else openSearch(from) }
 
-    fun openSearch() {
+    fun openSearch(from: dev.searchlight.lookout.ui.PillAnchor? = null) {
         if (search != null) return
         if (phase.value != OverlayPhase.RUNNING) { dev.searchlight.lookout.SummonActivity.openFallback(this); return }
         Haptics.open(this)
         _env.update { it.copy(searchOpen = true) }
-        search = Diag.guard(Step.SEARCH) { SearchWindow(this).also { it.attach() } }
+        search = Diag.guard(Step.SEARCH) { SearchWindow(this, from).also { it.attach() } }
         if (search == null) {
             _env.update { it.copy(searchOpen = false) }
             dev.searchlight.lookout.SummonActivity.openFallback(this)
@@ -486,10 +488,11 @@ class OverlayService : AccessibilityService() {
         search?.close()
         Haptics.open(this)
         topSix = Diag.guard(Step.SEARCH) { TopSixWindow(this, dev.searchlight.lookout.ui.TopSixAnchor(xDp, yDp)).also { it.attach() } }
+        if (topSix != null) _env.update { it.copy(topSixOpen = true) }
         Diag.info(if (topSix != null) "Top six opened from Juice" else "Top six failed to open")
     }
 
-    internal fun onTopSixClosed() { topSix = null }
+    internal fun onTopSixClosed() { topSix = null; _env.update { it.copy(topSixOpen = false) } }
 
     internal fun onSearchClosed() {
         search = null

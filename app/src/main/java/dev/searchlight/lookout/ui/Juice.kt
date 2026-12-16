@@ -54,7 +54,7 @@ private val LampBody = Color(0xFF37474F)
  * first-tap feedback while Lookout waits to see whether a double or triple tap follows.
  */
 @Composable
-fun Juice(look: JuiceLook, modifier: Modifier = Modifier, animate: Boolean = true, flash: Float = 0f) {
+fun Juice(look: JuiceLook, modifier: Modifier = Modifier, animate: Boolean = true, flash: Float = 0f, swing: Float = 0f) {
     // Idle motion comes in short bursts so the always-on overlay isn't redrawing every frame.
     val phase = remember { Animatable(0f) }
     LaunchedEffect(animate) {
@@ -78,8 +78,13 @@ fun Juice(look: JuiceLook, modifier: Modifier = Modifier, animate: Boolean = tru
     val lift by animateFloatAsState(if (look.lifted) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "lift")
     Canvas(modifier) {
         val bob = if (animate) sin(phase.value * 2 * PI).toFloat() else 0f
-        val light = maxOf(glow, flash.coerceIn(0f, 1f))
-        if (look.owl) drawOwl(look, bob, blink.value, light, lift) else drawJuice(look, bob, blink.value, light, lift)
+        val up = maxOf(glow, flash.coerceIn(0f, 1f))
+        if (look.owl) {
+            // Lantern: very dim asleep, dim at rest; the first-tap flash and the alert glow raise it.
+            val base = if (look.sleepy) OwlLight.SLEEPY else OwlLight.IDLE
+            val breathe = if (animate) sin(phase.value * 4 * PI).toFloat() else 0f
+            drawOwl(look, bob, blink.value, base + (1f - base) * up, lift, swing, breathe)
+        } else drawJuice(look, bob, blink.value, up, lift)
     }
 }
 

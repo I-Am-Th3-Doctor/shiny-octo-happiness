@@ -17,7 +17,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Full-screen focusable window that hosts the peel-open search card. */
-class SearchWindow(private val svc: OverlayService) {
+class SearchWindow(private val svc: OverlayService, private val from: PillAnchor? = null) {
     private val owner = OverlayOwner()
     private val scope = MainScope()
     private val root = OverlayRoot(svc) { close() }
@@ -37,7 +37,9 @@ class SearchWindow(private val svc: OverlayService) {
     fun attach() {
         val d = svc.env.value.density
         val r = svc.pillRectPx()
-        val anchor = PillAnchor(r[0] / d, r[1] / d, r[2] / d, r[3] / d)
+        val pill = PillAnchor(r[0] / d, r[1] / d, r[2] / d, r[3] / d)
+        // From the bubble: start at the bubble and settle where search normally sits.
+        val anchor = from?.copy(settleTop = pill.top) ?: pill
         root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         owner.start(root)
         compose.setContent {
