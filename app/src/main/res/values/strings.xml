@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Lookout</string>
     <string name="a11y_label">Lookout overlay</string>
-    <string name="a11y_description">Draws the Lookout pill and Juice over other apps, and reads only the package name of the app in front so Lookout can hide over full-screen video, games and apps you choose. It never reads screen content and never performs taps.</string>
+    <string name="a11y_description">Draws Lookout\'s island, bubble and search over other apps, and reads the package name of the app in front so Lookout can hide over full-screen video, games and apps you choose. Only if you switch on On-screen search (off by default) does it read the visible text of the app underneath when you open search, to search it; that stays in memory for that search, on this phone, and is never stored or sent. Password fields, apps you exclude, banking and password apps, and private browsing are never read. It never performs gestures.</string>
     <string name="tile_search">Lookout search</string>
     <string name="tile_pause">Pause Lookout</string>
 </resources>

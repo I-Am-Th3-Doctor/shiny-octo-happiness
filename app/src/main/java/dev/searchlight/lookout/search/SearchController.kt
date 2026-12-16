@@ -34,6 +34,10 @@ class SearchController(
     private val scope: CoroutineScope,
     private val foregroundPkg: () -> String?,
     private val close: () -> Unit,
+    /** This search's view of the screen underneath (opt-in), or null. */
+    val screen: dev.searchlight.lookout.screen.ScreenSession? = null,
+    /** Receives the action for a tapped on-screen result; it runs after search has closed. */
+    private val stashScreenAction: (dev.searchlight.lookout.screen.PendingScreenAction) -> Unit = {},
 ) {
     val query = MutableStateFlow("")
     private val _result = MutableStateFlow(SearchResult("", emptyList(), null))
@@ -43,9 +47,10 @@ class SearchController(
 
     init {
         scope.launch {
-            combine(query, LookoutApp.apps.apps, refresh) { q, _, _ -> q }.collectLatest { q ->
+            val screenState = screen?.status ?: kotlinx.coroutines.flow.flowOf(null)
+            combine(query, LookoutApp.apps.apps, refresh, screenState) { q, _, _, _ -> q }.collectLatest { q ->
                 if (q.isNotEmpty()) delay(30)
-                _result.value = withContext(Dispatchers.Default) { engine.search(q, foregroundPkg()) }
+                _result.value = withContext(Dispatchers.Default) { engine.search(q, foregroundPkg(), screen) }
             }
         }
     }
@@ -132,6 +137,16 @@ class SearchController(
     fun requestPermission(perm: String) {
         Haptics.tick(ctx)
         start(Intent(ctx, PermissionActivity::class.java).putExtra(PermissionActivity.EXTRA_PERMISSION, perm))
+        close()
+    }
+
+    /**
+     * An "On this screen" result: close search, then click/scroll-to/highlight that element.
+     * Nothing about it is recorded — no launch count, no learned correction, no history.
+     */
+    fun openScreenHit(hit: dev.searchlight.lookout.screen.ScreenHit) {
+        val s = screen ?: return
+        dev.searchlight.lookout.screen.PendingScreenAction.from(s, hit.id)?.let(stashScreenAction)
         close()
     }
 

@@ -191,6 +191,44 @@ private fun TriggerDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
         (if (isAssistant) "Lookout is the default digital assistant" else "Optional: make Lookout the default digital assistant app") + seen(dev.searchlight.lookout.system.Trigger.ASSIST), null, null)
 }
 
+/** On-screen search: is it reading, what did it do last, and proof per kind of app. Never shows screen text. */
+@Composable
+private fun ScreenSearchDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
+    val ctx = LocalContext.current
+    val d by dev.searchlight.lookout.screen.ScreenReader.diag.collectAsState()
+    val prefs = dev.searchlight.lookout.LookoutApp.prefs
+    val on = prefs.screenSearch
+    StatusRow(null, "Setting", if (on) Mark.OK else Mark.OPTIONAL,
+        if (on) "On — the app underneath is read when you open search" else "Off — nothing on screen is read", null, null)
+    StatusRow(null, "Screen reads", if (!on && d.reads == 0) Mark.OK else if (on) Mark.OK else Mark.OPTIONAL,
+        "${d.reads} read(s) since the service started · ${d.skippedWhileOff} search open(s) with the setting off, each skipped with zero reading", null, null)
+    StatusRow(null, "Held in memory now", if (d.heldNow == 0) Mark.OK else Mark.TODO,
+        if (d.heldNow == 0) "Nothing — last discarded ${ago(d.lastDiscardAt)}" else "${d.heldNow} items (search is open; discarded when it closes)", null, null)
+    StatusRow(null, "Last read", if (d.lastAt == 0L) Mark.TODO else Mark.OK,
+        if (d.lastAt == 0L) "None yet" else "${ago(d.lastAt)} · ${d.lastPkg?.let { dev.searchlight.lookout.LookoutApp.apps.packageLabel(it) } ?: "?"} · ${d.lastOutcome}", null, null)
+    val apps = dev.searchlight.lookout.LookoutApp.apps
+    val proof = dev.searchlight.lookout.overlay.OverlayProof
+    val sms = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(ctx) }.getOrNull()
+    val messaging = setOfNotNull(sms, "com.whatsapp", "org.telegram.messenger", "com.facebook.orca", "org.thoughtcrime.securesms",
+        "com.google.android.apps.messaging", "com.discord", "com.instagram.android", "com.snapchat.android")
+    val kinds = listOf<Pair<String, (String) -> Boolean>>(
+        "Browser article" to { p -> proof.isBrowser(ctx, p) },
+        "Messaging app" to { p -> p in messaging },
+        "Settings screen" to { p -> p == "com.android.settings" || p.endsWith(".settings") },
+        "Excluded app" to { p -> dev.searchlight.lookout.screen.ScreenGuard.excluded(ctx, p).let { it != null && it != dev.searchlight.lookout.screen.Unavailable.LOOKOUT && it != dev.searchlight.lookout.screen.Unavailable.SYSTEM_UI } },
+    )
+    Note("Open search over each of these, search a word you can see, tap the match, and come back. Rows show counts and what happened — never the text. Do it on the inner and the cover screen.")
+    kinds.forEach { (name, match) ->
+        val hits = d.proof.filterKeys(match)
+        val done = hits.values.any { "tapped" in it || "unavailable" in it }
+        StatusRow(null, name, when { done -> Mark.OK; hits.isNotEmpty() -> Mark.TODO; else -> Mark.TODO },
+            if (hits.isEmpty()) "Not tried yet" else hits.entries.joinToString(" · ") { (p, o) -> apps.packageLabel(p) + ": " + o }, null, null)
+    }
+    StatusRow(null, "Password fields", if (d.lastPasswordsSkipped > 0) Mark.OK else Mark.TODO,
+        if (d.lastPasswordsSkipped > 0) "Last read skipped ${d.lastPasswordsSkipped} password field(s) — their content was never read"
+        else "Open search over a sign-in screen: this should show the password field was skipped", null, null)
+}
+
 /** Proof the bubble's taps were detected over the four app kinds the request names. */
 @Composable
 private fun BubbleProof(@Suppress("UNUSED_PARAMETER") tick: Int) {
@@ -363,6 +401,8 @@ fun SetupScreen() {
     Card { TriggerDiagnostics(tick) }
     SectionTitle("Bubble over other apps — proof")
     Card { BubbleProof(tick) }
+    SectionTitle("On-screen search")
+    Card { ScreenSearchDiagnostics(tick) }
     SectionTitle("Bubble window (live)")
     Card { JuiceDiagnostics(tick) }
 

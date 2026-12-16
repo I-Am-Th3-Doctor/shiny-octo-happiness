@@ -266,6 +266,7 @@ private fun Sources(tick: Int) {
             }
         }
     }
+    OnScreenSettings()
     SectionTitle("Contacts")
     Card {
         val call = Status.granted(ctx, Manifest.permission.CALL_PHONE)
@@ -670,6 +671,64 @@ private fun TwoFingerSettings() {
     )
 }
 
+/** Plain-language disclosure for on-screen search; shown before first enable and viewable anytime. */
+const val SCREEN_DISCLOSURE =
+    "When you open search with On-screen search on, Lookout reads the visible text and labels of the app underneath — " +
+        "words on the page, button and link names, image descriptions — and their positions, so you can search them.\n\n" +
+        "• On this phone only. Lookout has no internet permission; nothing can be sent anywhere.\n" +
+        "• Nothing is stored. What's read is kept in memory for that one search and discarded when search closes. " +
+        "It never goes into search history, suggestions or learned corrections.\n" +
+        "• Never read, even with this on: password fields, apps on your exclusion list (banking, finance and password apps " +
+        "are added automatically where Lookout can tell), private or incognito browsing where it can tell, and Lookout itself.\n" +
+        "• Tapping a match closes search and presses that button or link, or scrolls the text into view, through Android's " +
+        "accessibility actions — never by faking a tap.\n\n" +
+        "Off by default. Switching it off stops all screen reading immediately; Setup & diagnostics shows the read count."
+
+@Composable
+private fun OnScreenSettings() {
+    val prefs = LookoutApp.prefs
+    var disclose by remember { mutableStateOf(false) }
+    var view by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf(false) }
+    val diag by dev.searchlight.lookout.screen.ScreenReader.diag.collectAsState()
+    SectionTitle("On-screen search")
+    Card {
+        ToggleRow("Search what's on screen", "Off by default. Adds “On this screen” results from the app underneath when you open search. Read on demand, in memory, never stored.",
+            prefs.screenSearch) { on ->
+            if (on && !prefs.screenDisclosed) disclose = true else prefs.screenSearch = on
+        }
+        val effective = remember(prefs.screenExcluded, prefs.screenAllowed, pick) {
+            (prefs.screenExcluded + dev.searchlight.lookout.screen.ScreenGuard.detectedInstalled().filter { it !in prefs.screenAllowed }).toSet()
+        }
+        NavRow("Never read these apps", "Banking, finance, password and authenticator apps are excluded automatically where Lookout can tell. Add or remove any app.",
+            trailing = "${effective.size}") { pick = true }
+        NavRow("What on-screen search reads", "The full disclosure", trailing = null) { view = true }
+        if (prefs.screenSearch) Note("Reads so far: ${diag.reads} · last: ${diag.lastOutcome}")
+    }
+    if (disclose || view) AlertDialog(
+        onDismissRequest = { disclose = false; view = false },
+        title = { Text("On-screen search") },
+        text = { Text(SCREEN_DISCLOSURE, fontSize = 14.sp, modifier = Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            if (disclose) TextButton({
+                // seed the exclusion list with detected sensitive apps on first enable
+                if (!prefs.screenDisclosed) prefs.screenExcluded = prefs.screenExcluded + dev.searchlight.lookout.screen.ScreenGuard.detectedInstalled()
+                prefs.screenDisclosed = true; prefs.screenSearch = true; disclose = false
+            }) { Text("Turn on") } else TextButton({ view = false }) { Text("Close") }
+        },
+        dismissButton = { if (disclose) TextButton({ disclose = false }) { Text("Not now") } },
+    )
+    if (pick) {
+        val detected = remember { dev.searchlight.lookout.screen.ScreenGuard.detectedInstalled().toSet() }
+        val current = (prefs.screenExcluded + detected.filter { it !in prefs.screenAllowed }).toSet()
+        AppPicker("Never read these apps", current, true, { pick = false }) { sel ->
+            prefs.screenExcluded = sel
+            prefs.screenAllowed = detected - sel
+            pick = false
+        }
+    }
+}
+
 // ---------------------------------------------------------------- Privacy receipt
 
 private data class Receipt(val icon: ImageVector, val name: String, val why: String, val state: String, val ok: Boolean, val action: (() -> Unit)?)
@@ -684,8 +743,13 @@ private fun Privacy(tick: Int) {
     val items = listOf(
         Receipt(Icons.Rounded.CloudOff, "Internet", "Not declared. Lookout cannot open a network connection — this is read from its own installed manifest just now.",
             if (internet) "DECLARED (unexpected!)" else "Not declared", !internet, null),
-        Receipt(Icons.Rounded.Accessibility, "Accessibility service", "Draws the island, the bubble, any tap zones and search over other apps; reads only the foreground app's package name to apply hide rules and spot “already open”; claims the accessibility button. Only if you switch on the two-finger gesture does it also turn on touch exploration so the system can tell it about two-finger taps (it receives the gesture name, nothing else). Cannot read screen content; never taps or performs gestures.",
+        Receipt(Icons.Rounded.Accessibility, "Accessibility service", "Draws the island, the bubble, any tap zones and search over other apps; reads the foreground app's package name to apply hide rules and spot “already open”; claims the accessibility button. Only if you switch on the two-finger gesture does it turn on touch exploration so the system can tell it about two-finger taps (it receives the gesture name, nothing else). It declares screen-content access because Android only grants that up front, but uses it solely for On-screen search below. Never performs gestures.",
             if (Status.overlay(ctx)) "On" else "Off", true) { ctx.a11ySettings() },
+        Receipt(Icons.Rounded.Search, "On-screen search (screen content)",
+            "Off by default. When on, opening search reads the visible text and labels of the app underneath, in memory for that search only, then discards it; nothing stored or sent. " +
+                "Never reads password fields, excluded apps (${LookoutApp.prefs.screenExcluded.size} on your list, plus auto-detected banking/password apps), private browsing, or Lookout. " +
+                "Reads since the service started: ${dev.searchlight.lookout.screen.ScreenReader.diag.value.reads}; held right now: ${dev.searchlight.lookout.screen.ScreenReader.diag.value.heldNow} items.",
+            if (LookoutApp.prefs.screenSearch) "On" else "Off", true, null),
         Receipt(Icons.Rounded.Layers, "Display over other apps", "Lookout waits for this before drawing the pill and Juice, and uses it as a fallback window type if Android refuses the accessibility overlay.",
             if (android.provider.Settings.canDrawOverlays(ctx)) "Granted" else "Not granted", true) {
             ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))

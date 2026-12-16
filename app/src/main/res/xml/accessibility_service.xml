@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only window-state events (for the foreground package name). No content retrieval,
-     no gesture dispatch (canPerformGestures=false), no key filtering.
+<!-- Only window-state events (for the foreground package name). No gesture dispatch
+     (canPerformGestures=false), no key filtering.
+     canRetrieveWindowContent: Android only grants this statically. Lookout reads window content
+     solely for on-screen search, which is OFF by default and gated in code (ScreenReader.begin);
+     with it off, nothing on screen is ever read.
      canRequestTouchExplorationMode: lets Lookout *receive* two-finger taps when the user opts
      in (Settings › Summon › Two-finger gesture); off unless they do. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagRequestAccessibilityButton"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:canPerformGestures="false"
     android:canRequestTouchExplorationMode="true"
     android:canRequestFilterKeyEvents="false"

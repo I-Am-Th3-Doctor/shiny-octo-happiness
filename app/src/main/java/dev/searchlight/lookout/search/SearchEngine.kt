@@ -30,6 +30,9 @@ data class CalcRow(val expr: String, val result: String) : Row { override val ke
 data class ConvRow(val from: String, val to: String) : Row { override val key = "conv" }
 data class HandoffRow(val query: String, val targets: List<Handoff>) : Row { override val key = "handoff" }
 data class PermissionRow(val source: SourceKind, val permission: String) : Row { override val key = "perm:${source.key}" }
+/** A match in the app underneath (opt-in on-screen search). Never stored or learned from. */
+data class ScreenHitRow(val hit: dev.searchlight.lookout.screen.ScreenHit) : Row { override val key = "scr:${hit.id}" }
+data class ScreenStatusRow(val text: String, val unavailable: Boolean) : Row { override val key = "scrst" }
 data class TabsRow(val tabs: List<Pair<String, List<AppEntry>>>) : Row { override val key = "tabs" }
 
 data class SearchResult(val query: String, val rows: List<Row>, val switch: SwitchKind?)
@@ -38,7 +41,7 @@ class SearchEngine(private val ctx: Context) {
     private val prefs = LookoutApp.prefs
     private val index = LookoutApp.apps
 
-    fun search(raw: String, foregroundPkg: String?): SearchResult {
+    fun search(raw: String, foregroundPkg: String?, screen: dev.searchlight.lookout.screen.ScreenSession? = null): SearchResult {
         val q = Fuzzy.normalize(raw)
         val rows = ArrayList<Row>()
         val apps = index.apps.value
@@ -126,6 +129,27 @@ class SearchEngine(private val ctx: Context) {
                     rows += HeaderRow(cat.title)
                     inCat.forEach { rows += AppRow(it, false, false, it.pkg == foregroundPkg, "cat") }
                 }
+            }
+        }
+
+        // On this screen (opt-in): ranked against the app hits — a strong on-screen match goes first.
+        if (screen != null && q.isNotEmpty() && switch == null) {
+            val block = ArrayList<Row>()
+            when (val st = screen.status.value) {
+                is dev.searchlight.lookout.screen.ScreenStatus.NotHere ->
+                    block += ScreenStatusRow("On-screen search unavailable here — ${st.why.label}", true)
+                dev.searchlight.lookout.screen.ScreenStatus.Reading -> block += ScreenStatusRow("Reading this screen…", false)
+                is dev.searchlight.lookout.screen.ScreenStatus.Ready -> screen.search(raw).forEach { block += ScreenHitRow(it) }
+                dev.searchlight.lookout.screen.ScreenStatus.Off -> Unit
+            }
+            if (block.isNotEmpty()) {
+                block.add(0, HeaderRow("On this screen"))
+                val best = block.filterIsInstance<ScreenHitRow>().maxOfOrNull { it.hit.score } ?: 0
+                val appRows = rows.filter { it is AppRow || it is DidYouMeanRow }
+                val strongApp = rows.any { it is AppRow && !it.fuzzy && it.section == "apps" }
+                val firstApp = rows.indexOfFirst { it is AppRow || it is DidYouMeanRow }
+                if (best >= 800 && (!strongApp || appRows.isEmpty()) && firstApp >= 0) rows.addAll(firstApp, block)
+                else rows.addAll(block)
             }
         }
 

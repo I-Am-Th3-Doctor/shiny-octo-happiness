@@ -17,14 +17,20 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Full-screen focusable window that hosts the peel-open search card. */
-class SearchWindow(private val svc: OverlayService, private val from: PillAnchor? = null) {
+class SearchWindow(
+    private val svc: OverlayService,
+    private val from: PillAnchor? = null,
+    /** On-screen search for this session (opt-in), discarded when search closes. */
+    private val screen: dev.searchlight.lookout.screen.ScreenSession? = null,
+) {
     private val owner = OverlayOwner()
     private val scope = MainScope()
     private val root = OverlayRoot(svc) { close() }
     private val compose = ComposeView(svc)
     private val closing = MutableStateFlow(false)
     private var attached = false
-    private val controller = SearchController(svc, scope, { svc.env.value.foregroundPkg }) { close(haptic = false) }
+    private val controller = SearchController(svc, scope, { svc.env.value.foregroundPkg }, { close(haptic = false) },
+        screen, { svc.pendingScreenAction = it })
 
     private val params = overlayParams(focusable = true).apply {
         width = WindowManager.LayoutParams.MATCH_PARENT
@@ -72,6 +78,7 @@ class SearchWindow(private val svc: OverlayService, private val from: PillAnchor
     fun destroy() {
         if (!attached) return
         attached = false
+        screen?.discard() // nothing read from the screen outlives the search
         runCatching { svc.wm.removeViewImmediate(root) }
         owner.destroy()
         scope.cancel()

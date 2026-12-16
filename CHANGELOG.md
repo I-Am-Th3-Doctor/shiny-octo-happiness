@@ -2,6 +2,17 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — On-screen search (opt-in)
+
+- **New, off by default:** *Sources › On-screen search*. A plain-language disclosure shows on first enable and can be reread anytime.
+- When search opens, Lookout reads the visible text, descriptions and button labels of the app underneath, on-device, in memory, for that search only, and discards it when search closes. Matches appear as **On this screen** with surrounding context, ranked alongside apps, contacts, calendar and settings.
+- Tapping a match closes search, scrolls the item into view and outlines it; buttons and links are pressed via their own accessibility action.
+- **Never read:** password fields (and everything inside them), apps on *Never read these apps* (seeded with detected banking, finance and password-manager apps), detectable incognito/private tabs, Lookout and the system UI. Those screens show *On-screen search unavailable here* with the reason.
+- No on-screen text in history, suggestions or learned corrections. Still no internet permission.
+- Traversal is capped (nodes, depth, 350 ms) on a background thread; apps that don't expose content degrade to "unavailable".
+- Privacy receipt and *Setup & diagnostics* show the toggle, read counts, skipped-while-off counts, items held now (0 after close), and per-app proof rows — never text.
+- The accessibility service now declares `canRetrieveWindowContent`; Android may ask you to re-enable it after updating.
+
 ## 0.1.x — Owl redrawn to the reference design; colourways and framing
 
 - **Redrawn to match the reference sheet**, still entirely in code:

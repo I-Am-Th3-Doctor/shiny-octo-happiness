@@ -276,6 +276,24 @@ class Prefs(context: Context) {
         get() = b("bubble_hide_keyboard", true)
         set(v) = setB("bubble_hide_keyboard", v)
 
+    // ---- on-screen search (opt-in; off by default)
+    /** Read the visible screen of the app underneath when search opens. Off unless you turn it on. */
+    var screenSearch: Boolean
+        get() = b("screen_search", false)
+        set(v) = setB("screen_search", v)
+    /** True once the disclosure has been shown and accepted. */
+    var screenDisclosed: Boolean
+        get() = b("screen_disclosed", false)
+        set(v) = setB("screen_disclosed", v)
+    /** Apps you excluded by hand. */
+    var screenExcluded: Set<String>
+        get() = sp.getStringSet("screen_excluded", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("screen_excluded", v).apply()
+    /** Auto-detected (banking/finance/password) apps you chose to allow anyway. */
+    var screenAllowed: Set<String>
+        get() = sp.getStringSet("screen_allowed", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("screen_allowed", v).apply()
+
     // ---- invisible tap zones (off by default)
     var zonesEnabled: Boolean
         get() = b("zones_enabled", false)

@@ -29,7 +29,7 @@ class SearchActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Haptics.open(this)
-        val controller = SearchController(this, lifecycleScope, { null }) { closing = true }
+        val controller = SearchController(this, lifecycleScope, { null }, { closing = true })
         setContent {
             LookoutTheme {
                 BackHandler { close() }

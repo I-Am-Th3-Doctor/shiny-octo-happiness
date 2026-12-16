@@ -58,8 +58,12 @@ enum class OverlayPhase { STARTING, WAITING_FOR_PERMISSION, RUNNING, SAFE_MODE, 
  *  1. hosting overlay windows (pill, bubble, tap zones, search) over every app;
  *  2. the package name from TYPE_WINDOW_STATE_CHANGED, for hide rules and "already open";
  *  3. the system accessibility button as a search trigger;
- *  4. opt-in only: two-finger double/triple tap via onGesture (needs touch exploration).
- * canRetrieveWindowContent=false; it never reads the screen and never performs gestures or taps.
+ *  4. opt-in only: two-finger double/triple tap via onGesture (needs touch exploration);
+ *  5. opt-in only (off by default): on-screen search — reads the visible text of the app underneath
+ *     when search opens, in memory for that search only (see screen/ScreenSearch.kt guardrails),
+ *     and clicks/scrolls to a result you tap. It never performs gestures (canPerformGestures=false).
+ * canRetrieveWindowContent is declared because Android only grants it statically; Lookout's code
+ * never asks for window content unless on-screen search is switched on.
  *
  * Start-up is defensive: every step is guarded and recorded in [Diag]. An exception here would
  * kill the process, and Android responds by switching the service back off — so nothing may throw.
@@ -111,6 +115,8 @@ class OverlayService : AccessibilityService() {
     private var search: SearchWindow? = null
     private var topSix: TopSixWindow? = null
     private var zones: TapZones? = null
+    /** A tapped "On this screen" result, run once search's window is gone. */
+    internal var pendingScreenAction: dev.searchlight.lookout.screen.PendingScreenAction? = null
     private var twoFingerTestUntil = 0L
     private var monitors: SystemMonitors? = null
     private var ignored: Set<String> = emptySet()
@@ -143,6 +149,7 @@ class OverlayService : AccessibilityService() {
             runCatching { getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null) }
             Diag.guard(Step.A11Y_BUTTON) { claimAccessibilityButton() }
             scope.launch { LookoutApp.prefs.version.collect { runCatching { applyGestureMode() }.onFailure { Diag.error("gesture mode", it) } } }
+            scope.launch { LookoutApp.prefs.version.collect { runCatching { applyScreenFlags() }.onFailure { Diag.error("screen flags", it) } } }
             monitors = Diag.guard(Step.MONITORS) {
                 SystemMonitors(this).also { m ->
                     m.start()
@@ -245,6 +252,20 @@ class OverlayService : AccessibilityService() {
             }
             gestures.value = cur.copy(requested = want, testing = testing, touchExploration = te, note = note)
         }
+    }
+
+    /**
+     * On-screen search needs view ids (to recognise private/incognito browser windows) and the
+     * window list (to find the app's window when the active one is Lookout's). Requested only
+     * while the setting is on.
+     */
+    private fun applyScreenFlags() {
+        val on = LookoutApp.prefs.screenSearch
+        dev.searchlight.lookout.screen.ScreenReader.setEnabledFlag(on)
+        val bits = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        val info = serviceInfo ?: return
+        val flags = if (on) info.flags or bits else info.flags and bits.inv()
+        if (flags != info.flags) { info.flags = flags; serviceInfo = info; Diag.info("On-screen search ${if (on) "enabled" else "disabled"}") }
     }
 
     /** Turn the two-finger gesture on for [ms] only, to see whether this phone delivers it. */
@@ -472,7 +493,11 @@ class OverlayService : AccessibilityService() {
         if (phase.value != OverlayPhase.RUNNING) { dev.searchlight.lookout.SummonActivity.openFallback(this); return }
         Haptics.open(this)
         _env.update { it.copy(searchOpen = true) }
-        search = Diag.guard(Step.SEARCH) { SearchWindow(this, from).also { it.attach() } }
+        // On-screen search reads the app underneath *before* search takes focus, and only if enabled.
+        val screen = runCatching { dev.searchlight.lookout.screen.ScreenReader.begin(this) }
+            .onFailure { Diag.error("on-screen search", it) }.getOrNull()
+        search = Diag.guard(Step.SEARCH) { SearchWindow(this, from, screen).also { it.attach() } }
+        if (search == null) screen?.discard()
         if (search == null) {
             _env.update { it.copy(searchOpen = false) }
             dev.searchlight.lookout.SummonActivity.openFallback(this)
@@ -497,6 +522,10 @@ class OverlayService : AccessibilityService() {
     internal fun onSearchClosed() {
         search = null
         _env.update { it.copy(searchOpen = false) }
+        pendingScreenAction?.let { a ->
+            pendingScreenAction = null
+            scope.launch { delay(80); a.run(this@OverlayService) }
+        }
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {

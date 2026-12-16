@@ -49,6 +49,10 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
@@ -100,6 +104,8 @@ import dev.searchlight.lookout.LookoutApp
 import dev.searchlight.lookout.search.AppEntry
 import dev.searchlight.lookout.search.AppRow
 import dev.searchlight.lookout.search.CalcRow
+import dev.searchlight.lookout.search.ScreenHitRow
+import dev.searchlight.lookout.search.ScreenStatusRow
 import dev.searchlight.lookout.search.ContactRow
 import dev.searchlight.lookout.search.ConvRow
 import dev.searchlight.lookout.search.DayRow
@@ -302,6 +308,34 @@ private fun Results(controller: SearchController, modifier: Modifier) {
     }
 }
 
+/** An "On this screen" match: the surrounding text with the match picked out. */
+@Composable
+private fun ScreenHitView(hit: dev.searchlight.lookout.screen.ScreenHit, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val control = hit.kind == dev.searchlight.lookout.screen.ItemKind.CONTROL
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        append(hit.snippet.substring(0, hit.start))
+        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold, color = scheme.onSurface,
+            background = Color(0x66FFC24D)))
+        append(hit.snippet.substring(hit.start, hit.end))
+        pop()
+        append(hit.snippet.substring(hit.end))
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RoundIcon(if (control) Icons.Rounded.TouchApp else Icons.Rounded.TextFields, scheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text, fontSize = 15.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                color = scheme.onSurfaceVariant)
+            Text(if (control) "On this screen · tap to press it" else "On this screen · tap to show it",
+                fontSize = 12.sp, color = scheme.primary)
+        }
+    }
+}
+
 @Composable
 private fun RowView(row: ResultRow, c: SearchController) {
     val scheme = MaterialTheme.colorScheme
@@ -361,6 +395,12 @@ private fun RowView(row: ResultRow, c: SearchController) {
                     }
                 },
             )
+        }
+        is ScreenHitRow -> ScreenHitView(row.hit) { c.openScreenHit(row.hit) }
+        is ScreenStatusRow -> Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (row.unavailable) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Text(row.text, color = scheme.onSurfaceVariant, fontSize = 13.sp)
         }
         is SettingRow -> Item(
             leading = { RoundIcon(Icons.Rounded.Settings, scheme.onSurfaceVariant) },
