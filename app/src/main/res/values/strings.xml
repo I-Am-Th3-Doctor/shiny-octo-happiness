@@ -888,5 +888,7 @@
     <string name="wc_island_diag_yes">yes</string>
     <string name="wc_island_diag_no">no</string>
     <string name="wc_island_diag_none">none</string>
+    <string name="wc_ui_log">UI log</string>
+    <string name="wc_ui_log_none">No stalls or island errors recorded</string>
     <string name="wc_island_video_help">Videos: an app that supports picture-in-picture puts itself there when you go home; the island carries its controls and opens the app, and never shows another app\'s video itself.</string>
 </resources>

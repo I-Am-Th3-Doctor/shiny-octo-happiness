@@ -647,6 +647,33 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
     }
 
+    /**
+     * Drawing went wrong somewhere inside the island. Caught here so the failure stays in the
+     * island (the controller drops it to the plain pill) instead of taking the window's frame,
+     * and with it the search bar and tiles, down too.
+     */
+    var onDrawFailed: ((Throwable) -> Unit)? = null
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val saved = canvas.saveCount
+        try {
+            super.dispatchDraw(canvas)
+        } catch (e: Throwable) {
+            try { canvas.restoreToCount(saved) } catch (ignored: Throwable) { }
+            onDrawFailed?.invoke(e)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        io.github.iamth3doctor.searchlight.diag.UiLog.note("Island attached to the window")
+    }
+
+    override fun onDetachedFromWindow() {
+        io.github.iamth3doctor.searchlight.diag.UiLog.note("Island detached from the window")
+        super.onDetachedFromWindow()
+    }
+
     /** A fill-behind layer's size: the parent's exact size, else nothing (so it never grows the island). */
     private fun fillOnly(spec: Int) = if (MeasureSpec.getMode(spec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(spec) else 0
 
@@ -741,6 +768,11 @@ class WaveformView(context: Context) : View(context) {
         set(value) { field = value; invalidate() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE) invalidate() // picks the motion back up
+    }
+
     override fun onDraw(canvas: Canvas) {
         val n = 4
         val w = width.toFloat()
@@ -756,7 +788,8 @@ class WaveformView(context: Context) : View(context) {
             val x = gap * (i + 0.5f)
             canvas.drawLine(x, (h - bar) / 2f, x, (h + bar) / 2f, paint)
         }
-        if (playing && isShown) postInvalidateOnAnimation()
+        // The next frame only while it can be seen (not with home in the background).
+        if (playing && isShown && windowVisibility == View.VISIBLE) postInvalidateOnAnimation()
     }
 }
 

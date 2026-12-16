@@ -280,6 +280,20 @@ class WidgetCenterActivity : Activity() {
             yes(access), yes(feed.connected), feed.activeCount, feed.queued, feed.lastCancel ?: getString(R.string.wc_island_diag_none))) {
             if (!access) io.github.iamth3doctor.searchlight.ui.Permissions.openNotificationListenerSettings(this) else render()
         }
+        // Main-thread stalls (with the stuck thread's stack) and island failures, as recorded
+        // when they happened: tap to send the whole log.
+        val ui = io.github.iamth3doctor.searchlight.diag.UiLog
+        row(getString(R.string.wc_ui_log), ui.last ?: getString(R.string.wc_ui_log_none)) {
+            val text = ui.text()
+            if (text.isBlank()) {
+                android.widget.Toast.makeText(this, R.string.wc_ui_log_none, android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, getString(R.string.wc_ui_log))
+                    .putExtra(android.content.Intent.EXTRA_TEXT, text)
+                startActivity(android.content.Intent.createChooser(send, getString(R.string.wc_ui_log)))
+            }
+        }
     }
 
     private fun idleLabel(i: io.github.iamth3doctor.searchlight.island.IslandModel.Idle) = when (i) {

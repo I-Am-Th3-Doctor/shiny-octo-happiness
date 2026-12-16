@@ -1,6 +1,8 @@
 package io.github.iamth3doctor.searchlight.media
 
 import android.app.Notification
+import android.os.Handler
+import android.os.HandlerThread
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import io.github.iamth3doctor.searchlight.apps.BadgeCounts
@@ -23,7 +25,7 @@ class MediaListenerService : NotificationListenerService() {
         IslandFeed.connected = true
         // Used only by IslandFeed.dismiss: an explicit dismiss in the island.
         IslandFeed.canceller = { key -> try { cancelNotification(key) } catch (e: Exception) { /* gone */ } }
-        recount(null) // everything already in the shade, not only what comes next
+        recountSoon(null) // everything already in the shade, not only what comes next
     }
 
     override fun onListenerDisconnected() {
@@ -35,9 +37,44 @@ class MediaListenerService : NotificationListenerService() {
         rebind(this)
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification?) = recount(sbn)
+    override fun onNotificationPosted(sbn: StatusBarNotification?) = recountSoon(sbn)
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) = recount(null)
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) = recountSoon(null)
+
+    // These callbacks arrive on the main thread, the one home draws with. Reading the whole
+    // shade back ([activeNotifications]) is a blocking call to the system that carries every
+    // notification's pictures, and players repost theirs on every change: so it happens on a
+    // thread of its own, and a burst of posts makes one read. The results reach the island
+    // and the badges on the main thread, as before.
+    private val worker: HandlerThread by lazy { HandlerThread("notification-listener").apply { start() } }
+    private val work: Handler by lazy { Handler(worker.looper) }
+    private val lock = Any()
+    private var pendingPosted: StatusBarNotification? = null
+    private var scheduled = false
+
+    private fun recountSoon(posted: StatusBarNotification?) {
+        synchronized(lock) {
+            if (posted != null) pendingPosted = posted
+            if (scheduled) return
+            scheduled = true
+        }
+        work.post {
+            val p = synchronized(lock) {
+                scheduled = false
+                pendingPosted.also { pendingPosted = null }
+            }
+            try {
+                recount(p)
+            } catch (e: Throwable) {
+                io.github.iamth3doctor.searchlight.diag.UiLog.error("Notification read failed", e)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        try { worker.quitSafely() } catch (e: Exception) { /* never started */ }
+        super.onDestroy()
+    }
 
     private fun recount(posted: StatusBarNotification?) {
         val active = try { activeNotifications } catch (e: Exception) { null } ?: return

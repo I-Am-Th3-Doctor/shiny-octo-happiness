@@ -80,6 +80,17 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
     /** The session this tile follows (the same object the island drives: never a second one). */
     val mediaController: MediaController? get() = controller
 
+    /**
+     * The session's track and state as its callbacks last delivered them. Read these, never
+     * `controller.metadata` / `controller.playbackState`: each of those is a blocking call into
+     * the player's process, and the metadata one copies the whole artwork across every time.
+     */
+    var metadata: MediaMetadata? = null
+        private set
+    var playbackState: PlaybackState? = null
+        private set
+    private var shownArt: Bitmap? = null
+
     private val main = Handler(Looper.getMainLooper())
     private val sessions = activity.getSystemService(MediaSessionManager::class.java)
     private val listenerComponent = ComponentName(activity, MediaListenerService::class.java)
@@ -115,7 +126,7 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         render()
     }
 
-    val isPlaying: Boolean get() = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
+    val isPlaying: Boolean get() = playbackState?.state == PlaybackState.STATE_PLAYING
 
     fun hasAccess() = NotificationManagerCompat.getEnabledListenerPackages(activity).contains(activity.packageName)
 
@@ -186,6 +197,8 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         // Re-read the default each time home becomes visible: it may have changed in Settings.
         controller?.unregisterCallback(callback)
         controller = null
+        metadata = null
+        playbackState = null
         if (hasAccess()) {
             try {
                 sessions.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, main)
@@ -203,6 +216,8 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
         } catch (e: Exception) { /* never registered */ }
         controller?.unregisterCallback(callback)
         controller = null
+        metadata = null
+        playbackState = null
         onMediaChanged?.invoke()
         super.onStop()
     }
@@ -210,14 +225,25 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> pick(list.orEmpty()) }
 
     private val callback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = stateChanged()
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            val old = playbackState
+            playbackState = state
+            // Players (YouTube especially) report the position over and over: only a change
+            // that shows (play/pause, the buttons on offer) redraws anything. The island's
+            // seek bar works the position out itself, once a second.
+            if (old?.state != state?.state || old?.actions != state?.actions ||
+                old?.customActions?.map { it.action } != state?.customActions?.map { it.action }) stateChanged()
+        }
         override fun onMetadataChanged(metadata: MediaMetadata?) {
+            this@MusicCard.metadata = metadata
             render()
             onMediaChanged?.invoke()
         }
         override fun onSessionDestroyed() {
             controller?.unregisterCallback(this)
             controller = null
+            metadata = null
+            playbackState = null
             render()
             onMediaChanged?.invoke()
         }
@@ -230,10 +256,14 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
     private fun pick(list: List<MediaController>) {
         val def = defaultPackage()
         val candidates = if (def != null) list.filter { it.packageName == def } else list
+        // Asking each session for its state is a call into its app: only when the list changes.
         val best = candidates.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: candidates.firstOrNull()
         if (best?.sessionToken != controller?.sessionToken) {
             controller?.unregisterCallback(callback)
             controller = best
+            // Once, here; after this the callbacks keep them current.
+            metadata = best?.metadata
+            playbackState = best?.playbackState
             best?.registerCallback(callback, main)
         }
         stateChanged()
@@ -249,11 +279,12 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
 
     override fun draw() {
         val c = controller
-        val meta = c?.metadata
+        val meta = metadata
         val def = defaultPackage()
         if ((c == null || meta == null) && def != null) {
             // Default player chosen but not playing (or no media access yet): still show it,
             // and let play start it.
+            shownArt = null
             art.scaleType = ImageView.ScaleType.FIT_CENTER
             art.setImageDrawable(runCatching { activity.packageManager.getApplicationIcon(def) }.getOrNull())
             title.text = line(MusicApps.label(activity, def), activity.getString(if (hasAccess()) R.string.music_default_idle else R.string.music_needs_access))
@@ -265,6 +296,7 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
             return
         }
         if (c == null || meta == null) {
+            shownArt = null
             art.setImageResource(R.drawable.ic_music)
             art.scaleType = ImageView.ScaleType.CENTER
             title.text = line(activity.getString(R.string.music_nothing), activity.getString(if (hasAccess()) R.string.music_nothing_hint else R.string.music_needs_access))
@@ -281,9 +313,14 @@ class MusicCard(activity: Activity) : HomeCard(CardType.MUSIC, activity) {
             ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if (bmp != null) {
-            art.scaleType = ImageView.ScaleType.CENTER_CROP
-            art.setImageBitmap(bmp)
+            // The same picture again (most redraws): leave the view alone.
+            if (bmp !== shownArt) {
+                art.scaleType = ImageView.ScaleType.CENTER_CROP
+                art.setImageBitmap(bmp)
+                shownArt = bmp
+            }
         } else {
+            shownArt = null
             art.scaleType = ImageView.ScaleType.FIT_CENTER
             art.setImageDrawable(runCatching { activity.packageManager.getApplicationIcon(c.packageName) }.getOrNull())
         }

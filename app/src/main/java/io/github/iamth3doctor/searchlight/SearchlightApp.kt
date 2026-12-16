@@ -61,6 +61,7 @@ class SearchlightApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        io.github.iamth3doctor.searchlight.diag.UiLog.init(this) // stalls and island failures, kept for the Widget Center
         prefs = Prefs(this)
         io.github.iamth3doctor.searchlight.ui.FrostedDrawable.setGlassLevel(prefs.glassLevel)
         apps = AppRepository(this, prefs)

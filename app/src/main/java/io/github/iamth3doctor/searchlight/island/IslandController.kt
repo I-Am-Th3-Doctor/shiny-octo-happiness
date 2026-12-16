@@ -180,6 +180,19 @@ class IslandController(
         view.onSwipeSide = ::side
         view.onDismiss = { why -> front?.let { dismiss(it, why) } }
         view.onPlayPause = ::playPause
+        // A failure while drawing: deal with it after this frame, not inside it. Twice in a row
+        // and the island stays out of the way until its next change of state.
+        view.onDrawFailed = { e ->
+            main.post {
+                if (SystemClock.uptimeMillis() - lastFailure < RETRY_MS) {
+                    io.github.iamth3doctor.searchlight.diag.UiLog.error("Island draw failed again: hidden", e)
+                    view.visibility = View.GONE
+                    bubble.visibility = View.GONE
+                } else {
+                    failed("draw", e)
+                }
+            }
+        }
         bubble.setOnClickListener {
             val next = bubbleEntry ?: return@setOnClickListener
             pinned = next.key
@@ -220,6 +233,8 @@ class IslandController(
         stopRecording()
         main.removeCallbacks(tick)
         main.removeCallbacks(headsUpEnd)
+        main.removeCallbacks(mediaRender)
+        main.removeCallbacks(retry)
         expanded = false
     }
 
@@ -384,15 +399,21 @@ class IslandController(
 
     // ------------------------------------------------------------------ what it shows
 
-    /** Media changed (the tile's session, track or play state). */
+    /**
+     * Media changed (the tile's session, track or play state). Bursts of these (a player
+     * reporting several changes at once) make one redraw, on the next turn of the main loop.
+     */
     fun mediaChanged() {
         if (!started) return
-        // The session ended while docked: the tile goes back to the strip.
-        if (docked && music()?.mediaController == null) {
-            undock()
-            return
+        main.removeCallbacks(mediaRender)
+        main.post(mediaRender)
+    }
+
+    private val mediaRender = Runnable {
+        if (started) {
+            // The session ended while docked: the tile goes back to the strip.
+            if (docked && music()?.mediaController == null) undock() else render()
         }
-        render()
     }
 
     private fun collect(now: Long): List<Entry> {
@@ -426,7 +447,50 @@ class IslandController(
     private var shownStamp: String? = null
     private var mediaCard: IslandCards.Media? = null
 
+    /**
+     * Redraws the island. It can't take home down with it: anything that goes wrong in here is
+     * recorded ([UiLog]) and the island drops to the plain small pill, leaving the search bar,
+     * tiles and widgets alone.
+     */
     fun render() {
+        try {
+            renderNow()
+            summary = "island ${view.mode.name.lowercase()}, showing ${front?.kind?.name?.lowercase() ?: "nothing"}" +
+                (if (music()?.isPlaying == true) ", media playing" else "") + (if (docked) ", tile in the island" else "")
+        } catch (e: Throwable) {
+            failed("render", e)
+        }
+    }
+
+    private var lastFailure = 0L
+
+    /** What the island is doing, one line, for the UI watchdog's records (read off the main thread). */
+    @Volatile var summary = ""
+        private set
+
+    private fun failed(where: String, e: Throwable) {
+        io.github.iamth3doctor.searchlight.diag.UiLog.error("Island $where failed", e)
+        lastFailure = SystemClock.uptimeMillis()
+        try {
+            main.removeCallbacks(tick)
+            shownKey = null
+            mediaCard = null
+            bubble.visibility = View.GONE
+            view.setCarousel(0, 0, null, null)
+            view.setStubDot(false)
+            view.setMode(IslandView.Mode.MINIMAL, animate = false)
+        } catch (again: Throwable) {
+            // Not even the pill: out of the way entirely.
+            try { view.visibility = View.GONE } catch (ignored: Throwable) { }
+        }
+        // Try again in a while (a passing state, like a session going away mid-read).
+        main.removeCallbacks(retry)
+        main.postDelayed(retry, RETRY_MS)
+    }
+
+    private val retry = Runnable { render() }
+
+    private fun renderNow() {
         if (!started) return
         val now = System.currentTimeMillis()
         val all = collect(now)
@@ -534,7 +598,8 @@ class IslandController(
         // Live numbers tick: timers, stopwatches, a call's length, the track's position.
         val ticking = entries.any { it.kind == Kind.TIMER || (it.kind == Kind.CALL && (it.live?.since ?: 0L) > 0L) } ||
             (mode == IslandView.Mode.EXPANDED && (f.kind == Kind.MEDIA || f.kind == Kind.WEATHER)) || (btName != null && now < btUntil)
-        if (ticking) main.postDelayed(tick, if (mode == IslandView.Mode.EXPANDED && f.kind == Kind.MEDIA) 500L else 1000L - now % 1000 + 10)
+        // At most once a second, on the second (the media card's seek bar included).
+        if (ticking) main.postDelayed(tick, 1000L - now % 1000 + 10)
 
         // A new notification shows big for a moment, then shrinks to its app icon.
         val heads = IslandFeed.headsUp
@@ -628,7 +693,7 @@ class IslandController(
             Kind.MEDIA -> {
                 val c = music()?.mediaController
                 IslandView.Compact(
-                    picture = artBitmap(c)?.let { BitmapDrawable(activity.resources, it) } ?: c?.packageName?.let { appIcon(it) },
+                    picture = artDrawable(card = false) ?: c?.packageName?.let { appIcon(it) },
                     glyph = IslandView.Glyph.MUSIC,
                     text = c?.let { trackTitle(it) } ?: "",
                     media = true,
@@ -698,13 +763,12 @@ class IslandController(
         val content: View = when (e.kind) {
             Kind.MEDIA -> {
                 val c = music()?.mediaController
-                val art = artBitmap(c)
-                backdrop = art?.let { blurred(it) }
+                backdrop = artBlur()
                 val custom = c?.let { customActions(it) }.orEmpty()
                 val footer = if (docked) IslandCards.Button(str(R.string.island_back_to_strip)) { undock() }
                 else IslandCards.Button(activity.getString(R.string.island_open_app, label(c?.packageName))) { open(e) }
                 val m = cards.media(
-                    art = art?.let { BitmapDrawable(activity.resources, it) } ?: c?.packageName?.let { appIcon(it) },
+                    art = artDrawable(card = true) ?: c?.packageName?.let { appIcon(it) },
                     title = c?.let { trackTitle(it) } ?: "",
                     artist = c?.let { artist(it) } ?: "",
                     playing = c != null && isPlaying(c),
@@ -817,7 +881,7 @@ class IslandController(
 
     /** What makes an expanded card stale: a new track, a new message, play/pause flips. */
     private fun stampOf(e: Entry): String = when (e.kind) {
-        Kind.MEDIA -> music()?.mediaController?.let { "${trackTitle(it)}|${artist(it)}|${docked}|${it.playbackState?.customActions?.size}" } ?: ""
+        Kind.MEDIA -> music()?.mediaController?.let { "${trackTitle(it)}|${artist(it)}|${docked}|${music()?.playbackState?.customActions?.size}|${artDone}" } ?: ""
         Kind.TIMER -> "timer|${e.live?.actions?.map { it.title }}" // the clock ticks in place
         Kind.CALL -> e.live?.let { "${it.title}|${it.since}|${if (it.since > 0) (System.currentTimeMillis() - it.since) / 1000 else 0}" } ?: ""
         Kind.CHARGING -> "$level"
@@ -850,12 +914,12 @@ class IslandController(
     }
 
     private fun updateMedia(m: IslandCards.Media) {
-        val c = music()?.mediaController ?: return
-        val s = c.playbackState
+        val card = music() ?: return
+        val s = card.playbackState
         val playing = s?.state == PlaybackState.STATE_PLAYING
         m.play.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         m.wave.playing = playing
-        val duration = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val duration = card.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
         var position = s?.position ?: 0L
         if (playing && s != null && s.lastPositionUpdateTime > 0) {
             position += ((SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong()
@@ -1325,66 +1389,115 @@ class IslandController(
 
     // ------------------------------------------------------------------ media helpers
 
-    private fun isPlaying(c: MediaController) = c.playbackState?.state == PlaybackState.STATE_PLAYING
+    // All from the tile's snapshot of the session ([MusicCard.metadata], [MusicCard.playbackState]):
+    // no call into the player's process from here, however often the island redraws.
+    @Suppress("UNUSED_PARAMETER")
+    private fun isPlaying(c: MediaController) = music()?.isPlaying == true
 
     private fun trackTitle(c: MediaController): CharSequence {
-        val m = c.metadata
+        val m = music()?.metadata
         return m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: label(c.packageName)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun artist(c: MediaController): CharSequence {
-        val m = c.metadata
+        val m = music()?.metadata
         return m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: ""
     }
 
-    private fun artBitmap(c: MediaController?): Bitmap? {
-        val m = c?.metadata ?: return null
+    /** The session's artwork, full size (as the player sent it), from the tile's snapshot. */
+    private fun artBitmap(): Bitmap? {
+        val m = music()?.metadata ?: return null
         return m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
     }
 
-    private var colorFor: Bitmap? = null
-    private var colorOf: Int? = null
+    // The artwork, worked out once per picture on a background thread: a small copy to show
+    // (the player's can be a full-size video frame), its vivid colour and a blurred backdrop.
+    // Until it's done the island shows the app's icon and its usual colour.
+    private val artWorker = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "island-art").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    }
+    private var artFor: Bitmap? = null
+    private var artDone = false
+    private var artSmall: Bitmap? = null
+    // One drawable per place it shows (a drawable can't be in two views at once), each kept
+    // for the track so a redraw hands the view the same one.
+    private var artPill: Drawable? = null
+    private var artCard: Drawable? = null
+    private var artColorOf: Int? = null
+    private var artBlurOf: Bitmap? = null
 
-    /** The artwork's vivid colour (cached per picture). */
-    private fun artColor(): Int? {
-        val art = artBitmap(music()?.mediaController) ?: return null
-        if (art !== colorFor) {
-            colorFor = art
-            colorOf = try {
-                val small = Bitmap.createScaledBitmap(art, 16, 16, true)
-                val px = IntArray(16 * 16)
-                small.getPixels(px, 0, 16, 0, 0, 16, 16)
-                IslandModel.vivid(px)
-            } catch (e: Exception) { null }
+    /** Starts the work for a new picture; true once this picture's results are in. */
+    private fun artReady(): Boolean {
+        val big = artBitmap()
+        if (big !== artFor) {
+            artFor = big
+            artDone = false
+            artSmall = null
+            artPill = null
+            artCard = null
+            artColorOf = null
+            artBlurOf = null
+            if (big == null) return false
+            try {
+                artWorker.execute {
+                    val small = try { scaledArt(big, ART_PX) } catch (e: Throwable) { null }
+                    val color = try {
+                        val px = IntArray(16 * 16)
+                        Bitmap.createScaledBitmap(big, 16, 16, true).getPixels(px, 0, 16, 0, 0, 16, 16)
+                        IslandModel.vivid(px)
+                    } catch (e: Throwable) { null }
+                    val blur = try {
+                        val w = 48
+                        val h = 48
+                        val b = Bitmap.createScaledBitmap(big, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
+                        val px = IntArray(w * h)
+                        b.getPixels(px, 0, w, 0, 0, w, h)
+                        BoxBlur.blur(px, w, h, 4)
+                        b.setPixels(px, 0, w, 0, 0, w, h)
+                        b
+                    } catch (e: Throwable) { null }
+                    main.post {
+                        if (artFor !== big) return@post // the track moved on meanwhile
+                        artSmall = small
+                        artColorOf = color
+                        artBlurOf = blur
+                        artDone = true
+                        render()
+                    }
+                }
+            } catch (e: Exception) { /* shutting down */ }
         }
-        return colorOf
+        return artDone
     }
 
-    private var blurFor: Bitmap? = null
-    private var blurOf: Bitmap? = null
-
-    /** The artwork, small and blurred: the expanded card's backdrop. */
-    private fun blurred(art: Bitmap): Bitmap? {
-        if (art === blurFor) return blurOf
-        blurFor = art
-        blurOf = try {
-            val w = 48
-            val h = 48
-            val small = Bitmap.createScaledBitmap(art, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
-            val px = IntArray(w * h)
-            small.getPixels(px, 0, w, 0, 0, w, h)
-            BoxBlur.blur(px, w, h, 4)
-            small.setPixels(px, 0, w, 0, 0, w, h)
-            small
-        } catch (e: Exception) { null }
-        return blurOf
+    private fun scaledArt(big: Bitmap, max: Int): Bitmap {
+        val w = big.width
+        val h = big.height
+        if (w <= max && h <= max) return big
+        val k = max.toFloat() / maxOf(w, h)
+        return Bitmap.createScaledBitmap(big, (w * k).toInt().coerceAtLeast(1), (h * k).toInt().coerceAtLeast(1), true)
     }
+
+    /** The artwork to show in the pill or the open card (small), or null until it's ready. */
+    private fun artDrawable(card: Boolean): Drawable? {
+        if (!artReady()) return null
+        val bmp = artSmall ?: return null
+        return if (card) artCard ?: BitmapDrawable(activity.resources, bmp).also { artCard = it }
+        else artPill ?: BitmapDrawable(activity.resources, bmp).also { artPill = it }
+    }
+
+    /** The artwork's vivid colour, once worked out. */
+    private fun artColor(): Int? = if (artReady()) artColorOf else null
+
+    /** The artwork, small and blurred: the expanded card's backdrop, once worked out. */
+    private fun artBlur(): Bitmap? = if (artReady()) artBlurOf else null
 
     /** The player's own extra buttons (like, favourite, shuffle), up to two, with its own icons. */
     private fun customActions(c: MediaController): List<Pair<Drawable?, Pair<CharSequence, () -> Unit>>> {
-        val actions = c.playbackState?.customActions.orEmpty().take(2)
+        val actions = music()?.playbackState?.customActions.orEmpty().take(2)
         if (actions.isEmpty()) return emptyList()
         val res = try { activity.packageManager.getResourcesForApplication(c.packageName) } catch (e: Exception) { null }
         return actions.map { a ->
@@ -1441,6 +1554,10 @@ class IslandController(
         const val KEY_STATUS = "status"
         /** How long a dismissed notification can be brought back before it's cleared. */
         const val UNDO_MS = 1000L
+        /** After the island failed to draw, how long before it tries again. */
+        const val RETRY_MS = 5_000L
+        /** The largest side of the artwork the island keeps (px). */
+        const val ART_PX = 256
         /** The most notifications on the carousel at once (the newest). */
         const val MAX_NOTES = 8
         /** Room kept below the small pill, while busy, before the drawer's or results' content. */

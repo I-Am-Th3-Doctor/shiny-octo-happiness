@@ -223,6 +223,10 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     override fun onStart() {
         super.onStart()
+        // The main thread's heartbeat while home is in front: a stall of 2s or more is recorded
+        // with the stuck thread's stack, there and then (see the Widget Center's "UI log").
+        io.github.iamth3doctor.searchlight.diag.UiWatchdog.context = ::watchdogContext
+        io.github.iamth3doctor.searchlight.diag.UiWatchdog.start()
         rebuildCardsIfChanged()
         startCards()
         island.start()
@@ -284,6 +288,19 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         io.github.iamth3doctor.searchlight.iconpack.IconMotion.startPeriodic()
     }
 
+    /** What home was doing, for a stall's record (read on the watchdog's thread: a plain field). */
+    private fun watchdogContext(): String = if (::island.isInitialized) island.summary else ""
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        io.github.iamth3doctor.searchlight.diag.UiLog.note("Home window attached")
+    }
+
+    override fun onDetachedFromWindow() {
+        io.github.iamth3doctor.searchlight.diag.UiLog.note("Home window detached")
+        super.onDetachedFromWindow()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // The IME can only be shown once the window has focus; onResume is sometimes too early.
@@ -292,6 +309,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     override fun onStop() {
         super.onStop()
+        io.github.iamth3doctor.searchlight.diag.UiWatchdog.stop()
         island.stop()
         stopCards()
         widgets.stop()
