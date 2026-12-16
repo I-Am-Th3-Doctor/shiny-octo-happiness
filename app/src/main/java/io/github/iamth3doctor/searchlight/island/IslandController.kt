@@ -132,7 +132,7 @@ class IslandController(
         view.onLongPress = ::expandNow
         view.onSwipeUp = {
             when {
-                undoing != null -> commitDismiss()
+                undoing != null -> Unit // the undo pill runs its course
                 statusOpen -> statusOpen = false
                 expanded -> expanded = false
                 front != null -> collapsed = true
@@ -147,7 +147,7 @@ class IslandController(
             }
         }
         view.onSwipeSide = ::side
-        view.onDismiss = { front?.let(::dismiss) }
+        view.onDismiss = { why -> front?.let { dismiss(it, why) } }
         view.onPlayPause = ::playPause
         bubble.setOnClickListener {
             val next = bubbleEntry ?: return@setOnClickListener
@@ -170,6 +170,10 @@ class IslandController(
         startBluetooth()
         startRecording()
         place()
+        // Access on but the listener not connected (dropped, or just updated): ask for it again.
+        if (!IslandFeed.connected && androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(activity).contains(activity.packageName)) {
+            io.github.iamth3doctor.searchlight.media.MediaListenerService.rebind(activity)
+        }
         mediaChanged() // the session may have ended while home was away
         music()?.render() // its "minimize to the island" button follows canStart()
     }
@@ -376,7 +380,7 @@ class IslandController(
         if (prefs.islandNotifications) {
             val muted = prefs.islandMutedApps
             // Each one its own stop on the carousel, newest first.
-            IslandFeed.fresh.filter { it.pkg !in muted }.asReversed().take(MAX_NOTES)
+            IslandFeed.notes.filter { it.pkg !in muted }.take(MAX_NOTES)
                 .forEach { out += Entry(Item(Kind.NOTIFICATION, it.key), it.pkg, it) }
         }
         if (out.isEmpty() && prefs.islandIdle == IslandModel.Idle.WEATHER && activity.searchlight.weather.state.data != null) {
@@ -402,6 +406,7 @@ class IslandController(
         hidden.retainAll(keys)
         entries = IslandModel.order(all.filter { it.key !in hidden }.map { it.item }).mapNotNull { byKey[it.key] }
         if (arrived.any { it !in hidden }) collapsed = false
+        IslandFeed.queued = entries.count { it.kind == Kind.NOTIFICATION }
 
         val i = IslandModel.front(entries.map { it.item }, pinned, arrived)
         val f = entries.getOrNull(i)
@@ -724,7 +729,7 @@ class IslandController(
                 val col = cards.column()
                 cards.run {
                     // Dismiss: the corner, clear of the buttons and the reply box.
-                    val close = icon(activity.getDrawable(R.drawable.ic_close), str(R.string.island_dismiss), 36f) { dismiss(e) }.apply {
+                    val close = icon(activity.getDrawable(R.drawable.ic_close), str(R.string.island_dismiss), 36f) { dismiss(e, "X button") }.apply {
                         (layoutParams as android.widget.LinearLayout.LayoutParams).apply {
                             gravity = Gravity.TOP
                             marginStart = (8 * activity.resources.displayMetrics.density).toInt()
@@ -828,18 +833,15 @@ class IslandController(
         render()
     }
 
-    /** Sideways: the next activity; with only one, it's dismissed. */
+    /** Sideways: the next activity. Never a dismiss (that's its own, longer swipe). */
     private fun side(step: Int) {
-        if (undoing != null) { commitDismiss(); return }
+        if (undoing != null) return // the undo pill: it runs its course
         val f = front ?: return
-        if (entries.size > 1) {
-            val i = entries.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
-            pinned = entries[IslandModel.turn(i, entries.size, step)].key
-            carry = expanded // open stays open: the next one's full card
-            render()
-            return
-        }
-        dismiss(f)
+        if (entries.size < 2) return
+        val i = entries.indexOfFirst { it.key == f.key }.coerceAtLeast(0)
+        pinned = entries[IslandModel.turn(i, entries.size, step)].key
+        carry = expanded // open stays open: the next one's full card
+        render()
     }
 
     /**
@@ -848,17 +850,19 @@ class IslandController(
      * One that can't stays in the shade and just leaves the island. Calls, media, timers, alarms,
      * directions and live updates are never cancelled: the island only tucks them away.
      */
-    private fun dismiss(e: Entry) {
+    private fun dismiss(e: Entry, why: String) {
         if (undoing != null) commitDismiss()
         val l = e.live
         when {
             e.kind == Kind.NOTIFICATION && l != null && l.clearable -> {
                 undoing = l
+                undoWhy = why
                 hidden += e.key
                 main.removeCallbacks(dismissNow)
                 main.postDelayed(dismissNow, UNDO_MS)
             }
-            e.kind == Kind.NOTIFICATION -> e.live?.let { IslandFeed.seen(it.key) } ?: run { hidden += e.key }
+            e.kind == Kind.NOTIFICATION && l != null -> IslandFeed.dismiss(l, why) // can't be cleared: only leaves the island
+            e.kind == Kind.NOTIFICATION -> hidden += e.key
             e.kind == Kind.CHARGING || e.kind == Kind.WEATHER -> hidden += e.key
             e.kind == Kind.BLUETOOTH -> btUntil = 0
             else -> collapsed = true // still going: the small pill
@@ -869,6 +873,7 @@ class IslandController(
 
     /** A notification dismissed a moment ago, still in the shade while it can be undone. */
     private var undoing: IslandFeed.Live? = null
+    private var undoWhy = ""
     private val dismissNow = Runnable { commitDismiss() }
 
     /** The undo time's up (or something else happened): clear it from the shade now. */
@@ -876,7 +881,7 @@ class IslandController(
         val l = undoing ?: return
         undoing = null
         main.removeCallbacks(dismissNow)
-        IslandFeed.dismiss(l)
+        IslandFeed.dismiss(l, undoWhy)
         if (started) render()
     }
 
@@ -907,9 +912,9 @@ class IslandController(
                 val l = e.live
                 if (l != null) {
                     send(l.open)
-                    if (e.kind == Kind.NOTIFICATION) {
-                        if (l.autoCancel) IslandFeed.dismiss(l) else IslandFeed.seen(l.key)
-                    }
+                    // Opening never clears it: only an explicit dismiss does (the app may clear
+                    // it itself once read).
+                    if (e.kind == Kind.NOTIFICATION) IslandFeed.seen(l.key)
                 }
             }
         }
@@ -1233,6 +1238,8 @@ class IslandController(
                 val y = ev.rawY - loc[1]
                 routeDx = x.coerceIn(1f, (view.width - 1).toFloat()) - x
                 routeDy = y.coerceIn(1f, (view.height - 1).toFloat()) - y
+                // Begun beside the pill, not on it: a tap or a turn, never a dismiss.
+                view.touchFromEdge = routeDx != 0f || routeDy != 0f
             }
         }
         if (!routing) return Route.PASS

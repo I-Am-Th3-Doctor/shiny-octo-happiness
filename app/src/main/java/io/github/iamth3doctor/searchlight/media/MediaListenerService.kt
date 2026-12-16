@@ -20,14 +20,19 @@ import io.github.iamth3doctor.searchlight.island.IslandFeed
 class MediaListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
+        IslandFeed.connected = true
+        // Used only by IslandFeed.dismiss: an explicit dismiss in the island.
         IslandFeed.canceller = { key -> try { cancelNotification(key) } catch (e: Exception) { /* gone */ } }
-        recount(null)
+        recount(null) // everything already in the shade, not only what comes next
     }
 
     override fun onListenerDisconnected() {
+        IslandFeed.connected = false
         IslandFeed.canceller = null
         Badges.update(emptyMap())
         IslandFeed.clear()
+        // Ask to be bound again (Android drops listeners now and then, and on app updates).
+        rebind(this)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = recount(sbn)
@@ -44,5 +49,14 @@ class MediaListenerService : NotificationListenerService() {
             )
         }))
         IslandFeed.update(active.toList(), posted, packageName)
+    }
+
+    companion object {
+        /** Asks Android to bind the listener again, when access is on but it isn't connected. */
+        fun rebind(c: android.content.Context) {
+            try {
+                requestRebind(android.content.ComponentName(c, MediaListenerService::class.java))
+            } catch (e: Exception) { /* no access: nothing to rebind */ }
+        }
     }
 }

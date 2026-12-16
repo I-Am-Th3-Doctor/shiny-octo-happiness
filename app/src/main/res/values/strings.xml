@@ -880,5 +880,10 @@
     <string name="wc_island_headphones">Headphone battery</string>
     <string name="wc_island_headphones_on">On: shown when a headset connects</string>
     <string name="wc_island_headphones_off">Off: tap to allow Bluetooth access (only the headset\'s name and battery are read)</string>
+    <string name="wc_island_diag">Island diagnostics</string>
+    <string name="wc_island_diag_summary">Notification access: %1$s\nListener connected: %2$s\nNotifications in the shade: %3$d\nIn the island\'s queue: %4$d\nLast cleared by the island: %5$s\nTap to refresh.</string>
+    <string name="wc_island_diag_yes">yes</string>
+    <string name="wc_island_diag_no">no</string>
+    <string name="wc_island_diag_none">none</string>
     <string name="wc_island_video_help">Videos: an app that supports picture-in-picture puts itself there when you go home; the island carries its controls and opens the app, and never shows another app\'s video itself.</string>
 </resources>

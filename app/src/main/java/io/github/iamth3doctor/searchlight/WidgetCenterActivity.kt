@@ -269,6 +269,16 @@ class WidgetCenterActivity : Activity() {
             if (!btOn) requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), REQUEST_BLUETOOTH)
         }
         help(R.string.wc_island_video_help)
+        // Diagnostics: is the listener there, what's in the shade, what the island holds, and
+        // the last thing that cleared a notification. Tap it with access off to turn it on.
+        val feed = io.github.iamth3doctor.searchlight.island.IslandFeed
+        val access = androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        if (access && !feed.connected) io.github.iamth3doctor.searchlight.media.MediaListenerService.rebind(this)
+        fun yes(b: Boolean) = getString(if (b) R.string.wc_island_diag_yes else R.string.wc_island_diag_no)
+        row(getString(R.string.wc_island_diag), getString(R.string.wc_island_diag_summary,
+            yes(access), yes(feed.connected), feed.activeCount, feed.queued, feed.lastCancel ?: getString(R.string.wc_island_diag_none))) {
+            if (!access) io.github.iamth3doctor.searchlight.ui.Permissions.openNotificationListenerSettings(this) else render()
+        }
     }
 
     private fun idleLabel(i: io.github.iamth3doctor.searchlight.island.IslandModel.Idle) = when (i) {

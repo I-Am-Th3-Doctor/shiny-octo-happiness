@@ -16,7 +16,7 @@ import io.github.iamth3doctor.searchlight.island.IslandModel.Kind
  * and stopwatches, navigation, live updates (scores and the like), and new notifications.
  *
  * Read on the phone only, to show in the island while home is open; nothing is stored or sent
- * anywhere. Media notifications are skipped (media comes from the Music tile's own session).
+ * anywhere. Only [dismiss] ever clears a notification. Media notifications are skipped (media comes from the Music tile's own session).
  */
 object IslandFeed {
 
@@ -52,8 +52,12 @@ object IslandFeed {
     @Volatile var live: List<Live> = emptyList()
         private set
 
-    /** New notifications posted since the listener connected and not yet seen, newest last. */
-    @Volatile var fresh: List<Live> = emptyList()
+    /**
+     * Every notification in the shade the island may show, newest first: the shade is the
+     * source of truth, so they're all here from the moment the listener connects (not only new
+     * ones), and they stay until they leave the shade or are dismissed in the island.
+     */
+    @Volatile var notes: List<Live> = emptyList()
         private set
 
     /** A notification just arrived: shown big for a moment before it shrinks to its app icon. */
@@ -63,9 +67,21 @@ object IslandFeed {
     /** Cancels a notification (the listener service sets this while it's connected). */
     @Volatile var canceller: ((String) -> Unit)? = null
 
-    private val freshKeys = LinkedHashMap<String, Long>()
-    /** Notifications already shown as fresh (so a quiet update doesn't bring one back). */
+    // Diagnostics (Widget Center, Island): so a lost listener or a stray cancel shows itself.
+    /** The notification listener is connected now. */
+    @Volatile var connected = false
+    /** Notifications in the shade at the last update (all of them, any app). */
+    @Volatile var activeCount = 0
+    /** The island's queue of notifications at its last render (after muted apps). */
+    @Volatile var queued = 0
+    /** The last time the island cleared a notification: what asked, which app, when. */
+    @Volatile var lastCancel: String? = null
+
+    /** Dismissed in the island but can't be cleared: out of the island, still in the shade. */
+    private val putAway = HashSet<String>()
+    /** Notifications already seen (so a quiet update doesn't bring back the heads-up). */
     private val known = HashSet<String>()
+    private var parsedNotes: List<Live> = emptyList()
     private val listeners = LinkedHashSet<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
@@ -73,63 +89,74 @@ object IslandFeed {
     fun removeListener(l: () -> Unit) { listeners -= l }
 
     /**
-     * The listener's whole set of notifications, after [posted] arrived (or one was removed:
-     * null). A newly posted, alerting notification becomes fresh.
+     * The listener's whole set of notifications, after [posted] arrived (or one was removed, or
+     * the listener just connected: null). A newly posted, alerting notification gets the
+     * heads-up. Nothing here ever cancels anything.
      */
     fun update(active: List<StatusBarNotification>, posted: StatusBarNotification?, ownPkg: String) {
         val now = System.currentTimeMillis()
-        val parsed = active.mapNotNull { parse(it, now) }
+        val parsed = active.filter { it.packageName != ownPkg }.mapNotNull { parse(it, now) }
         main.post {
             val keys = active.mapTo(HashSet()) { it.key }
-            freshKeys.keys.retainAll(keys)
+            activeCount = active.size
             known.retainAll(keys)
+            putAway.retainAll(keys)
             var heads: String? = null
             if (posted != null && posted.packageName != ownPkg && notifiable(posted)) {
                 val alerting = posted.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE == 0 || posted.key !in known
-                if (alerting) {
-                    known += posted.key
-                    freshKeys.remove(posted.key)
-                    freshKeys[posted.key] = now
-                    heads = posted.key
-                }
+                if (alerting) heads = posted.key
             }
+            known += parsed.map { it.key }
             live = parsed.filter { it.kind != Kind.NOTIFICATION }
-            val notes = parsed.filter { it.kind == Kind.NOTIFICATION }.associateBy { it.key }
-            fresh = freshKeys.keys.mapNotNull { notes[it] }
-            if (heads != null && fresh.any { it.key == heads }) headsUp = heads
-            else if (headsUp != null && fresh.none { it.key == headsUp }) headsUp = null
+            parsedNotes = parsed.filter { it.kind == Kind.NOTIFICATION }.sortedByDescending { it.postedAt }
+            notes = parsedNotes.filter { it.key !in putAway }
+            if (heads != null && notes.any { it.key == heads }) headsUp = heads
+            else if (headsUp != null && notes.none { it.key == headsUp }) headsUp = null
             listeners.toList().forEach { it() }
         }
     }
 
     fun clear() = main.post {
         live = emptyList()
-        fresh = emptyList()
-        freshKeys.clear()
+        notes = emptyList()
+        parsedNotes = emptyList()
+        activeCount = 0
         known.clear()
         headsUp = null
         listeners.toList().forEach { it() }
     }
 
-    /** Seen in the island (opened, or swiped away from it): no longer fresh. */
+    /** Seen in the island (opened, answered): no longer the heads-up. It stays in the queue. */
     fun seen(key: String) {
-        freshKeys.remove(key)
-        fresh = fresh.filter { it.key != key }
-        if (headsUp == key) headsUp = null
+        if (headsUp != key) return
+        headsUp = null
         listeners.toList().forEach { it() }
     }
 
-    /** The heads-up moment is over: it shrinks to its app icon. */
+    /** The heads-up moment is over: it shrinks to its app icon (never cancelled). */
     fun headsUpDone() {
         if (headsUp == null) return
         headsUp = null
         listeners.toList().forEach { it() }
     }
 
-    /** Swiped away: gone from the island, and from the shade when it can be cleared. */
-    fun dismiss(item: Live) {
-        if (item.clearable) canceller?.invoke(item.key)
-        seen(item.key)
+    /**
+     * The one place the island clears a notification, and only for an explicit dismiss ([why]:
+     * the X, a swipe): cleared from the shade when it can be; one that can't is only put away
+     * from the island.
+     */
+    fun dismiss(item: Live, why: String) {
+        val cancel = canceller
+        if (item.clearable && cancel != null) {
+            cancel(item.key)
+            lastCancel = "$why · ${item.pkg} · ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM).format(java.util.Date())}"
+        } else {
+            putAway += item.key
+        }
+        // Out of the island now; the shade's own update confirms it a moment later.
+        notes = notes.filter { it.key != item.key }
+        if (headsUp == item.key) headsUp = null
+        listeners.toList().forEach { it() }
     }
 
     // ------------------------------------------------------------------ reading a notification
