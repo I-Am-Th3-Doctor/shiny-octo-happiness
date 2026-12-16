@@ -149,9 +149,11 @@ class TapZones(private val svc: OverlayService) {
         Haptics.tick(svc)
         val lp = params[z] ?: return
         val d = svc.env.value.density
+        // Open right where the zone was tapped.
+        val at = dev.searchlight.lookout.ui.PillAnchor((lp.x + lp.width / 2f) / d, lp.y / d, lp.width / d, lp.height / d)
         when (a) {
-            SummonAction.SEARCH -> svc.toggleSearch()
-            SummonAction.TOP_SIX -> svc.toggleTopSix((lp.x + lp.width / 2f) / d, (lp.y + lp.height / 2f) / d)
+            SummonAction.SEARCH -> svc.toggleSearch(at)
+            SummonAction.TOP_SIX -> svc.toggleTopSix(at)
             SummonAction.NONE -> {}
         }
     }

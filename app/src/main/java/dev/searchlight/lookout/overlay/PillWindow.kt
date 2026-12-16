@@ -108,7 +108,7 @@ class PillWindow(private val svc: OverlayService) {
                 val guide by UiFlags.alignGuide.collectAsState()
                 val b by back.collectAsState()
                 PillHost(g, v, guide,
-                    onTap = { svc.toggleSearch() },
+                    onTap = { svc.toggleSearch(svc.pillAnchor()) },
                     onSize = ::requestSize,
                     onHaptic = { Haptics.tick(svc) },
                     onOpenSource = { svc.openMediaSource(it) },

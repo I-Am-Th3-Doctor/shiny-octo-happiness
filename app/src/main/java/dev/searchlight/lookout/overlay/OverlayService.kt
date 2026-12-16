@@ -296,8 +296,7 @@ class OverlayService : AccessibilityService() {
             val e = _env.value
             when (a) {
                 dev.searchlight.lookout.data.SummonAction.SEARCH -> toggleSearch()
-                dev.searchlight.lookout.data.SummonAction.TOP_SIX ->
-                    toggleTopSix(e.bounds.width() / 2f / e.density, e.bounds.height() / 2f / e.density)
+                dev.searchlight.lookout.data.SummonAction.TOP_SIX -> toggleTopSix()
                 dev.searchlight.lookout.data.SummonAction.NONE -> return false
             }
             true
@@ -506,13 +505,26 @@ class OverlayService : AccessibilityService() {
 
     fun closeSearch() { search?.close() }
 
-    /** The top-six apps panel, peeling out of Juice at ([xDp], [yDp]). A second call closes it. */
-    fun toggleTopSix(xDp: Float, yDp: Float) {
+    /** The island's rect as an anchor (dp). */
+    fun pillAnchor(): dev.searchlight.lookout.ui.PillAnchor {
+        val d = _env.value.density
+        val r = pillRectPx()
+        return dev.searchlight.lookout.ui.PillAnchor(r[0] / d, r[1] / d, r[2] / d, r[3] / d, source = dev.searchlight.lookout.ui.AnchorSource.ISLAND)
+    }
+
+    /** For triggers with no tap point (QS tile, accessibility button, assistant, two-finger): the bubble if it's showing, else the island. */
+    fun summonAnchor(): dev.searchlight.lookout.ui.PillAnchor = juice?.anchorIfShown() ?: pillAnchor()
+
+    fun reanchor(src: dev.searchlight.lookout.ui.AnchorSource): dev.searchlight.lookout.ui.PillAnchor =
+        if (src == dev.searchlight.lookout.ui.AnchorSource.ISLAND) pillAnchor() else summonAnchor()
+
+    /** The top-six panel, opening as a compact card at [from] (default: the bubble). A second call closes it. */
+    fun toggleTopSix(from: dev.searchlight.lookout.ui.PillAnchor? = null) {
         topSix?.let { it.close(); return }
         if (phase.value != OverlayPhase.RUNNING) return
         search?.close()
         Haptics.open(this)
-        topSix = Diag.guard(Step.SEARCH) { TopSixWindow(this, dev.searchlight.lookout.ui.TopSixAnchor(xDp, yDp)).also { it.attach() } }
+        topSix = Diag.guard(Step.SEARCH) { TopSixWindow(this, from ?: summonAnchor()).also { it.attach() } }
         if (topSix != null) _env.update { it.copy(topSixOpen = true) }
         Diag.info(if (topSix != null) "Top six opened from Juice" else "Top six failed to open")
     }

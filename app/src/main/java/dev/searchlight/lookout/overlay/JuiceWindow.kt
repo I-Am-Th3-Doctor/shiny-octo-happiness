@@ -276,8 +276,12 @@ class JuiceWindow(private val svc: OverlayService) {
         val d = svc.env.value.density
         val owl = prefs.bubbleCharacter == dev.searchlight.lookout.data.BubbleCharacter.OWL
         return dev.searchlight.lookout.ui.PillAnchor((params.x + visibleW / 2f) / d, params.y / d, visibleW / d, sizePx / d,
-            startColor = if (owl) (dev.searchlight.lookout.ui.OwlPalette.of(prefs.owlColorway).body.toArgb().toLong() and 0xFFFFFFFFL) else 0xFFF2A900)
+            startColor = if (owl) (dev.searchlight.lookout.ui.OwlPalette.of(prefs.owlColorway).body.toArgb().toLong() and 0xFFFFFFFFL) else 0xFFF2A900,
+            source = dev.searchlight.lookout.ui.AnchorSource.BUBBLE)
     }
+
+    /** The bubble's anchor if it's on screen now, for triggers that have no tap point of their own. */
+    fun anchorIfShown(): dev.searchlight.lookout.ui.PillAnchor? = if (attached && visible.value) bubbleAnchor() else null
 
     private fun tapped() {
         wake()
@@ -297,7 +301,7 @@ class JuiceWindow(private val svc: OverlayService) {
             root.postDelayed(unlight, 120)
             val d = svc.env.value.density
             Triggers.fired(Trigger.BUBBLE, if (need == 2) "double tap" else "triple tap", "top six")
-            svc.toggleTopSix((params.x + visibleW / 2f) / d, (params.y + sizePx / 2f) / d)
+            svc.toggleTopSix(bubbleAnchor())
             return
         }
         root.postDelayed(resolveTaps, prefs.tapWindowMs.toLong().coerceIn(150L, 500L))

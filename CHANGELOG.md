@@ -2,6 +2,16 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — Search opens where you tap
+
+- Search is now a **compact Now Bar-style card** (field + ~5 results, ≤85% of the screen wide, fully rounded, soft shadow, light scrim) that **opens out of the bubble at its current spot** instead of dropping from the top of the screen.
+- Left/right edge: grows inward from that edge. Middle: centred on the bubble. Near the bottom: grows upward. Clamped inside the screen at corners.
+- Grows smoothly only as results come in, up to ~60% of the screen, then scrolls inside. On-screen search results live in the same card.
+- Keyboard: the card moves up only as far as needed to stay above it.
+- Close by tapping outside, swiping the card back toward the bubble, or Back: it collapses into the bubble.
+- The **top-six panel** follows the same rules as a compact grid card.
+- Tap zones open it at the zone; the island at the island; QS tile, accessibility button, assistant and two-finger tap at the bubble (else the island). Cover screen gets a proportionally smaller card; fold/unfold or rotation re-anchors to the bubble on the new screen.
+
 ## 0.1.x — On-screen search (opt-in)
 
 - **New, off by default:** *Sources › On-screen search*. A plain-language disclosure shows on first enable and can be reread anytime.

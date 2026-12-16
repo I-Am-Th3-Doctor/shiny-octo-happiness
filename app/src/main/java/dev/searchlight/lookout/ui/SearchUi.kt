@@ -1,5 +1,6 @@
 package dev.searchlight.lookout.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -135,14 +136,17 @@ import kotlin.math.roundToInt
 @Immutable
 data class PillAnchor(
     val centerX: Float, val top: Float, val w: Float, val h: Float,
-    /** Where the card's top ends up; differs from [top] when search peels out of the bubble. */
-    val settleTop: Float = top,
     /** The colour the card starts as (the bubble's body); null = the island's. */
     val startColor: Long? = null,
+    /** What was tapped, so a fold/rotation can re-anchor to the same thing on the new screen. */
+    val source: AnchorSource = AnchorSource.OTHER,
 )
 
+enum class AnchorSource { BUBBLE, ISLAND, OTHER }
+
 /**
- * The pill "peels" open downward into the search card. [closing] runs the reverse spring,
+ * Search opens as a compact card out of the activation point (bubble, zone or island) — see
+ * [AnchoredCard] — and collapses back into it. [closing] runs the reverse spring,
  * then [onClosed] fires so the host can remove the window.
  */
 @Composable
@@ -161,67 +165,24 @@ fun SearchScreen(
             onClosed()
         }
     }
-    val pv = p.value
-    val pc = pv.coerceIn(0f, 1f)
-    val scheme = MaterialTheme.colorScheme
-    val pillColors = LocalPillColors.current
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxW = maxWidth
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.34f * pc))
-                .pointerInput(Unit) { detectTapGestures { onRequestClose() } }
-                .pointerInput(Unit) {
-                    var total = 0f
-                    detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = {
-                        if (total < -40.dp.toPx()) onRequestClose()
-                    }) { _, d -> total += d }
-                },
-        )
-        Box(Modifier.fillMaxSize().imePadding()) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val avail = maxHeight
-                val cardW = min(maxW - 24.dp, 560.dp)
-                val width = lerp(anchor.w.dp, cardW, pv)
-                val targetCx = anchor.centerX.dp.coerceIn(cardW / 2 + 12.dp, maxW - cardW / 2 - 12.dp)
-                val cx = lerp(anchor.centerX.dp, targetCx, pv)
-                val top = lerp(anchor.top.dp, anchor.settleTop.dp, pv)
-                val maxCardH = (avail - anchor.settleTop.dp - 12.dp).coerceAtLeast(anchor.h.dp + 60.dp)
-                val corner = lerp((minOf(anchor.w, anchor.h) / 2).dp, 28.dp, pc)
-                val shape = RoundedCornerShape(corner)
-                val bg = lerpColor(anchor.startColor?.let { Color(it) } ?: pillColors.bg, scheme.surfaceContainer, pc)
-                Box(
-                    Modifier
-                        .offset(x = cx - width / 2, y = top)
-                        .width(width)
-                        .clip(shape)
-                        .background(bg)
-                        // Swallow taps on blank card areas so they don't reach the dismiss scrim.
-                        .pointerInput(Unit) { detectTapGestures { } }
-                        .layout { measurable, constraints ->
-                            val pl = measurable.measure(constraints.copy(minHeight = 0))
-                            val hPx = (anchor.h.dp.toPx() + (pl.height - anchor.h.dp.toPx()) * pv).roundToInt().coerceAtLeast(1)
-                            layout(pl.width, hPx) { pl.place(0, 0) }
-                        },
-                ) {
-                    Column(
-                        Modifier
-                            .heightIn(max = maxCardH)
-                            .graphicsLayer { alpha = ((pv - 0.28f) / 0.72f).coerceIn(0f, 1f) },
-                    ) {
-                        SearchHeader(anchor, controller, onRequestClose)
-                        Results(controller, Modifier.weight(1f, fill = false))
-                    }
-                }
-            }
+    val q by controller.query.collectAsState()
+    // Compact at first (field + about five rows); grows as results come in, up to ~60% of the screen.
+    AnchoredCard(
+        anchor = anchor,
+        progress = p.value,
+        maxWidth = 520.dp,
+        maxHeight = { h -> if (q.isEmpty()) androidx.compose.ui.unit.min(h * 0.6f, 64.dp + 60.dp * 5) else h * 0.6f },
+        onRequestClose = onRequestClose,
+    ) {
+        Column(Modifier.animateContentSize(spring(dampingRatio = 0.9f, stiffness = 420f))) {
+            SearchHeader(controller)
+            Results(controller, Modifier.weight(1f, fill = false))
         }
     }
 }
 
 @Composable
-private fun SearchHeader(anchor: PillAnchor, controller: SearchController, onRequestClose: () -> Unit) {
+private fun SearchHeader(controller: SearchController) {
     val scheme = MaterialTheme.colorScheme
     val q by controller.query.collectAsState()
     val result by controller.result.collectAsState()
@@ -234,19 +195,10 @@ private fun SearchHeader(anchor: PillAnchor, controller: SearchController, onReq
         keyboard?.show()
     }
     val torchOn by Torch.on.collectAsState()
-    Column(
-        Modifier.pointerInput(Unit) {
-            var total = 0f
-            detectVerticalDragGestures(onDragStart = { total = 0f }, onDragEnd = {
-                if (total < -36.dp.toPx()) onRequestClose()
-            }) { _, d -> total += d }
-        },
-    ) {
-        // The strip the camera cutout sits in.
-        Spacer(Modifier.height((anchor.h + 2f).dp))
+    Column {
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, bottom = 6.dp).height(52.dp)
-                .clip(RoundedCornerShape(18.dp)).background(scheme.surfaceContainerHighest),
+            Modifier.fillMaxWidth().padding(8.dp).height(50.dp)
+                .clip(RoundedCornerShape(25.dp)).background(scheme.surfaceContainerHighest),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Search, null, tint = scheme.primary, modifier = Modifier.padding(start = 14.dp, end = 10.dp))
@@ -540,7 +492,7 @@ private fun CategoryTabs(row: TabsRow, c: SearchController) {
                     selectedContentColor = scheme.primary, unselectedContentColor = scheme.onSurfaceVariant)
             }
         }
-        HorizontalPager(pager, Modifier.fillMaxWidth().height(360.dp)) { page ->
+        HorizontalPager(pager, Modifier.fillMaxWidth().height(300.dp)) { page ->
             LazyVerticalGrid(GridCells.Adaptive(78.dp), Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                 gridItems(row.tabs[page].second, key = { it.key }) { app ->
                     Column(

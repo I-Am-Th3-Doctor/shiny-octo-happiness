@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,9 +50,6 @@ import dev.searchlight.lookout.LookoutApp
 import dev.searchlight.lookout.search.AppEntry
 import kotlin.math.abs
 
-/** Where the panel peels out of: Juice's centre on screen, in dp. */
-data class TopSixAnchor(val x: Float, val y: Float)
-
 object TopSix {
     /**
      * The six apps: the ones you picked, else the ones you open most from Lookout (its own
@@ -81,12 +79,13 @@ object TopSix {
 }
 
 /**
- * The top-six panel: six app icons in a card that peels out of Juice (the same spring and scrim
- * as search's peel). Tap an app: it opens and the panel closes. Tap outside, swipe, or Back: it
- * closes.
+ * The top-six panel: a compact grid card that opens at the bubble (or zone) with the same rules
+ * as search — inward from an edge, clamped to the screen, flipping upward near the bottom — and
+ * collapses back into it. Tap an app: it opens and the panel closes. Tap outside, swipe the card
+ * toward the bubble, or Back: it closes.
  */
 @Composable
-fun TopSixPanel(anchor: TopSixAnchor, closing: Boolean, onRequestClose: () -> Unit, onClosed: () -> Unit, onLaunch: (AppEntry) -> Unit) {
+fun TopSixPanel(anchor: PillAnchor, closing: Boolean, onRequestClose: () -> Unit, onClosed: () -> Unit, onLaunch: (AppEntry) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = remember { Animatable(0f) }
     LaunchedEffect(closing) {
@@ -94,48 +93,14 @@ fun TopSixPanel(anchor: TopSixAnchor, closing: Boolean, onRequestClose: () -> Un
         else { p.animateTo(0f, spring(dampingRatio = 1f, stiffness = 650f)); onClosed() }
     }
     val apps = remember { TopSix.apps(ctx) }
-    val pv = p.value
-    val pc = pv.coerceIn(0f, 1f)
     val scheme = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxW = maxWidth
-        val maxH = maxHeight
-        Box(
-            Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.34f * pc))
-                .pointerInput(Unit) { detectTapGestures { onRequestClose() } }
-                .pointerInput(Unit) {
-                    var dx = 0f; var dy = 0f
-                    detectDragGestures(onDragStart = { dx = 0f; dy = 0f }, onDragEnd = {
-                        if (abs(dx) > 48.dp.toPx() || abs(dy) > 48.dp.toPx()) onRequestClose()
-                    }) { _, d -> dx += d.x; dy += d.y }
-                },
-        )
-        val cardW = min(maxW - 32.dp, 340.dp)
-        val cardH = 232.dp
-        // Peels from Juice towards the middle of the screen, staying on it.
-        val cx = (anchor.x.dp + (maxW / 2 - anchor.x.dp) * pc)
-        val cy = anchor.y.dp.coerceIn(cardH / 2 + 24.dp, maxH - cardH / 2 - 24.dp)
-        val sx = 0.12f + 0.88f * pc
-        Box(
-            Modifier
-                .offset(x = cx - cardW / 2, y = cy - cardH / 2)
-                .size(cardW, cardH)
-                .graphicsLayer {
-                    scaleX = sx; scaleY = 0.2f + 0.8f * pc; alpha = pc
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (anchor.x.dp < maxW / 2) 0f else 1f, 0.5f)
-                }
-                .clip(RoundedCornerShape(28.dp))
-                .background(scheme.surfaceContainer)
-                .pointerInput(Unit) { detectTapGestures { } },
-        ) {
-            Column(Modifier.fillMaxSize().padding(16.dp)) {
-                Text("Top six", color = scheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-                apps.chunked(3).forEach { row ->
-                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        row.forEach { a -> AppCell(a, Modifier.weight(1f)) { onLaunch(a) } }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
+    AnchoredCard(anchor, p.value, maxWidth = 340.dp, maxHeight = { h -> h * 0.6f }, onRequestClose = onRequestClose) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Text("Top six", color = scheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            apps.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth().height(92.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    row.forEach { a -> AppCell(a, Modifier.weight(1f).fillMaxHeight()) { onLaunch(a) } }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

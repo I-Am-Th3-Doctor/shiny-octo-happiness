@@ -9,15 +9,15 @@ import dev.searchlight.lookout.LookoutApp
 import dev.searchlight.lookout.system.Diag
 import dev.searchlight.lookout.system.Haptics
 import dev.searchlight.lookout.ui.LookoutTheme
-import dev.searchlight.lookout.ui.TopSixAnchor
+import dev.searchlight.lookout.ui.PillAnchor
 import dev.searchlight.lookout.ui.TopSixPanel
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Full-screen window for the top-six panel, over other apps like search. Focusable only so Back
+ * Window for the top-six card (it spans the screen only so a tap outside closes it), over other apps like search. Focusable only so Back
  * closes it (it has no text field, so no keyboard comes up).
  */
-class TopSixWindow(private val svc: OverlayService, private val anchor: TopSixAnchor) {
+class TopSixWindow(private val svc: OverlayService, private val anchor: PillAnchor) {
     private val owner = OverlayOwner()
     private val root = OverlayRoot(svc) { close() }
     private val compose = ComposeView(svc)
