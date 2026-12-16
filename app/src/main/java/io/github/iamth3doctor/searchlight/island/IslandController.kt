@@ -128,7 +128,7 @@ class IslandController(
         render()
     }
 
-    /** Turning the carousel with the card open: the next one opens too.
+    /** Turning the carousel with the card open: the next one opens too. */
     private var carry = false
     /** Nothing going on and the idle pill was tapped: the status card. */
     private var statusOpen = false
