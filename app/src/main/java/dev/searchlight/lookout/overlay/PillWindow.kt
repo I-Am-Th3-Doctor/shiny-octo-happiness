@@ -92,13 +92,14 @@ class PillWindow(private val svc: OverlayService) {
     private val jobs = mutableListOf<Job>()
     private val prefs get() = LookoutApp.prefs
 
+    fun insetsNow(): WindowInsets? = root.rootWindowInsets
+
     fun attach() {
         root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         owner.start(root)
         // Full-screen / keyboard detection from our own window's inset state.
         root.setOnApplyWindowInsetsListener { _, insets ->
-            svc.setStatusBarVisible(insets.isVisible(WindowInsets.Type.statusBars()))
-            svc.setImeVisible(insets.isVisible(WindowInsets.Type.ime()))
+            svc.reportInsets("island", insets)
             insets
         }
         compose.setContent {

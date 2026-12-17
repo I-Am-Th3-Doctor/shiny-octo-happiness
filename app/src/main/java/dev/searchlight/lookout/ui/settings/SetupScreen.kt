@@ -80,13 +80,16 @@ private fun ago(t: Long): String {
 
 private fun juiceReport(): String {
     val svc = OverlayService.instance
-    val st = svc?.juiceStatus() ?: return "Bubble: no window"
+    val slog = dev.searchlight.lookout.system.ServiceLog.entries.value.takeLast(6).joinToString("; ") { "${dev.searchlight.lookout.system.ServiceLog.fmt(it.at)} ${if (it.on) "ON" else "OFF"} (${it.source})" }
+    if (svc == null) return "Service: OFF. Log: ${slog.ifEmpty { "none" }}"
+    val st = svc.juiceStatus() ?: return "Service: ON. Bubble: no window — ${svc.bubbleError ?: "no error recorded"}. Log: $slog"
+    val rules = st.rules.joinToString("; ") { "${it.name}=${if (it.active) "HIDING" else "ok"} (${it.detail})" }
     val trig = dev.searchlight.lookout.system.Triggers.last.value.values.joinToString("; ") { "${it.trigger.title}: ${it.saw}→${it.result ?: it.did} over ${it.over} ${ago(it.at)}" }
     val zones = svc.zoneStatus().joinToString("; ") { "${it.zone.key}: attached=${it.attached} active=${it.active} ${it.x},${it.y} ${it.w}x${it.h} off=${it.inactiveBecause}" }
     val g = OverlayService.gestures.value
     val sf = OverlayService.surface.value
     val surf = sf?.let { "${it.what} from ${it.from} ${ago(it.requestedAt)}: ${it.outcome} at ${it.anchor} drawn=${if (it.drawnAt > 0) "${it.drawnAt - it.requestedAt}ms" else "no"} closed=${it.closedBy.ifEmpty { "open" }}" } ?: "none"
-    return "Triggers: ${trig.ifEmpty { "none fired yet" }}\nLast surface: $surf\nA11y button: ${OverlayService.button.value} shortcutAssigned=${svc.shortcutAssigned()}\nZones: $zones\nTwo-finger: requested=${g.requested} touchExploration=${g.touchExploration} last=${g.lastGesture} display=${g.lastDisplay} note=${g.note}\n" +
+    return "Service: ON. Log: $slog\nHide rules: $rules\nInsets: ${svc.insetReportsText()}\nStored: ${st.storedSide} ${st.storedY}% (${st.screen})\nTriggers: ${trig.ifEmpty { "none fired yet" }}\nLast surface: $surf\nA11y button: ${OverlayService.button.value} shortcutAssigned=${svc.shortcutAssigned()}\nZones: $zones\nTwo-finger: requested=${g.requested} touchExploration=${g.touchExploration} last=${g.lastGesture} display=${g.lastDisplay} note=${g.note}\n" +
         "Bubble: ${st.character} screen=${st.screen} display=${st.displayId} edge=${if (st.onRight) "right" else "left"} visibleW=${st.visibleW} peek=${st.peekPx} resting=${st.resting} " +
         "attached=${st.attached} type=${st.windowType} shown=${st.shown} forced=${st.forced} " +
         "hidden=${st.hiddenBecause} params=${st.x},${st.y} size=${st.size} screen=${st.screenW}x${st.screenH} (${st.screenSource}) " +
@@ -100,7 +103,8 @@ private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
     val st = svc?.juiceStatus()
     if (svc == null || st == null) {
         StatusRow(null, "Bubble window", Mark.FAIL,
-            if (svc == null) "The service isn't running." else "The bubble's window wasn't created — see “Overlay start-up” below.", null, null)
+            if (svc == null) "The service is OFF, so there's no bubble. Re-enable it under “Lookout service” above."
+            else "The bubble's window couldn't be added: ${svc.bubbleError ?: "no error recorded"}. Retrying automatically (1 s, 3 s, 10 s, 30 s); Retry overlay below tries again now.", null, null)
         return
     }
     StatusRow(null, "Character", Mark.OK,
@@ -119,10 +123,21 @@ private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
     StatusRow(null, "Visible now",
         when { st.forced -> Mark.TODO; st.shown -> Mark.OK; else -> Mark.OPTIONAL },
         when {
-            st.forced -> "Forced visible for testing (hide rules ignored)"
+            st.forced -> "Forced visible for testing (hide rules ignored" + (if (st.hiddenBecause.isNotEmpty()) "; without forcing it would be hidden: ${st.hiddenBecause.joinToString("; ")}" else "") + ")"
             st.shown -> "Showing"
-            else -> "Hidden by a rule: " + st.hiddenBecause.joinToString("; ") + ". While hidden he can't be tapped."
+            else -> "Hidden for ${(System.currentTimeMillis() - st.hiddenSince) / 1000}s by: " + st.hiddenBecause.joinToString("; ") + ". While hidden it can't be tapped."
         }, null, null)
+    // Every hide rule, so a stuck one is obvious: name, whether it's hiding the bubble now, the signal.
+    st.rules.forEach { r ->
+        StatusRow(null, "Rule: ${r.name}", if (r.active) Mark.FAIL else Mark.OK, (if (r.active) "HIDING — " else "not hiding — ") + r.detail +
+            (if (r.live && r.active) " (re-checked every 2 s while it hides the bubble)" else ""), null, null)
+    }
+    StatusRow(null, "Full-screen / keyboard signals", Mark.UNKNOWN, svc.insetReportsText(), null, null)
+    StatusRow(null, "Never-invisible checks", if (st.restAlpha >= 0.2f && st.peekPx < st.size && st.visibleOnScreen != false) Mark.OK else Mark.FAIL,
+        "Opacity at rest ${(st.restAlpha.coerceIn(0.2f, 1f) * 100).toInt()}% (min 20%) · window alpha ${(st.windowAlpha * 100).toInt()}% (0 only while a rule hides it) · edge peek ${st.peekPx}px of ${st.size}px (max 60%) · on screen: ${st.visibleOnScreen ?: "unknown"}", null, null)
+    StatusRow(null, "Stored position (${st.screen})", Mark.OK,
+        "${st.storedSide} edge, ${st.storedY}% down — the one position used for normal display, force-show and after re-enabling. Now on the ${if (st.onRight) "right" else "left"}.", null, null)
+    if (st.history.isNotEmpty()) Note("Recent show/hide:\n" + st.history.reversed().joinToString("\n") { (t, m) -> "${ago(t)}: $m" })
     StatusRow(null, "Touches", if (st.lastTouchAt > 0) Mark.OK else Mark.UNKNOWN,
         "Last touch ${ago(st.lastTouchAt)} · last tap ${ago(st.lastTapAt)}. Tap the bubble over another app, come back, and check this changed.", null, null)
     val last by dev.searchlight.lookout.system.Triggers.last.collectAsState()
@@ -356,6 +371,21 @@ fun SetupScreen() {
     val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
 
     Note("Status refreshes every second. Work top to bottom; the first step that isn't OK is the one that's failing.")
+
+    SectionTitle("Lookout service")
+    Card {
+        val slog by dev.searchlight.lookout.system.ServiceLog.entries.collectAsState()
+        val since = slog.lastOrNull()
+        StatusRow(null, if (running) "Service is ON" else "Service is OFF", if (running) Mark.OK else Mark.FAIL,
+            when {
+                running -> "Running" + (since?.takeIf { it.on }?.let { " since ${dev.searchlight.lookout.system.ServiceLog.fmt(it.at)}" } ?: "") + ". The owl is drawn by this service."
+                enabled -> "Switched on in Android's settings but not running (crashed or not bound yet) — the owl can't show. See “Last crash” below."
+                else -> "Switched off — the owl can't show while it's off" + (since?.takeIf { !it.on }?.let { ". Turned off ${dev.searchlight.lookout.system.ServiceLog.fmt(it.at)}: ${it.source}" } ?: "")
+            }, if (running) null else "Re-enable") { ctx.openServicePage() }
+        Note("Android's floating accessibility button (and the volume-key shortcut) switch this service on and off. It isn't a search button: tapping the owl is. If the owl vanished after you pressed the floating button, the service was switched off — re-enable it above.")
+        if (slog.isEmpty()) Note("No on/off changes recorded yet.")
+        else Note(slog.takeLast(8).reversed().joinToString("\n") { "${dev.searchlight.lookout.system.ServiceLog.fmt(it.at)} — ${if (it.on) "ON" else "OFF"}: ${it.source}" })
+    }
 
     Card {
         StatusRow(1, "Restricted settings",

@@ -50,6 +50,22 @@ data class OverlayEnv(
     val displayId: Int = Display.DEFAULT_DISPLAY,
 )
 
+/** One window's report of the status bar and keyboard, tied to the app in front when it came. */
+data class InsetReport(val status: Boolean, val ime: Boolean, val fg: String?, val at: Long) {
+    companion object {
+        /**
+         * (status bar shown, keyboard up) for the app now in front. Only reports made while that
+         * app was in front count; with none, assume shown/down (fail open: a visible bubble over a
+         * video beats a bubble that never comes back). Status bar counts as hidden only if every
+         * fresh report agrees; the keyboard is up if any fresh report says so.
+         */
+        fun combine(reports: Collection<InsetReport>, fg: String?): Pair<Boolean, Boolean> {
+            val fresh = reports.filter { it.fg == fg }
+            return (fresh.isEmpty() || fresh.any { it.status }) to fresh.any { it.ime }
+        }
+    }
+}
+
 /** Where the overlay is in its start-up, for the Setup screen. */
 enum class OverlayPhase { STARTING, WAITING_FOR_PERMISSION, RUNNING, SAFE_MODE, FAILED }
 
@@ -161,6 +177,7 @@ class OverlayService : AccessibilityService() {
             instance = this
             phase.value = OverlayPhase.STARTING
             Diag.step(Step.SERVICE, State.OK, "bound by the system")
+            dev.searchlight.lookout.system.ServiceLog.log(true, "Android started the service")
             wm = getSystemService(WindowManager::class.java)
             ignored = buildSet {
                 add(packageName); add("com.android.systemui"); add("android")
@@ -383,7 +400,9 @@ class OverlayService : AccessibilityService() {
         Diag.markOverlayStart()
         Diag.guard(Step.METRICS) { updateMetrics() }
         pill = Diag.guard(Step.PILL, "type=${typeName()}") { PillWindow(this).also { it.attach() } }
-        juice = Diag.guard(Step.JUICE, "type=${typeName()}") { JuiceWindow(this).also { it.attach() } }
+        juice = attachBubble()
+        if (juice == null) retryBubble()
+        startWatchdog()
         zones = runCatching { TapZones(this).also { it.start() } }.onFailure { Diag.error("tap zones", it) }.getOrNull()
         phase.value = if (pill == null && juice == null) OverlayPhase.FAILED else OverlayPhase.RUNNING
         if (juice != null) scope.launch {
@@ -403,6 +422,53 @@ class OverlayService : AccessibilityService() {
         scope.launch { delay(20_000); Diag.clearOverlayStart() }
     }
 
+    /** The last error adding the bubble's window, verbatim (null = attached fine). */
+    @Volatile var bubbleError: String? = null
+        private set
+    private var bubbleRetry: Job? = null
+    private var watchdog: Job? = null
+
+    private fun attachBubble(): JuiceWindow? = try {
+        JuiceWindow(this).also { it.attach() }.also {
+            bubbleError = null
+            Diag.step(Step.JUICE, State.OK, "type=${typeName()}")
+        }
+    } catch (t: Throwable) {
+        bubbleError = "${t.javaClass.simpleName}: ${t.message ?: "(no message)"} — window type ${typeName()}"
+        Diag.error("bubble window", t)
+        Diag.step(Step.JUICE, State.FAILED, bubbleError!!)
+        null
+    }
+
+    /** Window add failed: try again at 1, 3, 10 and 30 s, recording each error. */
+    private fun retryBubble() {
+        bubbleRetry?.cancel()
+        bubbleRetry = scope.launch {
+            for ((i, d) in longArrayOf(1000, 3000, 10_000, 30_000).withIndex()) {
+                delay(d)
+                if (juice != null) return@launch
+                Diag.info("Retrying the bubble window (attempt ${i + 2})")
+                juice = attachBubble()
+                if (juice != null) { if (phase.value == OverlayPhase.FAILED) phase.value = OverlayPhase.RUNNING; return@launch }
+            }
+        }
+    }
+
+    /**
+     * While the bubble is hidden by a rule that depends on live state (full-screen, keyboard,
+     * lock), re-check that state every 2 s instead of trusting the last callback.
+     */
+    private fun startWatchdog() {
+        watchdog?.cancel()
+        watchdog = scope.launch {
+            while (true) {
+                delay(2000)
+                val j = juice ?: continue
+                if (j.hiddenByLiveRule()) refreshInsets()
+            }
+        }
+    }
+
     /** Called from the Setup screen: leave safe mode / try again without toggling the service. */
     fun retryOverlays() {
         Diag.info("Retry requested from Setup")
@@ -414,6 +480,7 @@ class OverlayService : AccessibilityService() {
         runCatching { search?.destroy() }; search = null
         runCatching { topSix?.destroy() }; topSix = null
         runCatching { pill?.destroy() }; pill = null
+        bubbleRetry?.cancel(); watchdog?.cancel()
         runCatching { juice?.destroy() }; juice = null
         runCatching { zones?.destroy() }; zones = null
     }
@@ -428,6 +495,9 @@ class OverlayService : AccessibilityService() {
             if (pkg in ignored) return
             if (_env.value.foregroundPkg != pkg) {
                 _env.update { it.copy(foregroundPkg = pkg) }
+                // New app in front: the old app's full-screen/keyboard state no longer applies.
+                applyInsetReports()
+                refreshSoon()
                 OverlayProof.onForeground(this, pkg)
             }
         } catch (t: Throwable) {
@@ -442,12 +512,47 @@ class OverlayService : AccessibilityService() {
         runCatching { updateMetrics() }.onFailure { Diag.error("onConfigurationChanged", it) }
     }
 
-    fun setStatusBarVisible(v: Boolean) {
-        if (_env.value.statusBarVisible != v) _env.update { it.copy(statusBarVisible = v) }
+    /**
+     * Status bar / keyboard state, as last reported by each of Lookout's always-on windows (island,
+     * bubble). Combined so neither can stick the other: the status bar counts as hidden only if
+     * every window that reported says so, the keyboard as up if any fresh report says so. Reports
+     * are tied to the app in front when they arrived and dropped when it changes, so a hide rule
+     * can't outlive the full-screen app or keyboard that caused it.
+     */
+    private val insetReports = HashMap<String, InsetReport>()
+    /** For Setup: the raw reports behind the full-screen and keyboard rules. */
+    fun insetReportsText(): String = synchronized(insetReports) {
+        if (insetReports.isEmpty()) "no reports since the app in front changed"
+        else insetReports.entries.joinToString(" · ") { (k, r) ->
+            "$k: status bar ${if (r.status) "shown" else "hidden"}, keyboard ${if (r.ime) "up" else "down"} (${(System.currentTimeMillis() - r.at) / 1000}s ago)"
+        }
     }
 
-    fun setImeVisible(v: Boolean) {
-        if (_env.value.imeVisible != v) _env.update { it.copy(imeVisible = v) }
+    fun reportInsets(source: String, insets: WindowInsets?) {
+        insets ?: return
+        val r = InsetReport(insets.isVisible(WindowInsets.Type.statusBars()), insets.isVisible(WindowInsets.Type.ime()),
+            _env.value.foregroundPkg, System.currentTimeMillis())
+        synchronized(insetReports) { insetReports[source] = r }
+        applyInsetReports()
+    }
+
+    private fun applyInsetReports() {
+        val fg = _env.value.foregroundPkg
+        val (status, ime) = InsetReport.combine(synchronized(insetReports) { insetReports.values.toList() }, fg)
+        if (_env.value.statusBarVisible != status || _env.value.imeVisible != ime) {
+            _env.update { it.copy(statusBarVisible = status, imeVisible = ime) }
+        }
+    }
+
+    /** Re-read the live insets of the island and bubble windows (not waiting for a callback). */
+    fun refreshInsets() {
+        runCatching { pill?.insetsNow()?.let { reportInsets("island", it) } }
+        runCatching { juice?.insetsNow()?.let { reportInsets("bubble", it) } }
+        runCatching { monitors?.updateLocked() }
+    }
+
+    private fun refreshSoon() {
+        scope.launch { for (d in longArrayOf(150, 600, 1500)) { delay(d); refreshInsets() } }
     }
 
     /**
@@ -622,6 +727,7 @@ class OverlayService : AccessibilityService() {
     internal fun onSearchClosed() {
         search = null
         _env.update { it.copy(searchOpen = false) }
+        refreshSoon() // search's own keyboard must not leave the bubble hidden as "keyboard is up"
         pendingScreenAction?.let { a ->
             pendingScreenAction = null
             scope.launch { delay(80); a.run(this@OverlayService) }
@@ -630,6 +736,9 @@ class OverlayService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         Diag.info("Service unbound")
+        dev.searchlight.lookout.system.ServiceLog.log(false,
+            "Android stopped the service — from the floating accessibility button, the volume-key shortcut, or Settings › Accessibility (Android doesn't say which)" +
+                if (shortcutAssigned() == true) ". Lookout is assigned to the accessibility shortcut, so the floating button is the likely cause." else "")
         teardown()
         return super.onUnbind(intent)
     }

@@ -136,8 +136,10 @@ fun SettingsApp() {
             )
         },
     ) { pad ->
+        Column(Modifier.padding(pad)) {
+        ServiceBanner(onSetup = { screen = Screen.SETUP })
         AnimatedContent(screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen",
-            modifier = Modifier.padding(pad)) { s ->
+            modifier = Modifier.weight(1f)) { s ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
                 when (s) {
                     Screen.HOME -> Home(tick) { screen = it }
@@ -149,6 +151,46 @@ fun SettingsApp() {
                     Screen.BACKUP -> Backup()
                 }
             }
+        }
+        }
+    }
+}
+
+/**
+ * Shown on every Lookout screen while the accessibility service isn't running, so a missing owl
+ * is never a mystery. Checked every second (the service can be switched off from outside).
+ */
+@Composable
+private fun ServiceBanner(onSetup: () -> Unit) {
+    val ctx = LocalContext.current
+    var state by remember { mutableIntStateOf(0) } // 0 running, 1 off, 2 on-but-not-running
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            state = when {
+                dev.searchlight.lookout.overlay.OverlayService.instance != null -> 0
+                !SetupProbe.a11yEnabledInSettings(ctx) -> 1
+                else -> 2
+            }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    if (state == 0) return
+    val log by dev.searchlight.lookout.system.ServiceLog.entries.collectAsState()
+    val lastOff = log.lastOrNull { !it.on }
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable { if (state == 1) ctx.openServicePage() else onSetup() },
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(if (state == 1) "Lookout service is OFF — owl won't show. Tap to re-enable"
+                else "Lookout service is on but not running — owl won't show. Tap for Setup & diagnostics",
+                color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.SemiBold)
+            if (lastOff != null) Text("Turned off ${dev.searchlight.lookout.system.ServiceLog.fmt(lastOff.at)}: ${lastOff.source}",
+                color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 12.sp)
+            if (state == 1) Text("Android's floating accessibility button switches this service on and off — it isn't a search button. Search is the owl.",
+                color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 12.sp)
         }
     }
 }
@@ -570,6 +612,7 @@ private fun JuiceSettings() {
     TwoFingerSettings()
     SectionTitle("Other ways to summon")
     Card {
+        Note("Android's floating accessibility button is not a Lookout search button: it switches the Lookout service on and off (and with it, the owl). Tap the owl to search.")
         Note("Always available, no setup in here: the Quick Settings “Search” tile, and holding power / the assist gesture once Lookout is the default digital assistant. Both open search at the bubble. Setup & diagnostics shows which of these are working.")
         ToggleRow("System accessibility button", "Off by default. Android draws this button itself, with Lookout's app icon, and keeps it out of screenshots — so it looks like a second character. Turn on only if you want it as an extra search trigger.",
             prefs.a11yButtonEnabled) { prefs.a11yButtonEnabled = it }

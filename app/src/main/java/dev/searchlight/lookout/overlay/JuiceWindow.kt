@@ -124,6 +124,15 @@ data class JuiceStatus(
     val onRight: Boolean = false,
     val screen: String = "",
     val displayId: Int = 0,
+    /** Every hide rule, active or not, with the live signal behind it. */
+    val rules: List<HideRule> = emptyList(),
+    val hiddenSince: Long = 0L,
+    /** Recent show/hide changes, newest last: time and reason. */
+    val history: List<Pair<Long, String>> = emptyList(),
+    val storedSide: String = "",
+    val storedY: Int = 0,
+    val restAlpha: Float = 1f,
+    val windowAlpha: Float = 1f,
 ) {
     /** True when the laid-out window overlaps the screen by at least half of Juice. */
     val visibleOnScreen: Boolean? get() {
@@ -135,6 +144,8 @@ data class JuiceStatus(
         return ix > 0 && iy > 0 && ix * iy * 2 >= laidOutW * laidOutH
     }
 }
+
+data class HideRule(val name: String, val active: Boolean, val detail: String, val live: Boolean = false)
 
 class JuiceWindow(private val svc: OverlayService) {
     private companion object { const val REST_MS = 1800L }
@@ -170,6 +181,9 @@ class JuiceWindow(private val svc: OverlayService) {
     }
     private val jobs = mutableListOf<kotlinx.coroutines.Job>()
     private var hiddenBecause: List<String> = emptyList()
+    private var rules: List<HideRule> = emptyList()
+    private var hiddenSince = 0L
+    private val history = ArrayDeque<Pair<Long, String>>()
     private var forceUntil = 0L
     private var screenSource = "service metrics"
     private var screenW = 0
@@ -188,10 +202,7 @@ class JuiceWindow(private val svc: OverlayService) {
         owner.start(root)
         // The pill window reports the keyboard too, but the bubble may be the only window shown.
         root.setOnApplyWindowInsetsListener { _, insets ->
-            runCatching {
-                svc.setImeVisible(insets.isVisible(android.view.WindowInsets.Type.ime()))
-                svc.setStatusBarVisible(insets.isVisible(android.view.WindowInsets.Type.statusBars()))
-            }
+            runCatching { svc.reportInsets("bubble", insets) }
             insets
         }
         compose.setContent {
@@ -280,6 +291,20 @@ class JuiceWindow(private val svc: OverlayService) {
             source = dev.searchlight.lookout.ui.AnchorSource.BUBBLE)
     }
 
+    fun insetsNow(): android.view.WindowInsets? = root.rootWindowInsets
+
+    /** Hidden by a rule whose signal can go stale (full-screen, keyboard, lock): worth re-checking. */
+    fun hiddenByLiveRule(): Boolean = rules.any { it.active && it.live }
+
+    /**
+     * Which screen's stored position applies: decided from the display the bubble's window is
+     * actually on (the same measurement used to place it), so dragging, placing and force-show
+     * all read and write one position per screen.
+     */
+    private fun screenOf(b: android.graphics.Rect, density: Float): dev.searchlight.lookout.data.ScreenKind =
+        if (minOf(b.width(), b.height()) / density >= 600f) dev.searchlight.lookout.data.ScreenKind.INNER else dev.searchlight.lookout.data.ScreenKind.COVER
+    private fun screenNow() = svc.env.value.let { screenOf(liveBounds(it), it.density) }
+
     /** The bubble's anchor if it's on screen now, for triggers that have no tap point of their own. */
     fun anchorIfShown(): dev.searchlight.lookout.ui.PillAnchor? = if (attached && visible.value) bubbleAnchor() else null
 
@@ -341,7 +366,7 @@ class JuiceWindow(private val svc: OverlayService) {
     }
 
     fun resetPosition() {
-        prefs.resetJuice(svc.env.value.screen)
+        prefs.resetJuice(screenNow())
         recompute()
     }
 
@@ -366,8 +391,12 @@ class JuiceWindow(private val svc: OverlayService) {
             lastDrawAt = root.lastDrawAt, lastTouchAt = root.lastTouchAt, lastTapAt = root.lastTapAt,
             character = prefs.bubbleCharacter.title,
             visibleW = visibleW, peekPx = sizePx - visibleW, resting = !awake.value,
-            onRight = onRight, screen = svc.env.value.screen.title,
+            onRight = onRight, screen = screenNow().title,
             displayId = root.display?.displayId ?: svc.env.value.displayId,
+            rules = rules, hiddenSince = hiddenSince, history = history.toList(),
+            storedSide = if (prefs.juiceRight(screenNow())) "right" else "left",
+            storedY = (prefs.juiceY(screenNow()) * 100).roundToInt(),
+            restAlpha = prefs.bubbleRestAlpha, windowAlpha = params.alpha,
         )
     }
 
@@ -375,20 +404,37 @@ class JuiceWindow(private val svc: OverlayService) {
         val e = svc.env.value
         val p = prefs
         val fg = e.foregroundPkg
-        val reasons = buildList {
-            if (!p.juiceEnabled) add("the bubble is switched off (Bubble › Show the bubble)")
-            if (e.paused) add("Lookout is paused")
-            if (e.locked) add("phone is locked")
-            if (e.landscape && p.hideJuiceLandscape) add("landscape (Bubble & summon › Bubble auto-hide › In landscape)")
-            if (p.bubbleHideFullscreen && !e.statusBarVisible && !e.searchOpen) add("full-screen app — status bar hidden (${fg ?: "unknown app"})")
-            if (p.bubbleHideGames && LookoutApp.apps.isGame(fg) && !e.searchOpen) add("game in front: $fg")
-            if (p.bubbleHideKeyboard && e.imeVisible && !e.searchOpen) add("keyboard is up")
-            if (fg in p.hiddenPkgs && !e.searchOpen) add("hidden over $fg")
-        }
+        val fullscreen = p.bubbleHideFullscreen && !e.statusBarVisible && !e.searchOpen
+        val game = p.bubbleHideGames && LookoutApp.apps.isGame(fg) && !e.searchOpen
+        val keyboard = p.bubbleHideKeyboard && e.imeVisible && !e.searchOpen
+        val listed = fg in p.hiddenPkgs && !e.searchOpen
+        val app = fg?.let { LookoutApp.apps.packageLabel(it) } ?: "unknown app"
+        rules = listOf(
+            HideRule("Bubble switched on", !p.juiceEnabled, if (p.juiceEnabled) "on" else "off in Bubble & summon › Show the bubble"),
+            HideRule("Lookout paused", e.paused, if (e.paused) "paused (Pause 1 hour)" else "not paused"),
+            HideRule("Phone locked", e.locked, if (e.locked) "keyguard reports locked" else "unlocked", live = true),
+            HideRule("Landscape", e.landscape && p.hideJuiceLandscape, "screen ${if (e.landscape) "landscape" else "portrait"}, rule ${if (p.hideJuiceLandscape) "on" else "off"}"),
+            HideRule("Full-screen app", fullscreen, "status bar ${if (e.statusBarVisible) "shown" else "hidden"} over $app, rule ${if (p.bubbleHideFullscreen) "on" else "off"}", live = true),
+            HideRule("Game", game, "$app ${if (LookoutApp.apps.isGame(fg)) "is" else "isn't"} tagged as a game, rule ${if (p.bubbleHideGames) "on" else "off"}"),
+            HideRule("Keyboard", keyboard, "keyboard ${if (e.imeVisible) "up" else "down"}, rule ${if (p.bubbleHideKeyboard) "on" else "off"}", live = true),
+            HideRule("Hidden over this app", listed, "$app ${if (fg in p.hiddenPkgs) "is" else "isn't"} on your hide list"),
+        )
+        val labels = mapOf(
+            "Bubble switched on" to "the bubble is switched off (Bubble › Show the bubble)",
+            "Lookout paused" to "Lookout is paused", "Phone locked" to "phone is locked",
+            "Landscape" to "landscape (Bubble & summon › Bubble auto-hide › In landscape)",
+            "Full-screen app" to "full-screen app — status bar hidden ($app)", "Game" to "game in front: $app",
+            "Keyboard" to "keyboard is up", "Hidden over this app" to "hidden over $app",
+        )
+        val reasons = rules.filter { it.active }.map { labels[it.name] ?: it.name }
         val forced = System.currentTimeMillis() < forceUntil
         val show = reasons.isEmpty() || forced
         if (reasons != hiddenBecause) {
-            Diag.info(if (reasons.isEmpty()) "Bubble shown (fg=$fg)" else "Bubble hidden: ${reasons.joinToString("; ")}")
+            val msg = if (reasons.isEmpty()) "shown" else "hidden: ${reasons.joinToString("; ")}"
+            Diag.info("Bubble $msg (fg=$fg)")
+            history.addLast(System.currentTimeMillis() to msg)
+            while (history.size > 12) history.removeFirst()
+            hiddenSince = if (reasons.isEmpty()) 0L else if (hiddenBecause.isEmpty()) System.currentTimeMillis() else hiddenSince
         }
         hiddenBecause = reasons
         visible.value = show
@@ -413,7 +459,7 @@ class JuiceWindow(private val svc: OverlayService) {
         val cold = cond == Weather.COLD || (p.weatherMode == WeatherMode.AUTO && fresh && (w.tempC ?: 99) < 8)
         val dressed = p.attireEnabled
         val music = LiveStore.media.value?.playing == true
-        val right = p.juiceRight(e.screen)
+        val right = p.juiceRight(screenNow())
         look.value = look.value.copy(
             glow = e.searchOpen || e.topSixOpen,
             sunglasses = dressed && p.attire(Attire.SUNGLASSES) && cond == Weather.CLEAR && hour in 7..19,
@@ -466,7 +512,7 @@ class JuiceWindow(private val svc: OverlayService) {
         params.height = sizePx
         params.x = (if (right) b.width() - visibleW - edgeGap else edgeGap).coerceIn(0, maxOf(0, b.width() - visibleW))
         fitChild(right)
-        params.y = (prefs.juiceY(e.screen) * (b.height() - sizePx)).roundToInt().coerceIn(0, maxOf(0, b.height() - sizePx))
+        params.y = (prefs.juiceY(screenOf(b, e.density)) * (b.height() - sizePx)).roundToInt().coerceIn(0, maxOf(0, b.height() - sizePx))
         if (attached) runCatching { svc.wm.updateViewLayout(root, params) }.onFailure { Diag.error("Juice updateViewLayout", it) }
     }
 
@@ -531,9 +577,10 @@ class JuiceWindow(private val svc: OverlayService) {
                 dragging = false
                 val frac = if (b.height() > sizePx) params.y.toFloat() / (b.height() - sizePx) else 0.4f
                 // Stored per screen (Razr Fold cover and inner each keep their own spot).
-                prefs.setJuiceRight(e.screen, right)
-                prefs.setJuiceY(e.screen, frac.coerceIn(0f, 1f))
-                Diag.info("Bubble dropped on ${e.screen.title}: ${if (right) "right" else "left"} edge, ${(frac * 100).roundToInt()}% down")
+                val scr = screenOf(b, e.density)
+                prefs.setJuiceRight(scr, right)
+                prefs.setJuiceY(scr, frac.coerceIn(0f, 1f))
+                Diag.info("Bubble dropped on ${scr.title}: ${if (right) "right" else "left"} edge, ${(frac * 100).roundToInt()}% down")
                 scheduleRest()
             }
             start()

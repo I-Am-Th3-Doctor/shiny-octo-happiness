@@ -34,6 +34,12 @@ Built for a Motorola Razr Fold (cover and inner screens) running Android 14+. It
    - *Settings › Apps › Default apps › Digital assistant app › Default digital assistant app › Lookout*
    - Motorola: also check *Settings › System › Gestures › Power button long press › Digital assistant*.
 
+### If the owl isn't there
+
+The owl is drawn by Lookout's accessibility service. **Android's floating accessibility button (and the volume-key shortcut) switch that service on and off — it is not a search button.** Pressing it switches the service off and the owl disappears. Lookout then shows a red banner on every screen ("Lookout service is OFF — owl won't show. Tap to re-enable") that links straight to the service page. *Setup & diagnostics › Lookout service* shows ON or OFF and a timestamped log of every change. Android doesn't tell an app who switched it off, so the log says what could have.
+
+If the service is ON but the owl is still missing, *Setup & diagnostics › Bubble window (live)* lists every hide rule (locked, paused, landscape, full-screen app, game, keyboard, hide list), whether it's hiding the owl right now, and the signal behind it. It also shows the opacity, edge peek and on-screen checks, the stored position, and the recent show/hide history. *Force show* uses the same stored position as normal display.
+
 ### If a step won't stick
 
 Open **Lookout › Setup & diagnostics**. It shows the live status of every step, in order. The first one that isn't **OK** is the one failing.
@@ -123,7 +129,7 @@ Some requested features hit limits Android puts on apps. Here is what Lookout do
 | Bluetooth switch | Apps can't silently toggle Bluetooth on Android 13+ | Shows the live state and opens **Bluetooth settings** |
 | Juice's weather outfits | Lookout has no internet, so it can't fetch a forecast | Reads the condition and temperature from a **weather app's notification** (auto-detected, or pick the app in *Juice › Weather*), or you set it by hand (Clear/Cold/Rain). Outfits stay off when there's no recent reading. |
 | Music waveform | A real audio waveform needs microphone-class permission (`RECORD_AUDIO`), which is too invasive | The waveform is **animated while playing** rather than driven by the audio |
-| Hiding over full-screen video and games | Lookout can't see the screen | Hides when the foreground app **hides the status bar**, when Android tags the app as a **game**, or when it's on your hidden-apps list. Detection depends on what apps report, so add stubborn apps to *Hide over these apps*. |
+| Hiding over full-screen video and games | Lookout can't see the screen | Hides when the foreground app **hides the status bar**, when Android tags the app as a **game**, or when it's on your hidden-apps list. Detection depends on what apps report, so add stubborn apps to *Hide over these apps*. Status-bar and keyboard reports are tied to the app that was in front when they arrived. They're dropped the moment a different app comes forward and re-read 0.15, 0.6 and 1.5 s later, and every 2 s while they're hiding the owl, so the owl can't stay hidden after you leave a full-screen video or close the keyboard. With no fresh report, the owl shows. |
 | Timer/stopwatch pill | There's no public API for other apps' timers | Read from the clock app's **ongoing notification**. It ticks live if the notification exposes a chronometer; otherwise it shows the notification's text (e.g. "Paused"). |
 | Call timer | Reading call state directly needs phone-state permission | Read from the dialer's **ongoing call notification** |
 | Calling from a contact row | Placing a call needs `CALL_PHONE` | Requested the first time you tap call. If you decline, the **dialer opens with the number filled in**. |
