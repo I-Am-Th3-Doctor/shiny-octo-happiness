@@ -1,16 +1,24 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- beam -->
-    <path android:fillColor="#40FFE082" android:pathData="M58,34 L84,14 L90,24 L62,40 Z" />
-    <!-- body -->
-    <path android:fillColor="#FFFFC928" android:pathData="M54,60m-20,0a20,20 0,1 1,40 0a20,20 0,1 1,-40 0" />
-    <!-- lamp -->
-    <path android:fillColor="#FF37474F" android:pathData="M47,36h14a3,3 0,0 1,3 3v4h-20v-4a3,3 0,0 1,3 -3z" />
-    <path android:fillColor="#FFFFF8E1" android:pathData="M62,39.5m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+    <!-- Lighthouse-keeper owl (navy & amber), the default bubble character. Safe zone: r=33 around 54,54. -->
+    <!-- ear tufts -->
+    <path android:fillColor="#FF1B2A4A" android:pathData="M33,36 L38,22 L46,33 Z" />
+    <path android:fillColor="#FF1B2A4A" android:pathData="M75,36 L70,22 L62,33 Z" />
+    <!-- head/body -->
+    <path android:fillColor="#FF1B2A4A" android:pathData="M54,58m-25,0a25,24 0,1 1,50 0a25,24 0,1 1,-50 0" />
+    <!-- keeper cap band + badge -->
+    <path android:fillColor="#FF24365C" android:pathData="M34,34 Q54,22 74,34 L72,40 Q54,32 36,40 Z" />
+    <path android:fillColor="#FFF2A900" android:pathData="M54,32.5m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+    <!-- face discs -->
+    <path android:fillColor="#FFF6EEDC" android:pathData="M44,55m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
+    <path android:fillColor="#FFF6EEDC" android:pathData="M64,55m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
     <!-- eyes -->
-    <path android:fillColor="#FF3E2723" android:pathData="M48,56m-2.2,0a2.2,3 0,1 1,4.4 0a2.2,3 0,1 1,-4.4 0" />
-    <path android:fillColor="#FF3E2723" android:pathData="M60,56m-2.2,0a2.2,3 0,1 1,4.4 0a2.2,3 0,1 1,-4.4 0" />
-    <!-- smile -->
-    <path android:strokeColor="#FF3E2723" android:strokeWidth="2" android:strokeLineCap="round"
-        android:fillColor="#00000000" android:pathData="M48.5,64 Q54,69 59.5,64" />
+    <path android:fillColor="#FF4A2E1A" android:pathData="M45,55m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path android:fillColor="#FF4A2E1A" android:pathData="M63,55m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M46.6,53.2m-1.5,0a1.5,1.5 0,1 1,3 0a1.5,1.5 0,1 1,-3 0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M64.6,53.2m-1.5,0a1.5,1.5 0,1 1,3 0a1.5,1.5 0,1 1,-3 0" />
+    <!-- beak -->
+    <path android:fillColor="#FFF2A900" android:pathData="M51,62 L57,62 L54,68 Z" />
+    <!-- scarf -->
+    <path android:fillColor="#FFE07B39" android:pathData="M33,70 Q54,80 75,70 L74,76 Q54,86 34,76 Z" />
 </vector>

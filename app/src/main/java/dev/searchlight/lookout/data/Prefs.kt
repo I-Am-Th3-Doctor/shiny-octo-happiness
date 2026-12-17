@@ -319,6 +319,15 @@ class Prefs(context: Context) {
         get() = b("zones_hide_keyboard", true)
         set(v) = setB("zones_hide_keyboard", v)
 
+    /**
+     * Claim the system accessibility button (floating button / nav-bar icon) as a search trigger.
+     * Off by default: Android draws that button itself, with Lookout's app icon, and leaves it out
+     * of screenshots — it looked like a second, uncapturable character beside the bubble.
+     */
+    var a11yButtonEnabled: Boolean
+        get() = b("a11y_button_enabled", false)
+        set(v) = setB("a11y_button_enabled", v)
+
     // ---- two-finger accessibility gestures (needs touch exploration: opt-in)
     var twoFingerEnabled: Boolean
         get() = b("two_finger_enabled", false)

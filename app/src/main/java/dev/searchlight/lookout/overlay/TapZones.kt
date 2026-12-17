@@ -152,8 +152,8 @@ class TapZones(private val svc: OverlayService) {
         // Open right where the zone was tapped.
         val at = dev.searchlight.lookout.ui.PillAnchor((lp.x + lp.width / 2f) / d, lp.y / d, lp.width / d, lp.height / d)
         when (a) {
-            SummonAction.SEARCH -> svc.toggleSearch(at)
-            SummonAction.TOP_SIX -> svc.toggleTopSix(at)
+            SummonAction.SEARCH -> Triggers.result(t, svc.toggleSearch(at))
+            SummonAction.TOP_SIX -> Triggers.result(t, svc.toggleTopSix(at))
             SummonAction.NONE -> {}
         }
     }

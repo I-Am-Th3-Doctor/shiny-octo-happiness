@@ -57,7 +57,7 @@ enum class OverlayPhase { STARTING, WAITING_FOR_PERMISSION, RUNNING, SAFE_MODE, 
  * Accessibility service used for these things only:
  *  1. hosting overlay windows (pill, bubble, tap zones, search) over every app;
  *  2. the package name from TYPE_WINDOW_STATE_CHANGED, for hide rules and "already open";
- *  3. the system accessibility button as a search trigger;
+ *  3. opt-in only (off by default): the system accessibility button as a search trigger;
  *  4. opt-in only: two-finger double/triple tap via onGesture (needs touch exploration);
  *  5. opt-in only (off by default): on-screen search — reads the visible text of the app underneath
  *     when search opens, in memory for that search only (see screen/ScreenSearch.kt guardrails),
@@ -78,7 +78,10 @@ class OverlayService : AccessibilityService() {
         val overlayReady: Boolean get() = instance != null && phase.value == OverlayPhase.RUNNING
 
         /** Whether the system accessibility button (floating button / nav-bar icon) is claimed and shown. */
-        val button = MutableStateFlow(ButtonState.NOT_CLAIMED)
+        val button = MutableStateFlow(ButtonState.OFF)
+
+        /** The last search / top-six open: what asked, what happened, whether it drew, how it closed. */
+        val surface = MutableStateFlow<SurfaceStatus?>(null)
 
         /** Two-finger gesture state, for Setup & diagnostics. */
         val gestures = MutableStateFlow(GestureStatus())
@@ -100,7 +103,25 @@ class OverlayService : AccessibilityService() {
         val note: String = "off",
     )
 
-    enum class ButtonState { NOT_CLAIMED, CLAIMED_HIDDEN, CLAIMED_AVAILABLE }
+    enum class ButtonState { OFF, NOT_CLAIMED, CLAIMED_HIDDEN, CLAIMED_AVAILABLE }
+
+    /** For Setup: one search or top-six opening, start to finish. */
+    data class SurfaceStatus(
+        val what: String,            // "search" / "top six"
+        val from: String,            // "bubble", "island", "tap zone", "no tap point → bubble"…
+        val requestedAt: Long,
+        val outcome: String,         // "opened" / "failed: …" / "fallback screen"
+        val anchor: String = "",     // where it was anchored (dp)
+        val drawnAt: Long = 0L,      // first frame of its window
+        val closedAt: Long = 0L,
+        val closedBy: String = "",
+    )
+
+    internal fun surfaceDrawn() { surface.value = surface.value?.copy(drawnAt = System.currentTimeMillis()) }
+    internal fun surfaceClosed(by: String) {
+        val s = surface.value ?: return
+        if (s.closedAt == 0L) surface.value = s.copy(closedAt = System.currentTimeMillis(), closedBy = by)
+    }
 
     private var buttonCallback: AccessibilityButtonController.AccessibilityButtonCallback? = null
 
@@ -147,7 +168,7 @@ class OverlayService : AccessibilityService() {
             }
             Diag.guard(Step.METRICS) { updateMetrics() }
             runCatching { getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null) }
-            Diag.guard(Step.A11Y_BUTTON) { claimAccessibilityButton() }
+            scope.launch { LookoutApp.prefs.version.collect { runCatching { applyButtonMode() }.onFailure { Diag.error("accessibility button", it) } } }
             scope.launch { LookoutApp.prefs.version.collect { runCatching { applyGestureMode() }.onFailure { Diag.error("gesture mode", it) } } }
             scope.launch { LookoutApp.prefs.version.collect { runCatching { applyScreenFlags() }.onFailure { Diag.error("screen flags", it) } } }
             monitors = Diag.guard(Step.MONITORS) {
@@ -189,20 +210,47 @@ class OverlayService : AccessibilityService() {
      * Once claimed, a tap on it opens/closes search instead of toggling the service. Turning the
      * service itself on or off lives in Settings › Accessibility › Installed apps.
      */
-    private fun claimAccessibilityButton() {
-        // The XML already declares flagRequestAccessibilityButton; set it at runtime too in case an
-        // older cached service info is in effect.
-        serviceInfo?.let { info ->
-            if (info.flags and AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON == 0) {
-                info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON
-                serviceInfo = info
-            }
+    private fun applyButtonMode() {
+        val want = LookoutApp.prefs.a11yButtonEnabled
+        val info = serviceInfo ?: return
+        val has = info.flags and AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON != 0
+        if (want == has && (want == (buttonCallback != null))) return
+        if (want) {
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON
+            serviceInfo = info
+            Diag.guard(Step.A11Y_BUTTON) { claimAccessibilityButton() }
+        } else {
+            buttonCallback?.let { cb -> runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(cb) } }
+            buttonCallback = null
+            info.flags = info.flags and AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON.inv()
+            serviceInfo = info
+            button.value = ButtonState.OFF
+            Diag.step(Step.A11Y_BUTTON, State.OK, "off — Lookout doesn't use the system accessibility button (opt-in in Bubble & summon)")
         }
+    }
+
+    /**
+     * Is Lookout still assigned to Android's accessibility shortcut (floating button, nav-bar
+     * button, or volume keys)? That's a system setting only the user can change; while it's set,
+     * Android keeps drawing its floating button with Lookout's icon. null = couldn't read it.
+     */
+    fun shortcutAssigned(): Boolean? {
+        val me = android.content.ComponentName(this, OverlayService::class.java)
+        val names = setOf(me.flattenToString(), me.flattenToShortString())
+        return runCatching {
+            listOf("accessibility_button_targets", "accessibility_shortcut_target_service").any { key ->
+                val v = android.provider.Settings.Secure.getString(contentResolver, key).orEmpty()
+                v.split(':').any { it in names }
+            }
+        }.getOrNull()
+    }
+
+    private fun claimAccessibilityButton() {
         val controller = accessibilityButtonController
         val cb = object : AccessibilityButtonController.AccessibilityButtonCallback() {
             override fun onClicked(controller: AccessibilityButtonController) {
                 dev.searchlight.lookout.system.Triggers.fired(dev.searchlight.lookout.system.Trigger.A11Y_BUTTON, "button tap", "toggle search")
-                try { toggleSearch() } catch (t: Throwable) {
+                try { dev.searchlight.lookout.system.Triggers.result(dev.searchlight.lookout.system.Trigger.A11Y_BUTTON, toggleSearch()) } catch (t: Throwable) {
                     Diag.error("accessibility button", t)
                     runCatching { dev.searchlight.lookout.SummonActivity.openFallback(this@OverlayService) }
                 }
@@ -295,8 +343,10 @@ class OverlayService : AccessibilityService() {
             dev.searchlight.lookout.system.Triggers.fired(dev.searchlight.lookout.system.Trigger.TWO_FINGER, saw, a.title.lowercase())
             val e = _env.value
             when (a) {
-                dev.searchlight.lookout.data.SummonAction.SEARCH -> toggleSearch()
-                dev.searchlight.lookout.data.SummonAction.TOP_SIX -> toggleTopSix()
+                dev.searchlight.lookout.data.SummonAction.SEARCH ->
+                    dev.searchlight.lookout.system.Triggers.result(dev.searchlight.lookout.system.Trigger.TWO_FINGER, toggleSearch())
+                dev.searchlight.lookout.data.SummonAction.TOP_SIX ->
+                    dev.searchlight.lookout.system.Triggers.result(dev.searchlight.lookout.system.Trigger.TWO_FINGER, toggleTopSix())
                 dev.searchlight.lookout.data.SummonAction.NONE -> return false
             }
             true
@@ -484,23 +534,50 @@ class OverlayService : AccessibilityService() {
     fun zoneStatus(): List<ZoneStatus> = zones?.status().orEmpty()
     fun showZoneOutlines(ms: Long) { zones?.showOutlines(ms) }
 
-    /** [from]: where search peels open from (the bubble); null = from the island. */
-    fun toggleSearch(from: dev.searchlight.lookout.ui.PillAnchor? = null) { if (search != null) closeSearch() else openSearch(from) }
+    /**
+     * [from]: where search opens (the bubble, a zone, the island); null = no tap point (opens at
+     * the bubble, or the island if the bubble is hidden). Returns what happened, for diagnostics.
+     */
+    fun toggleSearch(from: dev.searchlight.lookout.ui.PillAnchor? = null): String =
+        if (search != null) { closeSearch(); surfaceClosed("same trigger again"); "closed search" } else openSearch(from)
 
-    fun openSearch(from: dev.searchlight.lookout.ui.PillAnchor? = null) {
-        if (search != null) return
-        if (phase.value != OverlayPhase.RUNNING) { dev.searchlight.lookout.SummonActivity.openFallback(this); return }
+    fun openSearch(from: dev.searchlight.lookout.ui.PillAnchor? = null): String {
+        if (search != null) return "search already open"
+        val anchor = from ?: summonAnchor()
+        val src = describe(anchor, from == null)
+        if (phase.value != OverlayPhase.RUNNING) {
+            dev.searchlight.lookout.SummonActivity.openFallback(this)
+            surface.value = SurfaceStatus("search", src, System.currentTimeMillis(), "fallback screen (overlay ${phase.value.name.lowercase()})")
+            return "opened the fallback search screen (overlay not running)"
+        }
+        topSix?.close()
         Haptics.open(this)
         _env.update { it.copy(searchOpen = true) }
         // On-screen search reads the app underneath *before* search takes focus, and only if enabled.
         val screen = runCatching { dev.searchlight.lookout.screen.ScreenReader.begin(this) }
             .onFailure { Diag.error("on-screen search", it) }.getOrNull()
-        search = Diag.guard(Step.SEARCH) { SearchWindow(this, from, screen).also { it.attach() } }
-        if (search == null) screen?.discard()
+        var err: Throwable? = null
+        search = try { SearchWindow(this, anchor, screen).also { it.attach() } } catch (t: Throwable) { err = t; Diag.error("search window", t); null }
+        val at = "${anchor.centerX.toInt()},${anchor.top.toInt()} dp"
         if (search == null) {
+            screen?.discard()
             _env.update { it.copy(searchOpen = false) }
             dev.searchlight.lookout.SummonActivity.openFallback(this)
+            val why = "failed: ${err?.javaClass?.simpleName}: ${err?.message ?: ""}".take(160)
+            surface.value = SurfaceStatus("search", src, System.currentTimeMillis(), "$why — opened the fallback screen", at)
+            return "search window $why"
         }
+        surface.value = SurfaceStatus("search", src, System.currentTimeMillis(), "opened", at)
+        return "search opened at the $src"
+    }
+
+    private fun describe(a: dev.searchlight.lookout.ui.PillAnchor, noTapPoint: Boolean): String {
+        val base = when (a.source) {
+            dev.searchlight.lookout.ui.AnchorSource.BUBBLE -> LookoutApp.prefs.bubbleCharacter.title.lowercase().let { "bubble ($it)" }
+            dev.searchlight.lookout.ui.AnchorSource.ISLAND -> "island"
+            dev.searchlight.lookout.ui.AnchorSource.OTHER -> "tap zone"
+        }
+        return if (noTapPoint) "$base (trigger has no tap point)" else base
     }
 
     fun closeSearch() { search?.close() }
@@ -519,14 +596,25 @@ class OverlayService : AccessibilityService() {
         if (src == dev.searchlight.lookout.ui.AnchorSource.ISLAND) pillAnchor() else summonAnchor()
 
     /** The top-six panel, opening as a compact card at [from] (default: the bubble). A second call closes it. */
-    fun toggleTopSix(from: dev.searchlight.lookout.ui.PillAnchor? = null) {
-        topSix?.let { it.close(); return }
-        if (phase.value != OverlayPhase.RUNNING) return
+    fun toggleTopSix(from: dev.searchlight.lookout.ui.PillAnchor? = null): String {
+        topSix?.let { it.close(); surfaceClosed("same trigger again"); return "closed top six" }
+        if (phase.value != OverlayPhase.RUNNING) return "not opened: overlay ${phase.value.name.lowercase()}"
         search?.close()
         Haptics.open(this)
-        topSix = Diag.guard(Step.SEARCH) { TopSixWindow(this, from ?: summonAnchor()).also { it.attach() } }
-        if (topSix != null) _env.update { it.copy(topSixOpen = true) }
-        Diag.info(if (topSix != null) "Top six opened from Juice" else "Top six failed to open")
+        val anchor = from ?: summonAnchor()
+        val src = describe(anchor, from == null)
+        var err: Throwable? = null
+        topSix = try { TopSixWindow(this, anchor).also { it.attach() } } catch (t: Throwable) { err = t; Diag.error("top six window", t); null }
+        val at = "${anchor.centerX.toInt()},${anchor.top.toInt()} dp"
+        return if (topSix != null) {
+            _env.update { it.copy(topSixOpen = true) }
+            surface.value = SurfaceStatus("top six", src, System.currentTimeMillis(), "opened", at)
+            "top six opened at the $src"
+        } else {
+            val why = "failed: ${err?.javaClass?.simpleName}: ${err?.message ?: ""}".take(160)
+            surface.value = SurfaceStatus("top six", src, System.currentTimeMillis(), why, at)
+            "top six $why"
+        }
     }
 
     internal fun onTopSixClosed() { topSix = null; _env.update { it.copy(topSixOpen = false) } }
@@ -560,7 +648,7 @@ class OverlayService : AccessibilityService() {
         buttonCallback?.let { cb -> runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(cb) } }
         buttonCallback = null
         gestures.value = GestureStatus()
-        button.value = ButtonState.NOT_CLAIMED
+        button.value = ButtonState.OFF
         runCatching { monitors?.stop() }
         Diag.clearOverlayStart()
         scope.cancel()

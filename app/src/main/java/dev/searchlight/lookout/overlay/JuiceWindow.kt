@@ -289,7 +289,7 @@ class JuiceWindow(private val svc: OverlayService) {
         if (need == 0) {
             flashBriefly()
             Triggers.fired(Trigger.BUBBLE, "single tap", "search")
-            svc.toggleSearch(bubbleAnchor()); return
+            Triggers.result(Trigger.BUBBLE, svc.toggleSearch(bubbleAnchor())); return
         }
         root.removeCallbacks(resolveTaps)
         root.removeCallbacks(unlight)
@@ -299,9 +299,8 @@ class JuiceWindow(private val svc: OverlayService) {
         if (taps >= need) {
             taps = 0
             root.postDelayed(unlight, 120)
-            val d = svc.env.value.density
             Triggers.fired(Trigger.BUBBLE, if (need == 2) "double tap" else "triple tap", "top six")
-            svc.toggleTopSix(bubbleAnchor())
+            Triggers.result(Trigger.BUBBLE, svc.toggleTopSix(bubbleAnchor()))
             return
         }
         root.postDelayed(resolveTaps, prefs.tapWindowMs.toLong().coerceIn(150L, 500L))
@@ -311,7 +310,7 @@ class JuiceWindow(private val svc: OverlayService) {
         val n = taps
         taps = 0
         lit.value = false
-        if (n == 1) { Triggers.fired(Trigger.BUBBLE, "single tap", "search"); svc.toggleSearch(bubbleAnchor()) }
+        if (n == 1) { Triggers.fired(Trigger.BUBBLE, "single tap", "search"); Triggers.result(Trigger.BUBBLE, svc.toggleSearch(bubbleAnchor())) }
         else if (n == 2) Triggers.fired(Trigger.BUBBLE, "double tap", "nothing (triple-tap mode)")
     }
 

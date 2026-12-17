@@ -46,6 +46,13 @@ class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwne
 
 /** Root view for overlay windows; routes the back key to [onBack]. */
 class OverlayRoot(ctx: Context, private val onBack: (() -> Unit)? = null) : FrameLayout(ctx) {
+    /** Called once, on the window's first drawn frame (diagnostics: "the card actually drew"). */
+    var onFirstDraw: (() -> Unit)? = null
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        onFirstDraw?.let { onFirstDraw = null; it() }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (onBack != null && event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack.invoke()
@@ -60,6 +67,9 @@ fun overlayParams(focusable: Boolean, type: Int = WindowManager.LayoutParams.TYP
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
     if (!focusable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+    // Never FLAG_SECURE: every Lookout window (bubble, island, search, top six) shows up in
+    // screenshots and screen recordings, so bug reports can capture it.
+    flags = flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
     return WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,

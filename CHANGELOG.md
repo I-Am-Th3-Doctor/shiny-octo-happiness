@@ -2,6 +2,16 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — One character: the owl is the bubble
+
+- **Fixed: a second, uncapturable "Juice" on the opposite edge.** That was Android's floating accessibility button, which Android draws with Lookout's app icon and keeps out of screenshots. Lookout no longer requests the system accessibility button; it's now an opt-in under *Bubble & summon › Other ways to summon*. If Android still shows it after updating, switch off **Lookout shortcut** on Lookout's accessibility page — Setup row 6 and the settings toggle tell you when it's still assigned.
+- The app icon is now the owl.
+- The bubble is one window drawing the character you pick; switching to Juice replaces the owl in that same window.
+- Search and the top six open just **below or above the owl** (never on top of it), so the owl stays visible while its card is open.
+- Every bubble tap is logged with what it actually did: *search opened at the bubble*, *top six opened*, or *failed: …* with the error. A failure now opens the fallback search screen and says so.
+- *Setup & diagnostics › Bubble window*: the character (the only one drawn), window attached, last tap → action → result, and the last search/top six — where it was anchored, whether its window drew, and how it closed. Juice-only wording removed.
+- Lookout windows are explicitly never `FLAG_SECURE`: the bubble, search card and top six all appear in screenshots.
+
 ## 0.1.x — Search opens where you tap
 
 - Search is now a **compact Now Bar-style card** (field + ~5 results, ≤85% of the screen wide, fully rounded, soft shadow, light scrim) that **opens out of the bubble at its current spot** instead of dropping from the top of the screen.

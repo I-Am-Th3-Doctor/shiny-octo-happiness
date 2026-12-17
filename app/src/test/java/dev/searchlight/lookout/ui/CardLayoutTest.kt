@@ -13,10 +13,11 @@ class CardLayoutTest {
     private val m = 12f; private val top = 36f
     private fun bottom(s: Screen, ime: Float = 0f) = s.h - maxOf(ime, 24f) - m
     private val bubble = 56f
+    private val gap = 8f
 
     private fun place(s: Screen, x: Float, y: Float, ch: Float, ime: Float = 0f): Pair<CardPlacement, Float> {
         val cw = CardLayout.cardWidth(s.w, m, 520f)
-        return CardLayout.place(s.w, x, y, bubble, bubble, cw, ch, m, top, bottom(s, ime), decideBottom = bottom(s)) to cw
+        return CardLayout.place(s.w, x, y, bubble, bubble, cw, ch, m, top, bottom(s, ime), gap = gap, decideBottom = bottom(s)) to cw
     }
 
     private fun assertInside(s: Screen, p: CardPlacement, cw: Float, ch: Float, ime: Float = 0f) {
@@ -36,7 +37,7 @@ class CardLayoutTest {
         for (s in listOf(inner, cover)) {
             val (p, cw) = place(s, 0f, 300f, 200f)
             assertEquals(-1, p.edge); assertEquals(m, p.left, 0.01f)
-            assertEquals(300f, p.top, 0.01f); assertFalse(p.growsUp)
+            assertEquals(300f + bubble + gap, p.top, 0.01f); assertFalse(p.growsUp)
             assertInside(s, p, cw, 200f)
         }
     }
@@ -45,7 +46,7 @@ class CardLayoutTest {
         for (s in listOf(inner, cover)) {
             val (p, cw) = place(s, s.w - bubble, 300f, 200f)
             assertEquals(1, p.edge); assertEquals(s.w - m - cw, p.left, 0.01f)
-            assertEquals(300f, p.top, 0.01f)
+            assertEquals(300f + bubble + gap, p.top, 0.01f)
             assertInside(s, p, cw, 200f)
         }
     }
@@ -54,7 +55,7 @@ class CardLayoutTest {
         val (p, cw) = place(inner, inner.w / 2 - bubble / 2, 400f, 200f)
         assertEquals(0, p.edge)
         assertEquals(inner.w / 2, p.left + cw / 2, 0.5f)
-        assertEquals(400f, p.top, 0.01f)
+        assertEquals(400f + bubble + gap, p.top, 0.01f)
     }
 
     @Test fun bottomBubbleGrowsUpwardFromItsBottom() {
@@ -62,7 +63,7 @@ class CardLayoutTest {
             val y = s.h - 140f
             val (p, cw) = place(s, 0f, y, 260f)
             assertTrue(p.growsUp)
-            assertEquals(y + bubble - 260f, p.top, 0.01f)
+            assertEquals(y - gap - 260f, p.top, 0.01f)
             assertInside(s, p, cw, 260f)
         }
     }
@@ -79,12 +80,22 @@ class CardLayoutTest {
         val ime = 330f
         val (noKb, _) = place(cover, 0f, 300f, 300f)
         val (kb, cw) = place(cover, 0f, 300f, 300f, ime)
-        assertEquals(300f, noKb.top, 0.01f)
+        assertEquals(300f + bubble + gap, noKb.top, 0.01f)
         assertEquals(bottom(cover, ime) - 300f, kb.top, 0.01f) // bottom sits right on the keyboard
         assertInside(cover, kb, cw, 300f, ime)
         // A card that already clears the keyboard doesn't move.
         val (small, _) = place(cover, 0f, 120f, 150f, ime)
-        assertEquals(120f, small.top, 0.01f)
+        assertEquals(120f + bubble + gap, small.top, 0.01f)
+    }
+
+    @Test fun cardNeverCoversTheBubbleWithoutKeyboard() {
+        for (s in listOf(inner, cover)) for (fx in listOf(0f, 0.5f, 1f)) for (y in listOf(60f, 300f, s.h / 2, s.h - 200f)) {
+            val x = (s.w - bubble) * fx
+            val (p, cw) = place(s, x, y, 300f)
+            val overlapX = p.left < x + bubble && x < p.left + cw
+            val overlapY = p.top < y + bubble && y < p.top + 300f
+            assertFalse("${s.name} x=$x y=$y covers the bubble", overlapX && overlapY)
+        }
     }
 
     @Test fun keyboardDoesNotFlipDirection() {

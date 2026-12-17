@@ -65,7 +65,7 @@ private fun Context.copy(text: String) {
 }
 
 /** Lookout's own page in accessibility settings (falls back to the list). */
-private fun Context.openServicePage() {
+internal fun Context.openServicePage() {
     val cn = ComponentName(this, OverlayService::class.java).flattenToString()
     val detail = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, cn)
     runCatching { startActivity(detail.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -81,10 +81,12 @@ private fun ago(t: Long): String {
 private fun juiceReport(): String {
     val svc = OverlayService.instance
     val st = svc?.juiceStatus() ?: return "Bubble: no window"
-    val trig = dev.searchlight.lookout.system.Triggers.last.value.values.joinToString("; ") { "${it.trigger.title}: ${it.saw}→${it.did} over ${it.over} ${ago(it.at)}" }
+    val trig = dev.searchlight.lookout.system.Triggers.last.value.values.joinToString("; ") { "${it.trigger.title}: ${it.saw}→${it.result ?: it.did} over ${it.over} ${ago(it.at)}" }
     val zones = svc.zoneStatus().joinToString("; ") { "${it.zone.key}: attached=${it.attached} active=${it.active} ${it.x},${it.y} ${it.w}x${it.h} off=${it.inactiveBecause}" }
     val g = OverlayService.gestures.value
-    return "Triggers: ${trig.ifEmpty { "none fired yet" }}\nZones: $zones\nTwo-finger: requested=${g.requested} touchExploration=${g.touchExploration} last=${g.lastGesture} display=${g.lastDisplay} note=${g.note}\n" +
+    val sf = OverlayService.surface.value
+    val surf = sf?.let { "${it.what} from ${it.from} ${ago(it.requestedAt)}: ${it.outcome} at ${it.anchor} drawn=${if (it.drawnAt > 0) "${it.drawnAt - it.requestedAt}ms" else "no"} closed=${it.closedBy.ifEmpty { "open" }}" } ?: "none"
+    return "Triggers: ${trig.ifEmpty { "none fired yet" }}\nLast surface: $surf\nA11y button: ${OverlayService.button.value} shortcutAssigned=${svc.shortcutAssigned()}\nZones: $zones\nTwo-finger: requested=${g.requested} touchExploration=${g.touchExploration} last=${g.lastGesture} display=${g.lastDisplay} note=${g.note}\n" +
         "Bubble: ${st.character} screen=${st.screen} display=${st.displayId} edge=${if (st.onRight) "right" else "left"} visibleW=${st.visibleW} peek=${st.peekPx} resting=${st.resting} " +
         "attached=${st.attached} type=${st.windowType} shown=${st.shown} forced=${st.forced} " +
         "hidden=${st.hiddenBecause} params=${st.x},${st.y} size=${st.size} screen=${st.screenW}x${st.screenH} (${st.screenSource}) " +
@@ -97,12 +99,14 @@ private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
     val svc = OverlayService.instance
     val st = svc?.juiceStatus()
     if (svc == null || st == null) {
-        StatusRow(null, "Juice window", Mark.FAIL,
-            if (svc == null) "The service isn't running." else "Juice's window wasn't created — see “Overlay start-up” below.", null, null)
+        StatusRow(null, "Bubble window", Mark.FAIL,
+            if (svc == null) "The service isn't running." else "The bubble's window wasn't created — see “Overlay start-up” below.", null, null)
         return
     }
+    StatusRow(null, "Character", Mark.OK,
+        "${st.character} — the only bubble Lookout draws. Switching character redraws this same window; there's no second one." , null, null)
     StatusRow(null, "Window", if (st.attached) Mark.OK else Mark.FAIL,
-        if (st.attached) "${st.character} · attached as ${st.windowType} on display ${st.displayId} (${st.screen})" else "Not attached to the screen", null, null)
+        if (st.attached) "Attached as ${st.windowType} on display ${st.displayId} (${st.screen}); included in screenshots" else "Not attached to the screen", null, null)
     StatusRow(null, "Touch target", if (st.attached) Mark.OK else Mark.UNKNOWN,
         "Window is ${st.visibleW}×${st.laidOutH}px — exactly the visible bubble" +
             (if (st.peekPx > 0) " (${st.peekPx}px tucked past the ${if (st.onRight) "right" else "left"} edge, not touchable)" else "") +
@@ -121,6 +125,20 @@ private fun JuiceDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
         }, null, null)
     StatusRow(null, "Touches", if (st.lastTouchAt > 0) Mark.OK else Mark.UNKNOWN,
         "Last touch ${ago(st.lastTouchAt)} · last tap ${ago(st.lastTapAt)}. Tap the bubble over another app, come back, and check this changed.", null, null)
+    val last by dev.searchlight.lookout.system.Triggers.last.collectAsState()
+    val tap = last[dev.searchlight.lookout.system.Trigger.BUBBLE]
+    val failed = tap?.result?.contains("fail") == true
+    StatusRow(null, "Last tap → action", when { tap == null -> Mark.UNKNOWN; failed -> Mark.FAIL; else -> Mark.OK },
+        if (tap == null) "No tap on the bubble yet since the service started"
+        else "${tap.saw}${tap.over?.let { " over " + dev.searchlight.lookout.LookoutApp.apps.packageLabel(it) } ?: ""}, ${ago(tap.at)} → ${tap.result ?: tap.did + " (no result recorded)"}", null, null)
+    val sf by OverlayService.surface.collectAsState()
+    val s = sf
+    StatusRow(null, "Last search / top six", when { s == null -> Mark.UNKNOWN; s.outcome != "opened" -> Mark.FAIL; s.drawnAt == 0L && System.currentTimeMillis() - s.requestedAt > 2000 -> Mark.FAIL; else -> Mark.OK },
+        if (s == null) "Nothing opened yet since the service started"
+        else "${s.what} from the ${s.from}, ${ago(s.requestedAt)}: ${s.outcome}" +
+            (if (s.anchor.isNotEmpty()) " at ${s.anchor}" else "") +
+            (if (s.outcome == "opened") (if (s.drawnAt > 0) " · drew ${s.drawnAt - s.requestedAt} ms later" else " · window never drew") else "") +
+            (if (s.closedAt > 0) " · closed by ${s.closedBy}" else " · still open"), null, null)
     Note("This screen is Lookout itself, so the rules here are the in-app ones. To test over another app: tap Force show, switch to that app and tap the bubble, then come back and read Touches.")
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ svc.forceShowJuice(120_000) }) { Text("Force show 2 min") }
@@ -137,17 +155,17 @@ private fun TriggerDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
     val last by dev.searchlight.lookout.system.Triggers.last.collectAsState()
     val g by OverlayService.gestures.collectAsState()
     val btn by OverlayService.button.collectAsState()
-    fun seen(t: dev.searchlight.lookout.system.Trigger) = last[t]?.let { " · last: ${it.saw} → ${it.did}${it.over?.let { o -> " over " + dev.searchlight.lookout.LookoutApp.apps.packageLabel(o) } ?: ""}, ${ago(it.at)}" } ?: " · nothing detected yet"
+    fun seen(t: dev.searchlight.lookout.system.Trigger) = last[t]?.let { " · last: ${it.saw}${it.over?.let { o -> " over " + dev.searchlight.lookout.LookoutApp.apps.packageLabel(o) } ?: ""}, ${ago(it.at)} → ${it.result ?: it.did}" } ?: " · nothing detected yet"
 
     val bubble = svc?.juiceStatus()
     StatusRow(null, dev.searchlight.lookout.system.Trigger.BUBBLE.title,
-        when { svc == null -> Mark.FAIL; bubble == null || !bubble.attached -> Mark.FAIL; last[dev.searchlight.lookout.system.Trigger.BUBBLE] != null -> Mark.OK; bubble.shown -> Mark.TODO; else -> Mark.OPTIONAL },
+        when { svc == null -> Mark.FAIL; bubble == null || !bubble.attached -> Mark.FAIL; last[dev.searchlight.lookout.system.Trigger.BUBBLE]?.result?.contains("fail") == true -> Mark.FAIL; last[dev.searchlight.lookout.system.Trigger.BUBBLE] != null -> Mark.OK; bubble.shown -> Mark.TODO; else -> Mark.OPTIONAL },
         when {
             svc == null -> "Unavailable: the accessibility service isn't running"
             !prefs.juiceEnabled -> "Switched off in Bubble & summon"
             bubble == null || !bubble.attached -> "Unavailable: the window couldn't be added (see Overlay start-up)"
             !bubble.shown -> "Hidden right now: ${bubble.hiddenBecause.joinToString("; ")}"
-            else -> "Active: tap = search, ${prefs.topSixGesture.title.lowercase()} = top six, window ${prefs.tapWindowMs.toInt()} ms"
+            else -> "${bubble.character} · active: tap = search, ${prefs.topSixGesture.title.lowercase()} = top six, window ${prefs.tapWindowMs.toInt()} ms"
         } + seen(dev.searchlight.lookout.system.Trigger.BUBBLE), null, null)
 
     val zs = svc?.zoneStatus().orEmpty()
@@ -177,11 +195,12 @@ private fun TriggerDiagnostics(@Suppress("UNUSED_PARAMETER") tick: Int) {
         } + seen(dev.searchlight.lookout.system.Trigger.TWO_FINGER), null, null)
 
     StatusRow(null, dev.searchlight.lookout.system.Trigger.A11Y_BUTTON.title,
-        when (btn) { OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK; OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.TODO; else -> Mark.FAIL },
+        when (btn) { OverlayService.ButtonState.OFF -> Mark.OPTIONAL; OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK; OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.TODO; else -> Mark.FAIL },
         when (btn) {
-            OverlayService.ButtonState.CLAIMED_AVAILABLE -> "Claimed and shown — tapping it toggles search"
-            OverlayService.ButtonState.CLAIMED_HIDDEN -> "Claimed, but the system isn't showing it: choose the accessibility button as Lookout's shortcut in Settings › Accessibility"
-            else -> "Not claimed: the service isn't running"
+            OverlayService.ButtonState.OFF -> "Off (optional) — Lookout doesn't use the system button"
+            OverlayService.ButtonState.CLAIMED_AVAILABLE -> "On and shown — tapping it opens search at the bubble"
+            OverlayService.ButtonState.CLAIMED_HIDDEN -> "On, but the system isn't showing it"
+            else -> "On, but not claimed: the service isn't running"
         } + seen(dev.searchlight.lookout.system.Trigger.A11Y_BUTTON), null, null)
     StatusRow(null, dev.searchlight.lookout.system.Trigger.QS_TILE.title, if (last[dev.searchlight.lookout.system.Trigger.QS_TILE] != null) Mark.OK else Mark.TODO,
         "Add “Search” from the Quick Settings edit panel" + seen(dev.searchlight.lookout.system.Trigger.QS_TILE), null, null)
@@ -361,7 +380,7 @@ fun SetupScreen() {
         }
 
         StatusRow(3, "Display over other apps", if (overlayPerm) Mark.OK else Mark.TODO,
-            if (overlayPerm) "Granted" else "Needed before Lookout draws the pill and Juice. The overlay waits here until it's granted.",
+            if (overlayPerm) "Granted" else "Needed before Lookout draws the island and the bubble. The overlay waits here until it's granted.",
             "Grant") {
             ctx.go(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         }
@@ -378,20 +397,16 @@ fun SetupScreen() {
             if (battery) "Android won't stop Lookout in the background" else "Recommended on Motorola: App info › App battery usage › Unrestricted",
             "Open App info") { ctx.go(appInfo) }
 
+        val assigned = OverlayService.instance?.shortcutAssigned()
         val (btnMark, btnDetail) = when {
-            !running -> Mark.UNKNOWN to "Claimed once the service is running."
-            button == OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK to "Claimed. Android reports the accessibility button as available, so tapping it should open search."
-            button == OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.OPTIONAL to "Claimed, but Android reports no accessibility button for Lookout right now. Optional — Juice and the pill open search anyway."
-            else -> Mark.TODO to "Not claimed yet — tap Retry overlay below, or turn the service off and on."
+            !running -> Mark.UNKNOWN to "Checked once the service is running."
+            button == OverlayService.ButtonState.OFF && assigned == true -> Mark.TODO to "Lookout doesn't use it, but Android still has Lookout assigned to its accessibility shortcut, so it draws a floating button with Lookout's icon (Android leaves it out of screenshots). Open the service page and switch off “Lookout shortcut” to remove it."
+            button == OverlayService.ButtonState.OFF -> Mark.OK to "Off — Lookout doesn't use the system accessibility button" + (if (assigned == null) " (couldn't read whether Android still shows a shortcut button for Lookout; if you see one, switch off “Lookout shortcut” on the service page)" else ", and no shortcut button is assigned to Lookout.")
+            button == OverlayService.ButtonState.CLAIMED_AVAILABLE -> Mark.OK to "On (Bubble & summon › Other ways to summon). Android reports the button as available; tapping it opens search at the bubble."
+            button == OverlayService.ButtonState.CLAIMED_HIDDEN -> Mark.OPTIONAL to "On, but Android reports no accessibility button for Lookout right now."
+            else -> Mark.TODO to "On, but not claimed yet — tap Retry overlay below, or turn the service off and on."
         }
         StatusRow(6, "Accessibility button", btnMark, btnDetail, "Open service page") { ctx.openServicePage() }
-    }
-
-    SectionTitle("System button vs. service switch")
-    Card {
-        Note("• System accessibility button = opens search once Lookout has claimed it (row 6). This is the navigation-area button. Android's floating shortcut may still just switch the service on and off, depending on how the shortcut is set up. Lookout can't change that.\n" +
-            "• Turning the service on or off lives in Settings › Accessibility › Installed apps › Lookout overlay.\n" +
-            "• Juice is the main way to open search over other apps. He's a separate tap target and starts on the left edge, clear of the floating button on the right.")
     }
 
     SectionTitle("Island over other apps — proof")

@@ -33,11 +33,11 @@ class SearchWindow(
 ) {
     private val owner = OverlayOwner()
     private val scope = MainScope()
-    private val root = OverlayRoot(svc) { close() }
+    private val root = OverlayRoot(svc) { close(by = "back") }
     private val compose = ComposeView(svc)
     private val closing = MutableStateFlow(false)
     private var attached = false
-    private val controller = SearchController(svc, scope, { svc.env.value.foregroundPkg }, { close(haptic = false) },
+    private val controller = SearchController(svc, scope, { svc.env.value.foregroundPkg }, { close(haptic = false, by = "opened a result") },
         screen, { svc.pendingScreenAction = it })
 
     private val params = overlayParams(focusable = true).apply {
@@ -62,6 +62,7 @@ class SearchWindow(
         }
         root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         owner.start(root)
+        root.onFirstDraw = { svc.surfaceDrawn() }
         compose.setContent {
             LookoutTheme {
                 val c by closing.collectAsState()
@@ -79,8 +80,9 @@ class SearchWindow(
         attached = true
     }
 
-    fun close(haptic: Boolean = true) {
+    fun close(haptic: Boolean = true, by: String = "tap outside or swipe toward the bubble") {
         if (closing.value) return
+        svc.surfaceClosed(by)
         if (haptic) Haptics.close(svc)
         closing.value = true
     }

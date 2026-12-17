@@ -176,7 +176,8 @@ private fun Home(tick: Int, go: (Screen) -> Unit) {
     val assistant = Status.assistant(ctx)
 
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Juice(JuiceLook(glow = true, facingLeft = false), Modifier.size(120.dp))
+        val owlHome = prefs.bubbleCharacter == dev.searchlight.lookout.data.BubbleCharacter.OWL
+        Juice(JuiceLook(glow = true, facingLeft = false, owl = owlHome, owlColors = prefs.owlColorway), Modifier.size(120.dp))
         Text(
             when {
                 !overlay -> "Almost ready — finish setup below"
@@ -340,7 +341,7 @@ private fun PillSettings() {
 
     SectionTitle("Gestures")
     Card {
-        Note("Tap: expand (the idle island opens a status card: battery, time, weather, Bluetooth, network) · Tap a card: open its app · Long-press: the card · Swipe up: collapse · Swipe sideways: next / previous activity (dots show where you are) · Dismiss: ✕ on the card, swipe down on a notification, or a long sideways swipe. A dismissed notification is cleared from the shade too, after a 1-second undo; calls, media and timers only shrink. Drag down on media: the media card; drag it back up (or swipe up) to close. Search stays on Juice, the tile and the assistant.")
+        Note("Tap: expand (the idle island opens a status card: battery, time, weather, Bluetooth, network) · Tap a card: open its app · Long-press: the card · Swipe up: collapse · Swipe sideways: next / previous activity (dots show where you are) · Dismiss: ✕ on the card, swipe down on a notification, or a long sideways swipe. A dismissed notification is cleared from the shade too, after a 1-second undo; calls, media and timers only shrink. Drag down on media: the media card; drag it back up (or swipe up) to close. Search stays on the bubble, the tile and the assistant.")
     }
 
     SectionTitle("Theme")
@@ -569,11 +570,21 @@ private fun JuiceSettings() {
     TwoFingerSettings()
     SectionTitle("Other ways to summon")
     Card {
-        Note("Always available, no setup in here: the Quick Settings “Search” tile; holding power / the assist gesture once Lookout is the default digital assistant; and the system accessibility button (floating button or nav-bar icon), which Lookout claims — tapping it toggles search. Setup & diagnostics shows which of these are working.")
+        Note("Always available, no setup in here: the Quick Settings “Search” tile, and holding power / the assist gesture once Lookout is the default digital assistant. Both open search at the bubble. Setup & diagnostics shows which of these are working.")
+        ToggleRow("System accessibility button", "Off by default. Android draws this button itself, with Lookout's app icon, and keeps it out of screenshots — so it looks like a second character. Turn on only if you want it as an extra search trigger.",
+            prefs.a11yButtonEnabled) { prefs.a11yButtonEnabled = it }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val assigned = dev.searchlight.lookout.overlay.OverlayService.instance?.shortcutAssigned()
+        if (!prefs.a11yButtonEnabled && assigned == true) {
+            Note("Android still has Lookout assigned to its accessibility shortcut, so it keeps showing a floating button with Lookout's icon. Only you can remove that: open Lookout's accessibility page and switch off its shortcut (“Lookout shortcut”).")
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+                OutlinedButton({ ctx.openServicePage() }) { Text("Open Lookout's accessibility page") }
+            }
+        }
     }
     SectionTitle("Attire")
     Card {
-        ToggleRow("Dress for the moment", "Juice changes outfit and expression with context", prefs.attireEnabled) { prefs.attireEnabled = it }
+        ToggleRow("Dress for the moment", "The bubble changes outfit and expression with context", prefs.attireEnabled) { prefs.attireEnabled = it }
         Attire.entries.forEach { a -> ToggleRow(a.title, null, prefs.attire(a), enabled = prefs.attireEnabled) { prefs.setAttire(a, it) } }
     }
     SectionTitle("Weather")
@@ -743,18 +754,18 @@ private fun Privacy(tick: Int) {
     val items = listOf(
         Receipt(Icons.Rounded.CloudOff, "Internet", "Not declared. Lookout cannot open a network connection — this is read from its own installed manifest just now.",
             if (internet) "DECLARED (unexpected!)" else "Not declared", !internet, null),
-        Receipt(Icons.Rounded.Accessibility, "Accessibility service", "Draws the island, the bubble, any tap zones and search over other apps; reads the foreground app's package name to apply hide rules and spot “already open”; claims the accessibility button. Only if you switch on the two-finger gesture does it turn on touch exploration so the system can tell it about two-finger taps (it receives the gesture name, nothing else). It declares screen-content access because Android only grants that up front, but uses it solely for On-screen search below. Never performs gestures.",
+        Receipt(Icons.Rounded.Accessibility, "Accessibility service", "Draws the island, the bubble, any tap zones and search over other apps; reads the foreground app's package name to apply hide rules and spot “already open”; claims the system accessibility button only if you turn that on. Only if you switch on the two-finger gesture does it turn on touch exploration so the system can tell it about two-finger taps (it receives the gesture name, nothing else). It declares screen-content access because Android only grants that up front, but uses it solely for On-screen search below. Never performs gestures.",
             if (Status.overlay(ctx)) "On" else "Off", true) { ctx.a11ySettings() },
         Receipt(Icons.Rounded.Search, "On-screen search (screen content)",
             "Off by default. When on, opening search reads the visible text and labels of the app underneath, in memory for that search only, then discards it; nothing stored or sent. " +
                 "Never reads password fields, excluded apps (${LookoutApp.prefs.screenExcluded.size} on your list, plus auto-detected banking/password apps), private browsing, or Lookout. " +
                 "Reads since the service started: ${dev.searchlight.lookout.screen.ScreenReader.diag.value.reads}; held right now: ${dev.searchlight.lookout.screen.ScreenReader.diag.value.heldNow} items.",
             if (LookoutApp.prefs.screenSearch) "On" else "Off", true, null),
-        Receipt(Icons.Rounded.Layers, "Display over other apps", "Lookout waits for this before drawing the pill and Juice, and uses it as a fallback window type if Android refuses the accessibility overlay.",
+        Receipt(Icons.Rounded.Layers, "Display over other apps", "Lookout waits for this before drawing the island and the bubble, and uses it as a fallback window type if Android refuses the accessibility overlay.",
             if (android.provider.Settings.canDrawOverlays(ctx)) "Granted" else "Not granted", true) {
             ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
         },
-        Receipt(Icons.Rounded.Notifications, "Notification access", "Island activities (calls, alarms, timers, recording, media, navigation, live scores), the island's notification queue with buttons and inline reply, and dismiss — the only thing that clears a notification, and only when you dismiss it on the island; and the weather app's notification for Juice's outfit. Nothing is stored.",
+        Receipt(Icons.Rounded.Notifications, "Notification access", "Island activities (calls, alarms, timers, recording, media, navigation, live scores), the island's notification queue with buttons and inline reply, and dismiss — the only thing that clears a notification, and only when you dismiss it on the island; and the weather app's notification for the bubble's outfit. Nothing is stored.",
             if (Status.listener(ctx)) "On" else "Off", true) { ctx.listenerSettings() },
         Receipt(Icons.Rounded.Contacts, "Contacts", "Name search with call/text buttons. Asked the first time you search contacts.",
             if (g(Manifest.permission.READ_CONTACTS)) "Granted" else "Not granted", true) { ctx.appInfo() },

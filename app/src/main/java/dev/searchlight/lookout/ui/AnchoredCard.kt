@@ -41,8 +41,9 @@ data class CardPlacement(val left: Float, val top: Float, val growsUp: Boolean, 
  *
  *  - Horizontal: a bubble on the left/right third keeps the card's matching side on the bubble
  *    and grows inward; otherwise the card is centred on it. Always clamped inside [margin].
- *  - Vertical: in the upper part of the usable area the card hangs down from the bubble's top;
- *    lower down it stands on the bubble's bottom and grows upward. Either way it's clamped
+ *  - Vertical: in the upper part of the usable area the card opens just below the bubble and
+ *    grows down; lower down it opens just above it and grows up — so the bubble itself stays
+ *    visible (it's never covered by the card it opened). Either way it's clamped
  *    between [topSafe] and [bottomSafe] (the keyboard's top, when it's up), so it only moves away
  *    from the anchor as far as it must.
  */
@@ -52,6 +53,8 @@ object CardLayout {
         anchorX: Float, anchorY: Float, anchorW: Float, anchorH: Float,
         cardW: Float, cardH: Float,
         margin: Float, topSafe: Float, bottomSafe: Float,
+        /** Space between the bubble and the card. */
+        gap: Float = 0f,
         /** The anchor's vertical centre that decides direction; defaults to the anchor itself. */
         decideY: Float = anchorY + anchorH / 2f,
         /** Usable height to decide direction against (screen minus bars, not minus keyboard). */
@@ -70,7 +73,7 @@ object CardLayout {
         }
         val left = rawLeft.coerceIn(margin, max(margin, screenW - margin - cardW))
         val growsUp = decideY > decideTop + (decideBottom - decideTop) * 0.55f
-        val rawTop = if (growsUp) anchorY + anchorH - cardH else anchorY
+        val rawTop = if (growsUp) anchorY - gap - cardH else anchorY + anchorH + gap
         val top = rawTop.coerceIn(topSafe, max(topSafe, bottomSafe - cardH))
         return CardPlacement(left, top, growsUp, edge)
     }
@@ -182,7 +185,7 @@ fun AnchoredCard(
                     val ay = anchor.top.dp.toPx()
                     val aw = anchor.w.dp.toPx()
                     val ah = anchor.h.dp.toPx()
-                    val place = CardLayout.place(sw, ax, ay, aw, ah, cw.toFloat(), pl.height.toFloat(), margin, topSafe, bottomSafe,
+                    val place = CardLayout.place(sw, ax, ay, aw, ah, cw.toFloat(), pl.height.toFloat(), margin, topSafe, bottomSafe, gap = 8.dp.toPx(),
                         decideTop = topSafe, decideBottom = barsBottom)
                     val p = progress
                     val l = ax + (place.left - ax) * p

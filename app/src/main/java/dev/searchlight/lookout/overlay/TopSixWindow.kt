@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 class TopSixWindow(private val svc: OverlayService, private val anchor: PillAnchor) {
     private val owner = OverlayOwner()
-    private val root = OverlayRoot(svc) { close() }
+    private val root = OverlayRoot(svc) { close(by = "back") }
     private val compose = ComposeView(svc)
     private val closing = MutableStateFlow(false)
     private var attached = false
@@ -33,6 +33,7 @@ class TopSixWindow(private val svc: OverlayService, private val anchor: PillAnch
     fun attach() {
         root.addView(compose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         owner.start(root)
+        root.onFirstDraw = { svc.surfaceDrawn() }
         compose.setContent {
             LookoutTheme {
                 val c by closing.collectAsState()
@@ -41,7 +42,7 @@ class TopSixWindow(private val svc: OverlayService, private val anchor: PillAnch
                     LookoutApp.prefs.recordLaunch(a.pkg)
                     runCatching { svc.startActivity(LookoutApp.apps.launchIntent(a)) }
                         .onFailure { Diag.error("topSixLaunch", it) }
-                    close(haptic = false)
+                    close(haptic = false, by = "opened an app")
                 })
             }
         }
@@ -54,8 +55,9 @@ class TopSixWindow(private val svc: OverlayService, private val anchor: PillAnch
         attached = true
     }
 
-    fun close(haptic: Boolean = true) {
+    fun close(haptic: Boolean = true, by: String = "tap outside or swipe toward the bubble") {
         if (closing.value) return
+        svc.surfaceClosed(by)
         if (haptic) Haptics.close(svc)
         closing.value = true
     }

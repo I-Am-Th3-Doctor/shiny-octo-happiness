@@ -59,10 +59,11 @@ class CardPlacementRender {
                         val bottom = sh - maxOf(ime, 24f) - m
                         val cw = CardLayout.cardWidth(sw, m, 520f)
                         val ch = 64f + 60f * 5
-                        val p = CardLayout.place(sw, bx, by, b, b, cw, ch, m, top, bottom, decideBottom = sh - 24f - m)
+                        val p = CardLayout.place(sw, bx, by, b, b, cw, ch, m, top, bottom, gap = 8f, decideBottom = sh - 24f - m)
                         drawRoundRect(Color(0xFFF6F2EA), Offset(p.left * k, p.top * k), Size(cw * k, ch * k), CornerRadius(30f * k))
                         drawRoundRect(Color(0xFF1B2A4A), Offset(p.left * k, p.top * k), Size(cw * k, ch * k), CornerRadius(30f * k), style = Stroke(2f))
                         drawRoundRect(Color(0xFFDDDDDD), Offset((p.left + 8) * k, (p.top + 8) * k), Size((cw - 16) * k, 50f * k), CornerRadius(25f * k))
+                        drawCircle(Color.White, b / 2 * k + 2f, Offset((bx + b / 2) * k, (by + b / 2) * k))
                         drawCircle(Color(0xFF1B2A4A), b / 2 * k, Offset((bx + b / 2) * k, (by + b / 2) * k))
                         drawCircle(Color(0xFFF2A900), 7f * k, Offset((bx + b / 2) * k, (by + b / 2) * k))
                     }
