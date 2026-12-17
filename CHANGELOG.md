@@ -2,6 +2,16 @@
 
 Each push builds a new APK and replaces the `lookout-latest` release. The newest entry is at the top and is copied into the release notes.
 
+## 0.1.x — Owl visibility: no silent absence
+
+- **Red banner on every Lookout screen when the service is off:** "Lookout service is OFF — owl won't show. Tap to re-enable". It opens the service page and shows when it was switched off and what could have done it.
+- **Service on/off log:** every change is timestamped and kept across restarts (*Setup & diagnostics › Lookout service*), recorded both by the service itself and by watching Android's accessibility setting.
+- Settings and Setup now say plainly that Android's floating accessibility button switches the service on and off and isn't a search button; the owl is.
+- **Hide rules can't stick any more.** Full-screen and keyboard reports from the island and bubble windows are combined, not overwritten by whichever came last, and are tied to the app in front. They're dropped when a different app comes forward and re-read 0.15, 0.6 and 1.5 s later. While a live rule (full-screen, keyboard, lock) is hiding the owl, it's re-checked every 2 s, lock state included. Closing search re-checks too, so search's own keyboard can't leave the owl hidden. With no fresh report, the owl shows.
+- **Hide-rule audit** in *Bubble window (live)*: every rule, whether it's hiding the owl now, its live signal, the raw window reports, opacity/peek/on-screen checks, and the last 12 show/hide changes. Also in *Copy full report*.
+- **One stored position per screen.** Which screen's position applies is now decided from the display the owl's window is actually on, the same measurement used to place it, so normal display, force-show and dragging all use the same spot.
+- **Bubble window failures:** the real exception is shown (not "couldn't be added"), and the window is retried at 1, 3, 10 and 30 s.
+
 ## 0.1.x — One character: the owl is the bubble
 
 - **Fixed: a second, uncapturable "Juice" on the opposite edge.** That was Android's floating accessibility button, which Android draws with Lookout's app icon and keeps out of screenshots. Lookout no longer requests the system accessibility button; it's now an opt-in under *Bubble & summon › Other ways to summon*. If Android still shows it after updating, switch off **Lookout shortcut** on Lookout's accessibility page — Setup row 6 and the settings toggle tell you when it's still assigned.
