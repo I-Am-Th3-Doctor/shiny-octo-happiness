@@ -25,12 +25,14 @@ class MediaListenerService : NotificationListenerService() {
         IslandFeed.connected = true
         // Used only by IslandFeed.dismiss: an explicit dismiss in the island.
         IslandFeed.canceller = { key -> try { cancelNotification(key) } catch (e: Exception) { /* gone */ } }
+        IslandFeed.refresh = { recountSoon(null) } // the island turned back on: what's in the shade now
         recountSoon(null) // everything already in the shade, not only what comes next
     }
 
     override fun onListenerDisconnected() {
         IslandFeed.connected = false
         IslandFeed.canceller = null
+        IslandFeed.refresh = null
         Badges.update(emptyMap())
         IslandFeed.clear()
         // Ask to be bound again (Android drops listeners now and then, and on app updates).
@@ -85,7 +87,8 @@ class MediaListenerService : NotificationListenerService() {
                 groupSummary = sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             )
         }))
-        IslandFeed.update(active.toList(), posted, packageName)
+        // The island is off: nothing to read for it (the badges above still count).
+        if (IslandFeed.enabled) IslandFeed.update(active.toList(), posted, packageName)
     }
 
     companion object {

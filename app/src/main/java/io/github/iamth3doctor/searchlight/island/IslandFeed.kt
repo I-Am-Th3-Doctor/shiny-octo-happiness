@@ -85,6 +85,23 @@ object IslandFeed {
     private val listeners = LinkedHashSet<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
+    /**
+     * The Dynamic Island is on. Off, the listener reads nothing for it (badges still count) and
+     * the feed is empty; back on, the listener reads the whole shade again at once, so the
+     * island comes back with what's there now ([refresh]).
+     */
+    @Volatile var enabled = true
+        private set
+
+    /** Asks the listener for a fresh read of the shade (set by it while it's connected). */
+    @Volatile var refresh: (() -> Unit)? = null
+
+    fun setEnabled(on: Boolean) {
+        if (enabled == on) return
+        enabled = on
+        if (on) refresh?.invoke() else clear()
+    }
+
     fun addListener(l: () -> Unit) { listeners += l }
     fun removeListener(l: () -> Unit) { listeners -= l }
 
@@ -97,6 +114,7 @@ object IslandFeed {
         val now = System.currentTimeMillis()
         val parsed = active.filter { it.packageName != ownPkg }.mapNotNull { parse(it, now) }
         main.post {
+            if (!enabled) return@post // turned off while this was being read
             val keys = active.mapTo(HashSet()) { it.key }
             activeCount = active.size
             known.retainAll(keys)

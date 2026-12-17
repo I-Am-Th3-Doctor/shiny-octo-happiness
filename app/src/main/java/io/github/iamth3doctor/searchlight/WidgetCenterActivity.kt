@@ -256,7 +256,10 @@ class WidgetCenterActivity : Activity() {
     private fun islandSection() {
         section(R.string.wc_section_island, "island")
         help(R.string.wc_island_help)
-        switchRow(R.string.wc_island_on, prefs.islandOn) { prefs.islandOn = it }
+        switchRow(R.string.wc_island_on, prefs.islandOn) {
+            prefs.islandOn = it
+            io.github.iamth3doctor.searchlight.island.IslandFeed.setEnabled(it) // off: no reading for it; on: the shade read again
+        }
         row(getString(R.string.wc_island_idle), getString(idleLabel(prefs.islandIdle))) { pickIslandIdle() }
         row(getString(R.string.wc_island_busy), getString(busyLabel(prefs.islandWhileBusy))) { pickIslandBusy() }
         switchRow(R.string.wc_island_dynamic, prefs.islandDynamicColor) { prefs.islandDynamicColor = it }

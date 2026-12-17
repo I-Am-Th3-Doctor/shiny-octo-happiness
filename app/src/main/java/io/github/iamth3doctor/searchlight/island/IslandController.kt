@@ -158,8 +158,8 @@ class IslandController(
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
 
         view.onTap = ::tap
-        // Long-press: straight to the full card for what's showing (with nothing going on, nothing).
-        view.onLongPress = ::expandNow
+        // Long-press: a small menu: open what's showing in full, or turn the island off.
+        view.onLongPress = ::longPress
         view.onSwipeUp = {
             when {
                 busy && busyOpen -> busyOpen = false // back to the small pill, out of the way
@@ -206,24 +206,48 @@ class IslandController(
     fun start() {
         if (started) return
         started = true
+        place()
+        IslandFeed.setEnabled(prefs.islandOn) // may have been switched in the Widget Center meanwhile
+        if (prefs.islandOn) {
+            startSources()
+            mediaChanged() // the session may have ended while home was away
+        } else {
+            if (docked) undock() // the tile goes back to the strip
+            render() // hidden
+        }
+        music()?.render() // its "minimize to the island" button follows canStart()
+    }
+
+    fun stop() {
+        if (!started) return
+        stopSources()
+        started = false
+        main.removeCallbacks(mediaRender)
+        main.removeCallbacks(retry)
+        expanded = false
+    }
+
+    /** Everything the island watches (battery, headphones, recording, the feed, the weather): only while it's on. */
+    private var sourcesOn = false
+
+    private fun startSources() {
+        if (sourcesOn) return
+        sourcesOn = true
         ContextCompat.registerReceiver(activity, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
             ?.let { readBattery(it, first = true) }
         IslandFeed.addListener(changed)
         activity.searchlight.weather.addListener(changed)
         startBluetooth()
         startRecording()
-        place()
         // Access on but the listener not connected (dropped, or just updated): ask for it again.
         if (!IslandFeed.connected && androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(activity).contains(activity.packageName)) {
             io.github.iamth3doctor.searchlight.media.MediaListenerService.rebind(activity)
         }
-        mediaChanged() // the session may have ended while home was away
-        music()?.render() // its "minimize to the island" button follows canStart()
     }
 
-    fun stop() {
-        if (!started) return
-        started = false
+    private fun stopSources() {
+        if (!sourcesOn) return
+        sourcesOn = false
         try { activity.unregisterReceiver(battery) } catch (e: Exception) { /* not registered */ }
         IslandFeed.removeListener(changed)
         activity.searchlight.weather.removeListener(changed)
@@ -231,9 +255,43 @@ class IslandController(
         stopRecording()
         main.removeCallbacks(tick)
         main.removeCallbacks(headsUpEnd)
-        main.removeCallbacks(mediaRender)
-        main.removeCallbacks(retry)
-        expanded = false
+    }
+
+    /**
+     * The Dynamic Island on or off, now (the long-press menu; the Widget Center's switch does the
+     * same through [start]). Off: gone, watching nothing, touching nothing. On: back at once with
+     * what's going on now (the shade is read again, the media session is already known).
+     */
+    fun setEnabled(on: Boolean) {
+        prefs.islandOn = on
+        IslandFeed.setEnabled(on)
+        if (!started) return
+        if (on) {
+            startSources()
+            render()
+        } else {
+            if (docked) undock()
+            stopSources()
+            render()
+        }
+        music()?.render()
+    }
+
+    private fun longPress() {
+        val menu = android.widget.PopupMenu(activity, view, Gravity.CENTER_HORIZONTAL)
+        if (front != null && view.mode != IslandView.Mode.EXPANDED) menu.menu.add(0, 1, 0, R.string.island_menu_open)
+        menu.menu.add(0, 2, 1, R.string.island_menu_off)
+        menu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> expandNow()
+                2 -> {
+                    setEnabled(false)
+                    Toast.makeText(activity, R.string.island_turned_off, Toast.LENGTH_LONG).show()
+                }
+            }
+            true
+        }
+        menu.show()
     }
 
     /** Arranging widgets: the island steps aside (the edit pill uses its lane). */
@@ -402,7 +460,7 @@ class IslandController(
      * reporting several changes at once) make one redraw, on the next turn of the main loop.
      */
     fun mediaChanged() {
-        if (!started) return
+        if (!started || !prefs.islandOn) return
         main.removeCallbacks(mediaRender)
         main.post(mediaRender)
     }
@@ -490,6 +548,20 @@ class IslandController(
 
     private fun renderNow() {
         if (!started) return
+        if (!prefs.islandOn) {
+            // Off: as if there were no island. Nothing shown, nothing ticking, no room kept.
+            main.removeCallbacks(tick)
+            main.removeCallbacks(headsUpEnd)
+            expanded = false
+            statusOpen = false
+            busyOpen = false
+            shownKey = null
+            mediaCard = null
+            bubble.visibility = View.GONE
+            view.setMode(IslandView.Mode.HIDDEN, animate = false)
+            reserve(0)
+            return
+        }
         val now = System.currentTimeMillis()
         val all = collect(now)
         val byKey = all.associateBy { it.key }

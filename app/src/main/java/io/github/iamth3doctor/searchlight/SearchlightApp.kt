@@ -63,6 +63,7 @@ class SearchlightApp : Application() {
         super.onCreate()
         io.github.iamth3doctor.searchlight.diag.UiLog.init(this) // stalls and island failures, kept for the Widget Center
         prefs = Prefs(this)
+        io.github.iamth3doctor.searchlight.island.IslandFeed.setEnabled(prefs.islandOn) // before the listener's first read
         io.github.iamth3doctor.searchlight.ui.FrostedDrawable.setGlassLevel(prefs.glassLevel)
         apps = AppRepository(this, prefs)
         autoFavorites = AutoFavorites(this, prefs, apps)
