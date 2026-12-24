@@ -510,7 +510,9 @@ class IslandController(
      */
     fun render() {
         try {
+            statusShown = false
             renderNow()
+            if (!statusShown) view.setSurface(null) // the usual capsule and card
             summary = "island ${view.mode.name.lowercase()}, showing ${front?.kind?.name?.lowercase() ?: "nothing"}" +
                 (if (music()?.isPlaying == true) ", media playing" else "") + (if (docked) ", tile in the island" else "")
         } catch (e: Throwable) {
@@ -529,6 +531,7 @@ class IslandController(
         lastFailure = SystemClock.uptimeMillis()
         try {
             main.removeCallbacks(tick)
+            view.setSurface(null)
             shownKey = null
             mediaCard = null
             bubble.visibility = View.GONE
@@ -634,6 +637,13 @@ class IslandController(
             collapsed -> IslandView.Mode.MINIMAL
             expanded -> IslandView.Mode.EXPANDED
             else -> IslandView.Mode.COMPACT
+        }
+        if (mode == IslandView.Mode.EXPANDED && f.kind == Kind.WEATHER) {
+            // The weather pill opened is the same status card: the same Material surface.
+            val m3 = statusColors()
+            view.setColors(m3.surfaceContainerHigh, m3.onSurface, m3.primary)
+            view.setSurface(IslandView.Surface(m3.outlineVariant, cornerDp = 28f, maxWidthFraction = 0.85f))
+            statusShown = true
         }
         if (mode == IslandView.Mode.EXPANDED) expandedFor(f, colors, now) else { shownKey = null; mediaCard = null }
         view.setMode(mode)
@@ -809,6 +819,7 @@ class IslandController(
             }
             return
         }
+        val freshCard = e.key != shownKey // just opened (not a minute's refresh)
         shownKey = e.key
         shownStamp = stamp
         mediaCard = null
@@ -930,7 +941,7 @@ class IslandController(
                 }
                 col
             }
-            Kind.WEATHER -> statusCard(cards)
+            Kind.WEATHER -> statusCard(statusColors(), animateIn = freshCard)
         }
         view.setExpanded(content, backdrop)
     }
@@ -1258,22 +1269,31 @@ class IslandController(
 
     // ------------------------------------------------------------------ status (nothing going on)
 
+    /** The status card's Material 3 colours: the wallpaper's with "Colors from artwork and apps" on. */
+    private fun statusColors() = M3Colors.of(activity, prefs.islandDynamicColor)
+
+    /** This render showed the status card (so the card keeps its Material surface). */
+    private var statusShown = false
+
     /** The idle pill opened: battery, time and date, weather, headphones, network. Read-only. */
     private fun status(now: Long) {
+        statusShown = true
         bubble.visibility = View.GONE
         mediaCard = null
         view.setCarousel(0, 0, null, null)
-        val look = weatherLook()
-        val fg = if (look == IslandModel.WeatherLook.SNOW) 0xFF111111.toInt() else IslandView.WHITE
-        if (look != null) view.setColors(look.top, fg, look.accent, look.top to look.bottom)
-        else view.setColors(IslandView.BLACK, IslandView.WHITE, IslandView.GREEN)
+        // Material 3: a tonal surfaceContainerHigh card, 28dp round, a hairline outlineVariant
+        // edge and no shadow; the wallpaper's colours when "Colors from artwork and apps" is on.
+        val m3 = statusColors()
+        view.setColors(m3.surfaceContainerHigh, m3.onSurface, m3.primary)
+        view.setSurface(IslandView.Surface(m3.outlineVariant, cornerDp = 28f, maxWidthFraction = 0.85f))
         view.setStubDot(false)
         val stamp = statusStamp()
         if (shownKey != KEY_STATUS || shownStamp != stamp) {
+            val fresh = shownKey != KEY_STATUS // just opened: the rows come in; a refresh doesn't
             shownKey = KEY_STATUS
             shownStamp = stamp
             view.noSwipe.clear()
-            view.setExpanded(statusCard(IslandCards(activity, fg, look?.accent ?: IslandView.GREEN)), null)
+            view.setExpanded(statusCard(m3, animateIn = fresh), null)
         }
         view.setMode(IslandView.Mode.EXPANDED)
         main.postDelayed(tick, 60_000L - now % 60_000 + 50) // the clock
@@ -1282,39 +1302,56 @@ class IslandController(
     /** What makes the status card stale: the minute, the battery, the weather, devices, network. */
     private fun statusStamp(): String {
         val minute = System.currentTimeMillis() / 60_000
-        return "$minute|$level|$plugged|${activity.searchlight.weather.state.data?.fetchedAt}|${headsets()}|${networkName()}"
+        return "$minute|$level|$plugged|${activity.searchlight.weather.state.data?.fetchedAt}|${headsets()}|${networkName()}|" +
+            "${activity.resources.configuration.uiMode}|${prefs.islandDynamicColor}"
     }
 
-    private fun statusCard(cards: IslandCards): View {
-        val col = cards.column()
+    private fun statusCard(m3: M3Colors, animateIn: Boolean): View {
         val now = java.util.Date()
         val time = android.text.format.DateFormat.getTimeFormat(activity).format(now)
         val date = android.text.format.DateFormat.format(
             android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEEMMMMd"), now)
         val d = activity.searchlight.weather.state.data
-        cards.run {
-            col.add(text(time, 34f, bold = true))
-            col.add(text(date, 14f))
-            if (level >= 0) {
-                val left = if (plugged) activity.getSystemService(BatteryManager::class.java)?.computeChargeTimeRemaining() ?: -1L else -1L
-                val state = when {
-                    !plugged -> null
-                    level >= 100 -> str(R.string.island_charged)
-                    left > 0 -> activity.getString(R.string.island_full_in, duration(left))
-                    else -> str(R.string.island_charging)
-                }
-                col.add(info(str(R.string.island_status_battery), listOfNotNull("$level%", state).joinToString(" · ")), 14f)
-                col.add(batteryBar(level, plugged), 6f)
+        val rows = ArrayList<StatusCard.Row>()
+        var tone = 0 // primary, secondary, tertiary containers in turn
+        if (level >= 0) {
+            val left = if (plugged) activity.getSystemService(BatteryManager::class.java)?.computeChargeTimeRemaining() ?: -1L else -1L
+            val state = when {
+                !plugged -> null
+                level >= 100 -> str(R.string.island_charged)
+                left > 0 -> str(R.string.island_charging) + " · " + activity.getString(R.string.island_full_in, duration(left))
+                else -> str(R.string.island_charging)
             }
-            if (d != null) col.add(info(str(R.string.island_status_weather), "${d.emoji} ${temp(d.temperatureC)} · ${d.condition}"), 10f)
-            val phones = headsets()
-            if (phones.isEmpty()) col.add(info(str(R.string.island_status_bluetooth), str(R.string.island_status_none)), 10f)
-            else phones.forEachIndexed { i, (name, battery) ->
-                col.add(info(if (i == 0) str(R.string.island_status_bluetooth) else "", if (battery >= 0) "$name · $battery%" else name), if (i == 0) 10f else 4f)
-            }
-            col.add(info(str(R.string.island_status_network), networkName()), 10f)
+            rows += StatusCard.Row(if (plugged) R.drawable.ic_status_bolt else R.drawable.ic_status_battery,
+                str(R.string.island_status_battery), "$level%", tone++, support = state, progress = level)
         }
-        return col
+        if (d != null) rows += StatusCard.Row(weatherIcon(), str(R.string.island_status_weather), "${temp(d.temperatureC)} · ${d.condition}", tone++)
+        val phones = headsets()
+        if (phones.isEmpty()) rows += StatusCard.Row(R.drawable.ic_bluetooth, str(R.string.island_status_bluetooth), str(R.string.island_status_none), tone)
+        else phones.forEach { (name, battery) ->
+            rows += StatusCard.Row(R.drawable.ic_bluetooth, str(R.string.island_status_bluetooth), if (battery >= 0) "$name · $battery%" else name, tone)
+        }
+        tone++
+        rows += StatusCard.Row(networkIcon(), str(R.string.island_status_network), networkName(), tone)
+        return StatusCard(activity, m3).build(time, date, rows, animateIn)
+    }
+
+    /** The weather row's icon, from the same look the island's weather colours use. */
+    private fun weatherIcon(): Int = when (weatherLook()) {
+        IslandModel.WeatherLook.CLEAR_DAY -> R.drawable.ic_status_sun
+        IslandModel.WeatherLook.CLEAR_NIGHT -> R.drawable.ic_status_night
+        IslandModel.WeatherLook.RAIN -> R.drawable.ic_status_rain
+        IslandModel.WeatherLook.SNOW -> R.drawable.ic_status_snow
+        IslandModel.WeatherLook.STORM -> R.drawable.ic_status_bolt
+        else -> R.drawable.ic_status_cloud
+    }
+
+    /** The network row's icon: Wi-Fi, mobile bars, or none. */
+    private fun networkIcon(): Int {
+        val cm = activity.getSystemService(android.net.ConnectivityManager::class.java) ?: return R.drawable.ic_cloud_off
+        val caps = try { cm.getNetworkCapabilities(cm.activeNetwork) } catch (e: Exception) { null } ?: return R.drawable.ic_cloud_off
+        return if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) R.drawable.ic_status_cellular else R.drawable.ic_wifi
     }
 
     /** Bluetooth audio connected now, with each one's battery when Android will say (else -1). */

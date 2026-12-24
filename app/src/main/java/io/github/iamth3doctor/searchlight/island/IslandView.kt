@@ -299,14 +299,18 @@ class IslandView(context: Context) : FrameLayout(context) {
         backdrop.visibility = if (withArt) View.VISIBLE else View.GONE
         scrim.visibility = if (withArt) View.VISIBLE else View.GONE
         stub.visibility = if (effective == Mode.MINIMAL && !dropTarget && stubDotOn) View.VISIBLE else View.GONE
-        // Generous corners: a full capsule compact; a deep 32dp round when it opens into a card.
-        bg.cornerRadius = if (effective == Mode.EXPANDED) 32 * density else 999f
+        // Generous corners: a full capsule compact; a deep 32dp round when it opens into a card
+        // (or the card surface's own, see [setSurface]).
+        bg.cornerRadius = if (effective == Mode.EXPANDED) (surface?.cornerDp ?: 32f) * density else 999f
         val lp = layoutParams as? LayoutParams ?: return
         when (effective) {
             Mode.MINIMAL -> { lp.width = dp(MINIMAL_W_DP); lp.height = dp(MINIMAL_H_DP) }
             Mode.COMPACT -> { lp.width = ViewGroup.LayoutParams.WRAP_CONTENT; lp.height = dp(COMPACT_DP) }
             Mode.EXPANDED -> {
-                lp.width = min(dp(EXPANDED_MAX_W_DP), (parent?.width ?: dp(EXPANDED_MAX_W_DP)) - dp(32f)).coerceAtLeast(dp(260f))
+                val pw = parent?.width ?: dp(EXPANDED_MAX_W_DP)
+                var w = min(dp(EXPANDED_MAX_W_DP), pw - dp(32f)).coerceAtLeast(dp(260f))
+                surface?.let { w = min(w, (pw * it.maxWidthFraction).toInt()) }
+                lp.width = w
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
             }
             Mode.HIDDEN -> Unit
@@ -314,6 +318,28 @@ class IslandView(context: Context) : FrameLayout(context) {
         layoutParams = lp
         wave.invalidate()
         applyDots()
+    }
+
+    /**
+     * How the open card's surface is drawn, when it isn't the island's usual one: a Material 3
+     * card (the idle status card) has its own corner, a hairline [stroke] instead of a shadow,
+     * and a width cap. Null: the usual capsule and card.
+     */
+    data class Surface(val stroke: Int, val cornerDp: Float, val maxWidthFraction: Float)
+
+    private var surface: Surface? = null
+
+    fun setSurface(s: Surface?) {
+        if (s == surface) return
+        surface = s
+        if (s != null) {
+            bg.setStroke(dp(1f), s.stroke)
+            elevation = 0f // tonal, not lifted
+        } else {
+            bg.setStroke(0, 0)
+            elevation = 10 * density
+        }
+        if (mode == Mode.EXPANDED) applyMode(mode, animate = false) // corner and width
     }
 
     /** Minimal: show the accent dot (something's going on) or not (the idle pill). */
