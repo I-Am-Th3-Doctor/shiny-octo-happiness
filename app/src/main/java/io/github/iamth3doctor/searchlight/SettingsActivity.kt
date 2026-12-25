@@ -520,8 +520,25 @@ class SettingsActivity : Activity() {
             )
         }
         binding.indexStatus.visibility = if (files.hasPermission()) android.view.View.VISIBLE else android.view.View.GONE
-        binding.reindex.visibility = binding.indexStatus.visibility
+        binding.reindex.visibility = if (files.hasSomeAccess()) android.view.View.VISIBLE else android.view.View.GONE
         binding.reindex.isEnabled = scanning == null
+        renderFileDiagnostics()
+    }
+
+    /** What file search can see and found: the line to read when it finds nothing. */
+    private fun renderFileDiagnostics() {
+        val files = app.files
+        val nf = NumberFormat.getIntegerInstance()
+        fun yn(b: Boolean) = getString(if (b) R.string.file_diag_yes else R.string.file_diag_no)
+        val last = files.lastResultCount
+        var text = getString(
+            R.string.file_diag,
+            yn(files.hasPermission()), yn(app.media.hasPhotosPermission()), yn(app.media.hasMusicPermission()),
+            nf.format(files.index.entries.size), nf.format(files.store.entries.size),
+            if (last < 0) getString(R.string.file_diag_none) else getString(R.string.file_diag_files, nf.format(last)),
+        )
+        files.storeError?.let { text += "\n" + getString(R.string.file_diag_error, it) }
+        binding.fileDiagnostics.text = text
     }
 
     // ------------------------------------------------------------------ gestures

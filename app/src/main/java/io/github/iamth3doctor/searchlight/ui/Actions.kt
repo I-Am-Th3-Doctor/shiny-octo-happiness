@@ -23,32 +23,55 @@ object Actions {
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     }
 
-    private fun uriFor(context: Context, file: File): Uri =
+    /**
+     * A content:// URI another app can be granted for [file]: [content] (MediaStore's, when the
+     * file came from there) or our FileProvider's. Null if neither can hand it out (a file
+     * outside shared storage, say).
+     */
+    private fun uriFor(context: Context, file: File, content: Uri? = null): Uri? = content ?: try {
         FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    } catch (e: IllegalArgumentException) {
+        null
+    }
 
-    fun openFile(context: Context, path: String) {
+    /** MIME for opening: MediaStore's when it has a real one, else from the extension. */
+    private fun typeOf(name: String, mime: String?) =
+        mime?.takeIf { it.contains('/') && it != "application/octet-stream" } ?: mimeOf(name)
+
+    /**
+     * Opens a file in the app that handles its type (ACTION_VIEW, read access granted). No app
+     * for the type: the "Open with" chooser for any app.
+     */
+    fun openFile(context: Context, path: String, content: Uri? = null, mime: String? = null) {
         val file = File(path)
+        val uri = uriFor(context, file, content) ?: return cantOpen(context)
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uriFor(context, file), mimeOf(file.name))
+            .setDataAndType(uri, typeOf(file.name, mime))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!start(context, intent)) openWith(context, path)
+        if (!start(context, intent, toastOnFail = false)) openWith(context, path, content)
     }
 
-    fun openWith(context: Context, path: String) {
+    fun openWith(context: Context, path: String, content: Uri? = null) {
         val file = File(path)
+        val uri = uriFor(context, file, content) ?: return cantOpen(context)
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uriFor(context, file), "*/*")
+            .setDataAndType(uri, "*/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         start(context, Intent.createChooser(intent, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    fun share(context: Context, path: String) {
+    fun share(context: Context, path: String, content: Uri? = null, mime: String? = null) {
         val file = File(path)
+        val uri = uriFor(context, file, content) ?: return cantOpen(context)
         val intent = Intent(Intent.ACTION_SEND)
-            .setType(mimeOf(file.name))
-            .putExtra(Intent.EXTRA_STREAM, uriFor(context, file))
+            .setType(typeOf(file.name, mime))
+            .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         start(context, Intent.createChooser(intent, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun cantOpen(context: Context) {
+        Toast.makeText(context, R.string.no_app_for_action, Toast.LENGTH_SHORT).show()
     }
 
     /** Opens a folder (relative to shared storage) in the system Files app. */

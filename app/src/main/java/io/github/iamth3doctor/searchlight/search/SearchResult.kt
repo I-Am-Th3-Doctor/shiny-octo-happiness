@@ -27,7 +27,24 @@ sealed interface SearchResult {
     class Photo(val entry: PhotoEntry) : SearchResult
     /** [matchIndex] is where the query matched in the body, or -1 if it matched the sender. */
     class Message(val entry: MessageEntry, val sender: String, val matchIndex: Int) : SearchResult
-    class File(val index: FileIndex, val entry: FileEntry) : SearchResult
+    class File(val index: FileIndex, val entry: FileEntry) : SearchResult {
+        /** MediaStore's URI for a file that came from there (its collection's, so viewers know it); else null. */
+        fun contentUri(): android.net.Uri? {
+            if (entry.storeId < 0) return null
+            val base = when (entry.kind) {
+                FileEntry.KIND_IMAGE -> android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                FileEntry.KIND_VIDEO -> android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                FileEntry.KIND_AUDIO -> android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                else -> android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+            }
+            return android.content.ContentUris.withAppendedId(base, entry.storeId)
+        }
+    }
+    /**
+     * In Files when no file matched and search can't see every file: why, and a tap to fix it.
+     * [partial]: photos, videos and music are searched, documents aren't.
+     */
+    class FileAccess(val partial: Boolean) : SearchResult
     class Web(val query: String, val engine: WebTarget) : SearchResult
     /** "Search contacts, files & more" — shown until access is granted or the hint is dismissed. */
     data object AccessHint : SearchResult

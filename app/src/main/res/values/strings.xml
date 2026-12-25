@@ -462,6 +462,18 @@
     <string name="index_status_scanning">Indexing… %1$s files so far</string>
     <string name="index_status_done">%1$s files indexed · %2$s</string>
     <string name="index_rebuild">Re-index files now</string>
+    <!-- Settings → file search diagnostics (read it when file search finds nothing). -->
+    <string name="file_diag">File search: all files access %1$s · photos &amp; videos %2$s · music %3$s\nIndexed: %4$s on disk · %5$s from MediaStore\nLast search: %6$s</string>
+    <string name="file_diag_yes">Y</string>
+    <string name="file_diag_no">N</string>
+    <string name="file_diag_files">%1$s files</string>
+    <string name="file_diag_none">none yet</string>
+    <string name="file_diag_error">MediaStore query failed: %1$s</string>
+    <!-- In search's Files section when no file matched and search can't see every file. -->
+    <string name="file_access_title">Files need access to search</string>
+    <string name="file_access_subtitle">Tap to allow All files access: Downloads, Documents, PDFs, zips, APKs</string>
+    <string name="file_access_partial_title">No photos, videos or music matched</string>
+    <string name="file_access_partial_subtitle">Documents and Downloads need All files access · tap to allow</string>
     <string name="settings_section_favorites">Favorites (up to 6)</string>
     <string name="settings_favorites_help">Long-press the magnifier to open them. Add one by long-pressing any app in search results.</string>
     <string name="settings_no_favorites">No favorites yet.</string>

@@ -13,9 +13,22 @@ class FileEntry(
     val size: Long,
     val modified: Long,
     val isDir: Boolean,
+    /** MediaStore row id when the entry came from MediaStore (-1: from the disk walk). */
+    val storeId: Long = -1,
+    /** Which MediaStore collection opens it: [KIND_FILE], [KIND_IMAGE], [KIND_VIDEO], [KIND_AUDIO]. */
+    val kind: Int = KIND_FILE,
+    /** MediaStore's MIME type, when it knows one. */
+    val mime: String? = null,
 ) {
     /** Lowercased, accent-stripped name, built once so each keystroke only does indexOf. */
     val folded: String = FileMatcher.fold(name)
+
+    companion object {
+        const val KIND_FILE = 0
+        const val KIND_IMAGE = 1
+        const val KIND_VIDEO = 2
+        const val KIND_AUDIO = 3
+    }
 }
 
 /**
@@ -29,18 +42,31 @@ class FileIndex(val root: String, val dirs: List<String>, val entries: List<File
     /** The folder an entry lives in, relative to the root ("" for the root itself). */
     fun relativeDirOf(e: FileEntry): String = dirs[e.dir].removePrefix(root).trimStart('/')
 
-    fun search(rawQuery: String, limit: Int, now: Long, cancelled: () -> Boolean = { false }): List<FileEntry> {
+    fun search(rawQuery: String, limit: Int, now: Long, cancelled: () -> Boolean = { false }): List<FileEntry> =
+        searchScored(rawQuery, limit, now, cancelled).map { it.first }
+
+    /** The best [limit] matches with their scores, best first (so two indexes can be merged). */
+    fun searchScored(rawQuery: String, limit: Int, now: Long, cancelled: () -> Boolean = { false }): List<Pair<FileEntry, Int>> {
         val q = FuzzyMatcher.normalize(rawQuery)
         if (q.length < 2) return emptyList()
         val qc = FuzzyMatcher.compact(q)
+        val words = q.split(' ').filter { it.isNotEmpty() }
         val scored = ArrayList<Pair<FileEntry, Int>>()
         for ((i, e) in entries.withIndex()) {
             if (i and 4095 == 0 && cancelled()) return emptyList()
-            val s = FileMatcher.score(q, qc, e.folded)
+            val s = FileMatcher.score(q, qc, e.folded, words)
             if (s > 0) scored += e to s + FileMatcher.recencyBoost(e.modified, now) + if (e.isDir) 10 else 0
         }
-        scored.sortWith(compareByDescending<Pair<FileEntry, Int>> { it.second }.thenBy { it.first.name.length }.thenByDescending { it.first.modified })
-        return scored.asSequence().take(limit).map { it.first }.toList()
+        // Typos only when the name matches nothing better: a typo guess never pushes out a real match.
+        if (scored.size < limit && qc.length >= FileMatcher.MIN_TYPO && words.size == 1) {
+            for ((i, e) in entries.withIndex()) {
+                if (i and 4095 == 0 && cancelled()) return emptyList()
+                if (FileMatcher.score(q, qc, e.folded, words) > 0) continue
+                if (FileMatcher.oneTypo(qc, e.folded)) scored += e to FileMatcher.TYPO + FileMatcher.recencyBoost(e.modified, now)
+            }
+        }
+        scored.sortWith(COMPARE)
+        return if (scored.size > limit) scored.subList(0, limit).toList() else scored
     }
 
     fun write(file: File) {
@@ -68,6 +94,10 @@ class FileIndex(val root: String, val dirs: List<String>, val entries: List<File
         const val DEFAULT_MAX_ENTRIES = 400_000
 
         val EMPTY = FileIndex("", emptyList(), emptyList(), 0)
+
+        /** Best score first; then the shorter name, then the newer file. */
+        val COMPARE: Comparator<Pair<FileEntry, Int>> = compareByDescending<Pair<FileEntry, Int>> { it.second }
+            .thenBy { it.first.name.length }.thenByDescending { it.first.modified }
 
         fun read(file: File): FileIndex? = try {
             DataInputStream(file.inputStream().buffered(1 shl 16)).use { input ->
@@ -138,9 +168,11 @@ object FileMatcher {
     /**
      * @param q normalized query, [qc] the same with separators removed.
      *  1000 exact (with or without extension) · 900 prefix · 800 word start ("tax" in
-     *  "2024_tax_return.pdf") · 600 anywhere · 550 ignoring separators ("taxreturn")
+     *  "2024_tax_return.pdf") · 600 anywhere · 550 ignoring separators ("taxreturn") ·
+     *  520 every word of a several-word query, in any order ("return tax"). One-typo matches
+     *  ([oneTypo], [TYPO]) are a separate, later pass.
      */
-    fun score(q: String, qc: String, folded: String): Int {
+    fun score(q: String, qc: String, folded: String, words: List<String> = emptyList()): Int {
         if (folded == q) return 1000
         val dot = folded.lastIndexOf('.')
         if (dot > 0 && folded.length - dot <= 6 && folded.regionMatches(0, q, 0, dot) && q.length == dot) return 1000
@@ -155,7 +187,56 @@ object FileMatcher {
         }
         if (best > 0) return best
         if (qc.length >= 3 && containsIgnoringSeparators(folded, qc)) return 550
+        if (words.size > 1 && words.all { folded.contains(it) }) return 520
         return 0
+    }
+
+    /** Queries this long (letters and digits) may match a name with one typo. */
+    const val MIN_TYPO = 4
+    const val TYPO = 300
+
+    /**
+     * Is one word of [folded] (the name's runs of letters and digits; the extension too) within
+     * one typo of [qc] (a substitution, insertion, deletion or swap of neighbours), or does a
+     * word start with [qc] give or take one typo? "reciept" → "receipt.pdf", "invioce" →
+     * "invoice_march.pdf". No allocation, so it can run over every file.
+     */
+    fun oneTypo(qc: String, folded: String): Boolean {
+        var i = 0
+        val n = folded.length
+        while (i < n) {
+            while (i < n && !folded[i].isLetterOrDigit()) i++
+            val start = i
+            while (i < n && folded[i].isLetterOrDigit()) i++
+            val len = i - start
+            val longer = len > qc.length // a longer word: its start, with one typo ("reciept" → "receipts")
+            if (len >= qc.length - 1 && withinOne(qc, folded, start, if (longer) qc.length + 1 else len, longer)) return true
+        }
+        return false
+    }
+
+    /**
+     * [qc] against folded[start, start+len): within one edit. With [prefix], only the start of a
+     * longer word is compared, so a trailing difference is free (it's a prefix match).
+     */
+    private fun withinOne(qc: String, s: String, start: Int, len: Int, prefix: Boolean): Boolean {
+        val m = qc.length
+        var a = 0
+        var b = 0
+        while (a < m && b < len && qc[a] == s[start + b]) { a++; b++ }
+        if (a == m) return prefix || len - b <= 1
+        if (b == len) return m - a <= 1 && !prefix
+        fun rest(x: Int, y: Int): Boolean {
+            var p = x
+            var q = y
+            while (p < m && q < len && qc[p] == s[start + q]) { p++; q++ }
+            return p == m && (prefix || q == len)
+        }
+        // substitution, insertion in the name, deletion from the name, swap of neighbours
+        if (rest(a + 1, b + 1)) return true
+        if (rest(a, b + 1)) return true
+        if (rest(a + 1, b)) return true
+        return a + 1 < m && b + 1 < len && qc[a] == s[start + b + 1] && qc[a + 1] == s[start + b] && rest(a + 2, b + 2)
     }
 
     /** Is [needle] (letters/digits only) a substring of [hay] once its separators are skipped? No allocation. */

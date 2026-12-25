@@ -290,6 +290,12 @@ class ResultsAdapter(
                 b.title.text = ctx.getString(R.string.web_search_for, r.engine.label, r.query)
                 b.icon.setImageResource(R.drawable.ic_search)
             }
+            is SearchResult.FileAccess -> {
+                b.title.setText(if (r.partial) R.string.file_access_partial_title else R.string.file_access_title)
+                subtitle(b, ctx.getString(if (r.partial) R.string.file_access_partial_subtitle else R.string.file_access_subtitle))
+                b.icon.setImageResource(R.drawable.ic_folder)
+                b.icon.imageTintList = ColorStateList.valueOf(ctx.color(R.color.cat_folder))
+            }
             SearchResult.AccessHint -> {
                 b.title.setText(R.string.access_hint_title)
                 subtitle(b, ctx.getString(R.string.access_hint_subtitle))
@@ -383,7 +389,7 @@ class ResultsAdapter(
             is SearchResult.Song -> Section.MUSIC
             is SearchResult.Photo -> Section.PHOTOS
             is SearchResult.Message -> Section.MESSAGES
-            is SearchResult.File -> Section.FILES
+            is SearchResult.File, is SearchResult.FileAccess -> Section.FILES
             is SearchResult.Web, SearchResult.AccessHint -> Section.ACTIONS
         }
 

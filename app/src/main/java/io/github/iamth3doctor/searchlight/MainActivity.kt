@@ -1573,8 +1573,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             is SearchResult.File -> opened {
                 val e = result.entry
                 if (e.isDir) Actions.openFolder(this, result.index.relativeDirOf(e).let { if (it.isEmpty()) e.name else "$it/${e.name}" })
-                else Actions.openFile(this, result.index.pathOf(e))
+                else Actions.openFile(this, result.index.pathOf(e), result.contentUri(), e.mime)
             }
+            is SearchResult.FileAccess -> Permissions.openAllFilesSettings(this)
             is SearchResult.Song -> opened { Actions.openMedia(this, result.entry.uri, "audio/*") }
             is SearchResult.Photo -> opened {
                 Actions.openMedia(this, result.entry.uri, result.entry.mime ?: if (result.entry.isVideo) "video/*" else "image/*")
@@ -1625,6 +1626,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             is SearchResult.Calc -> Actions.copy(this, result.value.replace(",", ""))
             is SearchResult.Convert -> if (result.copyText.isNotEmpty()) Actions.copy(this, result.copyText)
             is SearchResult.Shortcut, is SearchResult.ShortcutHint, is SearchResult.Event -> Unit
+            is SearchResult.FileAccess -> Unit
             SearchResult.AccessHint -> menu(view) {
                 add(R.string.menu_hide_hint) {
                     prefs.accessHintDismissed = true
@@ -1727,8 +1729,8 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         val e = result.entry
         val path = result.index.pathOf(e)
         if (!e.isDir) {
-            add(R.string.menu_open_with) { opened { Actions.openWith(this@MainActivity, path) } }
-            add(R.string.menu_share) { opened { Actions.share(this@MainActivity, path) } }
+            add(R.string.menu_open_with) { opened { Actions.openWith(this@MainActivity, path, result.contentUri()) } }
+            add(R.string.menu_share) { opened { Actions.share(this@MainActivity, path, result.contentUri(), e.mime) } }
         }
         add(R.string.menu_open_folder) { opened { Actions.openFolder(this@MainActivity, result.index.relativeDirOf(e)) } }
         add(R.string.menu_copy_path) { Actions.copy(this@MainActivity, path) }

@@ -274,6 +274,15 @@
             android:textColor="?android:attr/textColorSecondary"
             android:textStyle="italic" />
 
+        <TextView
+            android:id="@+id/fileDiagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:textAppearance="@style/TextAppearance.Searchlight.Caption"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textIsSelectable="true" />
+
         <Button
             android:id="@+id/reindex"
             style="?android:attr/borderlessButtonStyle"
