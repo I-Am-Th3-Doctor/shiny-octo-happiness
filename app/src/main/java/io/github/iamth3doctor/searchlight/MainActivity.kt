@@ -54,6 +54,8 @@ import io.github.iamth3doctor.searchlight.search.ResultLayout
 import io.github.iamth3doctor.searchlight.search.SearchEngine
 import io.github.iamth3doctor.searchlight.search.SearchResult
 import io.github.iamth3doctor.searchlight.ui.Actions
+import io.github.iamth3doctor.searchlight.files.FileAccessFlow
+import io.github.iamth3doctor.searchlight.search.FileMatches
 import io.github.iamth3doctor.searchlight.ui.AppTableAdapter
 import io.github.iamth3doctor.searchlight.ui.AppMenu
 import io.github.iamth3doctor.searchlight.ui.AppMenuRows
@@ -110,6 +112,12 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
     /** Results for the current query: [local] is instant, [slowResults] arrives a moment later. */
     private var local: List<SearchResult> = emptyList()
     private var slowResults: List<SearchResult> = emptyList()
+    /** Every file matching the query (or the recent files, with nothing typed); the Files section pages through them. */
+    private var fileMatches: FileMatches = FileMatches.NONE
+    /** How many of [fileMatches] the Files section shows; "Show more" adds a page. */
+    private var fileShown = FILE_PAGE
+    /** The recent files are showing (search open, nothing typed). */
+    private var showingRecent = false
 
     private var cards: List<HomeCard> = emptyList()
     private var posture = Posture.FOLDED
@@ -241,6 +249,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     /** Widget picker → bind permission → the widget's configure screen all report back here. */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (FileAccessFlow.onActivityResult(this, requestCode, resultCode, data)) return
         if (!widgets.onActivityResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -248,6 +257,10 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == WidgetController.REQUEST_CALENDAR_PERMISSION) widgets.refreshCalendars()
+        if (requestCode == FileAccessFlow.REQUEST_MEDIA) {
+            app.startSources()
+            refreshResults()
+        }
         if (requestCode == REQUEST_CALL_PHONE) {
             val number = pendingCall ?: return
             pendingCall = null
@@ -474,8 +487,11 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, max(bars.bottom, ime.bottom))
             binding.widgetGrid.imeVisible = ime.bottom > 0
+            val wasOpen = imeOpen
             imeOpen = ime.bottom > 0
+            if (!imeOpen) askedForSearch = false
             islandBusy()
+            if (wasOpen != imeOpen && query().isEmpty() && ::adapter.isInitialized) refreshResults()
             if (::island.isInitialized) island.onInsets(insets) // full screen hides it; the cutout places it
             WindowInsetsCompat.CONSUMED
         }
@@ -652,7 +668,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, rowRadius)
         }
         binding.cardArea.clipToOutline = true
-        val focusSearch = View.OnClickListener { showKeyboard() }
+        val focusSearch = View.OnClickListener { askedForSearch = true; showKeyboard() }
         binding.homeCard.setOnClickListener(focusSearch)
         binding.searchPill.setOnClickListener(focusSearch)
 
@@ -660,6 +676,15 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         input.doAfterTextChanged {
             favoritesPopup.dismiss()
             onQueryChanged()
+        }
+        // Search open with nothing typed shows the recent files; closing it puts home back.
+        input.setOnFocusChangeListener { _, _ -> if (query().isEmpty()) refreshResults() }
+        input.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && !askedForSearch) {
+                askedForSearch = true
+                if (query().isEmpty()) input.post { refreshResults() }
+            }
+            false
         }
         input.setOnEditorActionListener { _, actionId, event ->
             val enter = actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE ||
@@ -1443,13 +1468,24 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
 
     private fun onQueryChanged() {
         slowResults = emptyList()
+        fileMatches = FileMatches.NONE
+        fileShown = FILE_PAGE
         refreshResults()
     }
+
+    /** Search is open (keyboard up, cursor in the box) with nothing typed: time for the recent files. */
+    private fun wantsRecent(): Boolean =
+        query().isEmpty() && imeOpen && binding.searchInput.hasFocus() && app.files.hasSomeAccess() &&
+            (askedForSearch || !prefs.autoOpenKeyboard)
+
+    /** You tapped into search (not the keyboard opening by itself on home): recent files may show. */
+    private var askedForSearch = false
 
     /** Recomputes the instant part, (re)starts the file search, and redraws. */
     private fun refreshResults() {
         val q = query()
-        val searching = q.isNotBlank()
+        val recent = wantsRecent()
+        val searching = q.isNotBlank() || recent
         updateSearchRow()
         updateBarEnd()
         binding.settingsButton.isVisible = q.isEmpty()
@@ -1464,18 +1500,40 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             app.background.cancel()
             local = emptyList()
             slowResults = emptyList()
+            fileMatches = FileMatches.NONE
+            showingRecent = false
             binding.calcPreview.isVisible = false
             adapter.submit(emptyList())
             return
         }
+        if (recent) {
+            local = emptyList()
+            slowResults = emptyList()
+            binding.calcPreview.isVisible = false
+            if (!showingRecent) {
+                showingRecent = true
+                fileMatches = FileMatches.NONE
+                fileShown = FILE_PAGE
+            }
+            render()
+            app.background.recent { found ->
+                if (wantsRecent()) {
+                    fileMatches = found
+                    render()
+                }
+            }
+            return
+        }
+        showingRecent = false
         local = engine.local(q)
         val calc = local.firstOrNull() as? SearchResult.Calc
         binding.calcPreview.isVisible = calc != null
         binding.calcPreview.text = calc?.let { getString(R.string.calc_result, it.value) }
         render()
-        app.background.search(q) { results ->
+        app.background.search(q) { results, files ->
             if (query() == q) {
                 slowResults = results
+                fileMatches = files
                 render()
             }
         }
@@ -1515,19 +1573,27 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
     internal fun learnForTest(query: String, entry: AppEntry) = engine.learn(query, entry)
     internal fun currentResultsForTest(): List<SearchResult> = if (query().isBlank()) emptyList() else shownResults
 
-    private fun render() {
+    private fun render(keepScroll: Boolean = false) {
         val q = query().trim()
-        val list = ArrayList<SearchResult>(local.size + slowResults.size + 2)
+        val list = ArrayList<SearchResult>(local.size + slowResults.size + fileShown + 3)
         list += local
+        // The Files section: a page of every match, "Show more" for the next; its header counts them all.
+        val files = fileMatches
+        list += files.items.take(fileShown)
+        if (files.total > fileShown) list += SearchResult.MoreFiles(files.total - fileShown)
         list += slowResults
-        if (!prefs.accessHintDismissed && (!app.contacts.hasPermission() || !app.files.hasPermission())) {
+        if (!showingRecent && !prefs.accessHintDismissed && (!app.contacts.hasPermission() || !app.files.hasSomeAccess())) {
             list += SearchResult.AccessHint
         }
+        adapter.filesHeader = if (showingRecent) getString(R.string.section_recent_files)
+        else if (files.total > 0) getString(R.string.section_files_count, java.text.NumberFormat.getIntegerInstance().format(files.total))
+        else null
         adapter.submit(list)
         shownResults = list
         updateBarEnd() // a contact may have come (or gone) with these results
-        binding.results.scrollToPosition(0)
+        if (!keepScroll) binding.results.scrollToPosition(0)
         binding.resultsPanel.isVisible = list.isNotEmpty()
+        binding.webPill.isVisible = q.isNotEmpty()
         // Web search has its own pill under the panel (and Enter goes there when nothing matched).
         binding.webPillText.text = getString(R.string.web_search_for, prefs.webTarget.label, q)
     }
@@ -1572,10 +1638,14 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             is SearchResult.Contact -> opened { Actions.openContact(this, result.entry) }
             is SearchResult.File -> opened {
                 val e = result.entry
-                if (e.isDir) Actions.openFolder(this, result.index.relativeDirOf(e).let { if (it.isEmpty()) e.name else "$it/${e.name}" })
+                if (e.isDir) Actions.openFolderDocument(this, Actions.folderDocumentId(result.index.pathOf(e)) ?: "primary:${e.name}")
                 else Actions.openFile(this, result.index.pathOf(e), result.contentUri(), e.mime)
             }
-            is SearchResult.FileAccess -> Permissions.openAllFilesSettings(this)
+            is SearchResult.FileAccess -> FileAccessFlow.ask(this, prefs)
+            is SearchResult.MoreFiles -> {
+                fileShown += FILE_PAGE_MORE
+                render(keepScroll = true)
+            }
             is SearchResult.Song -> opened { Actions.openMedia(this, result.entry.uri, "audio/*") }
             is SearchResult.Photo -> opened {
                 Actions.openMedia(this, result.entry.uri, result.entry.mime ?: if (result.entry.isVideo) "video/*" else "image/*")
@@ -1626,7 +1696,7 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             is SearchResult.Calc -> Actions.copy(this, result.value.replace(",", ""))
             is SearchResult.Convert -> if (result.copyText.isNotEmpty()) Actions.copy(this, result.copyText)
             is SearchResult.Shortcut, is SearchResult.ShortcutHint, is SearchResult.Event -> Unit
-            is SearchResult.FileAccess -> Unit
+            is SearchResult.FileAccess, is SearchResult.MoreFiles -> Unit
             SearchResult.AccessHint -> menu(view) {
                 add(R.string.menu_hide_hint) {
                     prefs.accessHintDismissed = true
@@ -1732,7 +1802,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
             add(R.string.menu_open_with) { opened { Actions.openWith(this@MainActivity, path, result.contentUri()) } }
             add(R.string.menu_share) { opened { Actions.share(this@MainActivity, path, result.contentUri(), e.mime) } }
         }
-        add(R.string.menu_open_folder) { opened { Actions.openFolder(this@MainActivity, result.index.relativeDirOf(e)) } }
+        Actions.folderDocumentId(path)?.let { folder ->
+            add(R.string.menu_open_folder) { opened { Actions.openFolderDocument(this@MainActivity, folder) } }
+        }
         add(R.string.menu_copy_path) { Actions.copy(this@MainActivity, path) }
     }
 
@@ -1755,6 +1827,9 @@ class MainActivity : Activity(), ResultsAdapter.Callbacks {
         private const val UNFOLDED_APP_COLUMNS = 7
         private const val KEY_PENDING_WIDGET = "pending_widget_id"
         private const val REQUEST_CALL_PHONE = 106
+        /** The Files section's first page, and each "Show more". */
+        private const val FILE_PAGE = 20
+        private const val FILE_PAGE_MORE = 50
         private const val TABLE_ANIM_MS = 220L
         /** A two-finger tap is both fingers down and up within this. */
         private const val TWO_FINGER_TAP_MS = 400L

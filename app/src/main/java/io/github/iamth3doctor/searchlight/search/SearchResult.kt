@@ -30,6 +30,7 @@ sealed interface SearchResult {
     class File(val index: FileIndex, val entry: FileEntry) : SearchResult {
         /** MediaStore's URI for a file that came from there (its collection's, so viewers know it); else null. */
         fun contentUri(): android.net.Uri? {
+            entry.docUri?.let { return android.net.Uri.parse(it) }
             if (entry.storeId < 0) return null
             val base = when (entry.kind) {
                 FileEntry.KIND_IMAGE -> android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -45,6 +46,8 @@ sealed interface SearchResult {
      * [partial]: photos, videos and music are searched, documents aren't.
      */
     class FileAccess(val partial: Boolean) : SearchResult
+    /** The end of the Files section's page: [remaining] more files match; a tap shows the next page. */
+    class MoreFiles(val remaining: Int) : SearchResult
     class Web(val query: String, val engine: WebTarget) : SearchResult
     /** "Search contacts, files & more" — shown until access is granted or the hint is dismissed. */
     data object AccessHint : SearchResult

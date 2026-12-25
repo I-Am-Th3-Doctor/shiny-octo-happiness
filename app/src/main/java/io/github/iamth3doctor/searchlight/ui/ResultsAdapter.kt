@@ -58,6 +58,9 @@ class ResultsAdapter(
         private set
 
     @SuppressLint("NotifyDataSetChanged")
+    /** The Files section's header when it says more than "Files": "Files · 1,243", "Recent files". */
+    var filesHeader: String? = null
+
     fun submit(list: List<SearchResult>) {
         layout = ResultLayout(list, ::sectionOf)
         selected = if (layout.selectable.isEmpty()) -1 else 0
@@ -108,7 +111,10 @@ class ResultsAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = layout.rows[position]) {
-            is ResultLayout.Row.Header -> (holder as HeaderHolder).b.header.setText(headerText(row.section))
+            is ResultLayout.Row.Header -> (holder as HeaderHolder).b.header.let { v ->
+                val files = filesHeader
+                if (row.section == Section.FILES && files != null) v.text = files else v.setText(headerText(row.section))
+            }
             is ResultLayout.Row.AppGrid -> bindGrid(holder as GridHolder, row.items)
             is ResultLayout.Row.Line -> bindLine(holder as Holder, row.item, row.index == selected)
         }
@@ -216,7 +222,9 @@ class ResultsAdapter(
                 val e = r.entry
                 b.title.text = e.name
                 val dir = r.index.relativeDirOf(e).ifEmpty { ctx.getString(R.string.storage_root) }
-                val parts = mutableListOf(dir)
+                val parts = mutableListOf<String>()
+                if (r.index.isHidden(e)) parts += ctx.getString(R.string.file_hidden)
+                parts += dir
                 if (!e.isDir) parts += Formatter.formatShortFileSize(ctx, e.size)
                 parts += DateUtils.getRelativeTimeSpanString(e.modified, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString()
                 subtitle(b, parts.joinToString(" · "))
@@ -227,7 +235,9 @@ class ResultsAdapter(
                     val ext = e.name.substringAfterLast('.', "").take(4).uppercase()
                     showBadge(b, ext.ifEmpty { "FILE" }, ctx.color(categoryColor(ext)))
                     Thumbnails.visualKind(e.name)?.let { isVideo ->
-                        thumbnails.forFile(r.index.pathOf(e), isVideo) { bmp -> if (h.result === r) showImage(b, bmp) }
+                        val uri = r.contentUri()
+                        val onReady = { bmp: android.graphics.Bitmap -> if (h.result === r) showImage(b, bmp) }
+                        (if (uri != null) thumbnails.forUri(uri, onReady) else thumbnails.forFile(r.index.pathOf(e), isVideo, onReady))
                             ?.let { showImage(b, it) }
                     }
                 }
@@ -289,6 +299,10 @@ class ResultsAdapter(
             is SearchResult.Web -> {
                 b.title.text = ctx.getString(R.string.web_search_for, r.engine.label, r.query)
                 b.icon.setImageResource(R.drawable.ic_search)
+            }
+            is SearchResult.MoreFiles -> {
+                b.title.text = ctx.getString(R.string.files_show_more, java.text.NumberFormat.getIntegerInstance().format(r.remaining))
+                b.icon.setImageResource(R.drawable.ic_add)
             }
             is SearchResult.FileAccess -> {
                 b.title.setText(if (r.partial) R.string.file_access_partial_title else R.string.file_access_title)
@@ -389,7 +403,7 @@ class ResultsAdapter(
             is SearchResult.Song -> Section.MUSIC
             is SearchResult.Photo -> Section.PHOTOS
             is SearchResult.Message -> Section.MESSAGES
-            is SearchResult.File, is SearchResult.FileAccess -> Section.FILES
+            is SearchResult.File, is SearchResult.FileAccess, is SearchResult.MoreFiles -> Section.FILES
             is SearchResult.Web, SearchResult.AccessHint -> Section.ACTIONS
         }
 

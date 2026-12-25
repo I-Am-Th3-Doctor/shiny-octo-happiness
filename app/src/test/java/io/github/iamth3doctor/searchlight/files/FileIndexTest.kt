@@ -30,19 +30,61 @@ class FileIndexTest {
         touch("Android/media/com.whatsapp/WhatsApp/Media/Doc/menu.pdf")
         touch(".hidden/stuff.txt")
         touch("Music/.nomedia")
+        touch("Documents/.env")
+        touch("Documents/README")
+        touch("DCIM/.thumbnails/123.jpg")
+        touch("Download/app/cache/blob.tmp")
+        touch("Download/Work/Report Q3.docx")
         return FileIndex.scan(tmp.root, now)!!
     }
 
     private fun names(index: FileIndex, q: String) = index.search(q, 10, now).map { it.name }
 
-    @Test fun indexesEverythingButHiddenAndAppPrivate() {
-        val all = build().entries.map { it.name }.toSet()
+    @Test fun indexesEverythingButJunk() {
+        val index = build()
+        val all = index.entries.map { it.name }.toSet()
         assertTrue("2024_Tax_Return.pdf" in all)
         assertTrue("menu.pdf" in all)
         assertTrue("Projects" in all)
+        assertTrue("README" in all) // no extension
+        // Hidden files stay, marked hidden.
+        assertTrue("stuff.txt" in all)
+        assertTrue(".env" in all)
+        assertTrue(index.isHidden(index.entries.first { it.name == ".env" }))
+        assertTrue(index.isHidden(index.entries.first { it.name == "stuff.txt" }))
+        assertTrue(!index.isHidden(index.entries.first { it.name == "README" }))
+        // Junk goes, counted.
         assertTrue("cache.bin" !in all)
-        assertTrue("stuff.txt" !in all)
         assertTrue(".nomedia" !in all)
+        assertTrue("123.jpg" !in all)
+        assertTrue("blob.tmp" !in all)
+        assertEquals(1, index.excluded[FileJunk.Rule.MARKERS.ordinal])
+        assertEquals(1, index.excluded[FileJunk.Rule.THUMBNAILS.ordinal])
+        assertEquals(1, index.excluded[FileJunk.Rule.CACHE.ordinal])
+        assertEquals(1, index.excluded[FileJunk.Rule.APP_PRIVATE.ordinal])
+    }
+
+    @Test fun extensionAndPath() {
+        val index = build()
+        // "pdf": every PDF, as a type match (names with "pdf" in them would come first).
+        assertEquals(setOf("2024_Tax_Return.pdf", "menu.pdf"), names(index, "pdf").toSet())
+        assertEquals(listOf("Report Q3.docx"), names(index, "download/report"))
+        assertEquals("Report Q3.docx", names(index, "work/rep").first())
+        // A folder's name finds what's in it, after anything named that.
+        assertTrue("Report Q3.docx" in names(index, "work"))
+        assertEquals("Work", names(index, "work").first())
+        assertEquals("README", names(index, "readme").single())
+        assertEquals(".env", names(index, "env").first())
+    }
+
+    @Test fun junkRules() {
+        assertEquals(FileJunk.Rule.APP_PRIVATE, FileJunk.ofDir("Android/data/com.x"))
+        assertEquals(null, FileJunk.ofDir("Android/media/com.whatsapp"))
+        assertEquals(FileJunk.Rule.THUMBNAILS, FileJunk.ofDir("DCIM/.thumbnails"))
+        assertEquals(FileJunk.Rule.CACHE, FileJunk.ofDir("Download/.cache/x"))
+        assertEquals(FileJunk.Rule.TRASH, FileJunk.ofName(".trashed-1700000000-photo.jpg"))
+        assertEquals(null, FileJunk.ofName(".bashrc"))
+        assertEquals(null, FileJunk.ofDir("Documents/cached-recipes"))
     }
 
     @Test fun ranking() {

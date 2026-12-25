@@ -75,13 +75,36 @@ object Actions {
     }
 
     /** Opens a folder (relative to shared storage) in the system Files app. */
-    fun openFolder(context: Context, relativeDir: String) {
-        val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$relativeDir")
+    fun openFolder(context: Context, relativeDir: String) = openFolderDocument(context, "primary:$relativeDir")
+
+    /**
+     * The Files app's id for the folder a file at [path] is in: "primary:Download/x" for phone
+     * storage, "1A2B-3C4D:Music" for an SD card. Null if it isn't on either (a granted folder
+     * from another provider).
+     */
+    fun folderDocumentId(path: String): String? {
+        val dir = path.substringBeforeLast('/', "")
+        val primary = android.os.Environment.getExternalStorageDirectory().absolutePath.trimEnd('/')
+        return when {
+            dir == primary -> "primary:"
+            dir.startsWith("$primary/") -> "primary:" + dir.removePrefix("$primary/")
+            dir.startsWith("/storage/") -> {
+                val rest = dir.removePrefix("/storage/")
+                val volume = rest.substringBefore('/')
+                if (volume.isEmpty() || volume == "emulated" || volume == "self") null else "$volume:" + rest.substringAfter('/', "")
+            }
+            else -> null
+        }
+    }
+
+    /** Opens the folder [documentId] ("primary:Download") in the system Files app. */
+    fun openFolderDocument(context: Context, documentId: String) {
+        val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", documentId)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!start(context, intent, toastOnFail = false)) {
-            copy(context, "/$relativeDir")
+            copy(context, "/" + documentId.substringAfter(':'))
             Toast.makeText(context, R.string.folder_open_failed, Toast.LENGTH_LONG).show()
         }
     }

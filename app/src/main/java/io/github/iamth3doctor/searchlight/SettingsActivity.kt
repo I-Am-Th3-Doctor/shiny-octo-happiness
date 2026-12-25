@@ -110,6 +110,7 @@ class SettingsActivity : Activity() {
         binding.usageAccessRow.setOnClickListener { Permissions.openUsageAccessSettings(this) }
         binding.widgetCenterRow.setOnClickListener { startActivity(Intent(this, WidgetCenterActivity::class.java)) }
         binding.reindex.setOnClickListener { app.files.rescan() }
+        binding.grantFolder.setOnClickListener { io.github.iamth3doctor.searchlight.files.FileAccessFlow.pickFolder(this) }
         binding.about.text = getString(R.string.settings_about, BuildConfig.VERSION_NAME)
         binding.calendarTargetRow.setOnClickListener { pickCalendarTarget() }
         binding.calendarMoveLocal.setOnClickListener { confirmMoveLocal() }
@@ -498,6 +499,12 @@ class SettingsActivity : Activity() {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!io.github.iamth3doctor.searchlight.files.FileAccessFlow.onActivityResult(this, requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         app.startSources()
@@ -525,20 +532,77 @@ class SettingsActivity : Activity() {
         renderFileDiagnostics()
     }
 
-    /** What file search can see and found: the line to read when it finds nothing. */
+    /** Granted folders (with what's in them, and a Remove) above the "Grant folder access" button. */
+    private fun renderFileFolders() {
+        val files = app.files
+        val nf = NumberFormat.getIntegerInstance()
+        val list = binding.fileFolders
+        list.removeAllViews()
+        val read = files.trees.associateBy { it.uri }
+        for (uri in files.grantedTrees()) {
+            val tree = read[uri]
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            row.addView(TextView(this).apply {
+                text = when {
+                    tree == null -> getString(R.string.file_folders_loading)
+                    tree.error != null -> getString(R.string.file_folder_row_error, tree.label, tree.error)
+                    else -> getString(R.string.file_folder_row, tree.label, nf.format(tree.index.entries.size))
+                }
+                type(Type.BODY)
+            }, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(android.widget.Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.file_folder_remove)
+                setOnClickListener { files.removeTree(uri) }
+            })
+            list.addView(row)
+        }
+    }
+
+    /** What file search can see, left out and found: the lines to read when it finds nothing. */
     private fun renderFileDiagnostics() {
+        renderFileFolders()
         val files = app.files
         val nf = NumberFormat.getIntegerInstance()
         fun yn(b: Boolean) = getString(if (b) R.string.file_diag_yes else R.string.file_diag_no)
+        val full = files.hasPermission()
+        val media = files.hasMediaAccess()
+        val trees = files.trees
+        val lines = ArrayList<String>()
+        val photos = if (Build.VERSION.SDK_INT >= 33) checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        else checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val music = if (Build.VERSION.SDK_INT >= 33) checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        else photos
+        lines += getString(R.string.file_diag_permissions, yn(photos), yn(music), nf.format(files.grantedTrees().size), yn(full))
+        val volumes = files.storeVolumes
+        lines += if (volumes.isEmpty()) getString(R.string.file_diag_volumes_none)
+        else getString(R.string.file_diag_volumes, volumes.entries.joinToString(" · ") { (v, n) -> "$v ${nf.format(n)}" })
+        val inStore = files.store.entries.size
+        val inTrees = trees.sumOf { it.index.entries.size }
+        val inWalk = files.index.entries.size
+        lines += getString(R.string.file_diag_total, nf.format(inStore + inTrees + inWalk), nf.format(inStore), nf.format(inTrees), nf.format(inWalk))
+        val excluded = IntArray(io.github.iamth3doctor.searchlight.files.FileJunk.Rule.entries.size)
+        for (ix in files.sources()) ix.excluded.forEachIndexed { i, n -> if (i < excluded.size) excluded[i] += n }
+        val ruleNames = listOf(R.string.file_rule_thumbnails, R.string.file_rule_cache, R.string.file_rule_trash, R.string.file_rule_app_private, R.string.file_rule_markers)
+        lines += getString(R.string.file_diag_excluded, nf.format(excluded.sum()),
+            ruleNames.mapIndexed { i, res -> getString(res, nf.format(excluded.getOrElse(i) { 0 })) }.joinToString(" · "))
         val last = files.lastResultCount
-        var text = getString(
-            R.string.file_diag,
-            yn(files.hasPermission()), yn(app.media.hasPhotosPermission()), yn(app.media.hasMusicPermission()),
-            nf.format(files.index.entries.size), nf.format(files.store.entries.size),
-            if (last < 0) getString(R.string.file_diag_none) else getString(R.string.file_diag_files, nf.format(last)),
-        )
-        files.storeError?.let { text += "\n" + getString(R.string.file_diag_error, it) }
-        binding.fileDiagnostics.text = text
+        lines += if (last < 0) getString(R.string.file_diag_last_none) else getString(R.string.file_diag_last, files.lastQuery, nf.format(last))
+        files.storeError?.let { lines += getString(R.string.file_diag_error, it) }
+        val skipped = ArrayList<String>()
+        if (!full) {
+            skipped += getString(R.string.file_diag_skip_documents)
+            skipped += getString(R.string.file_diag_skip_roots)
+            skipped += getString(R.string.file_diag_skip_hidden)
+            if (!media) skipped += getString(R.string.file_diag_skip_media)
+        }
+        skipped += getString(R.string.file_diag_skip_private)
+        trees.filter { it.error != null }.forEach { skipped += "• " + getString(R.string.file_folder_row_error, it.label, it.error) }
+        lines += getString(R.string.file_diag_skipped)
+        lines += skipped
+        binding.fileDiagnostics.text = lines.joinToString("\n")
     }
 
     // ------------------------------------------------------------------ gestures

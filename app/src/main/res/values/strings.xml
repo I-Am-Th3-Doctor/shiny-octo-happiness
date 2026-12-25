@@ -462,18 +462,48 @@
     <string name="index_status_scanning">Indexing… %1$s files so far</string>
     <string name="index_status_done">%1$s files indexed · %2$s</string>
     <string name="index_rebuild">Re-index files now</string>
-    <!-- Settings → file search diagnostics (read it when file search finds nothing). -->
-    <string name="file_diag">File search: all files access %1$s · photos &amp; videos %2$s · music %3$s\nIndexed: %4$s on disk · %5$s from MediaStore\nLast search: %6$s</string>
+    <!-- Settings → file search: granted folders and diagnostics. -->
+    <string name="file_grant_folder">Grant folder access…</string>
+    <string name="file_folder_row">%1$s · %2$s files</string>
+    <string name="file_folder_row_error">%1$s · couldn\'t read: %2$s</string>
+    <string name="file_folder_remove">Remove</string>
+    <string name="file_folders_loading">Reading granted folders…</string>
+    <string name="file_diag_permissions">Permissions: photos &amp; videos %1$s · music %2$s · folders granted %3$s · all files access %4$s (optional)</string>
+    <string name="file_diag_volumes">Volumes indexed: %1$s</string>
+    <string name="file_diag_volumes_none">Volumes indexed: none (no photos, videos or music access)</string>
+    <string name="file_diag_total">Total files indexed: %1$s (MediaStore %2$s · granted folders %3$s · storage walk %4$s; a file in more than one is listed once)</string>
+    <string name="file_diag_excluded">Excluded: %1$s · %2$s</string>
+    <string name="file_diag_last">Last search: “%1$s” → %2$s files</string>
+    <string name="file_diag_last_none">Last search: none yet</string>
+    <string name="file_diag_error">MediaStore query failed: %1$s</string>
+    <string name="file_diag_skipped">Not searched, and why:</string>
+    <string name="file_diag_skip_documents">• Documents, PDFs, zips, APKs and other non-media files saved by other apps (in Download, Documents…): Android shows them only to the app that saved them. Grant their folder below (Documents, or a folder inside Download), or turn on All files access.</string>
+    <string name="file_diag_skip_roots">• The storage root and Download itself: Android doesn\'t let apps be granted these; grant a folder inside them.</string>
+    <string name="file_diag_skip_private">• Android/data and Android/obb: private to each app; Android blocks them.</string>
+    <string name="file_diag_skip_hidden">• Files in hidden folders outside granted folders: MediaStore doesn\'t list them.</string>
+    <string name="file_diag_skip_media">• Photos, videos and music: permission not granted.</string>
+    <string name="file_rule_thumbnails">thumbnails %1$s</string>
+    <string name="file_rule_cache">cache %1$s</string>
+    <string name="file_rule_trash">trash &amp; unfinished %1$s</string>
+    <string name="file_rule_app_private">Android/data &amp; obb %1$s</string>
+    <string name="file_rule_markers">.nomedia &amp; OS metadata %1$s</string>
     <string name="file_diag_yes">Y</string>
     <string name="file_diag_no">N</string>
-    <string name="file_diag_files">%1$s files</string>
-    <string name="file_diag_none">none yet</string>
-    <string name="file_diag_error">MediaStore query failed: %1$s</string>
+    <!-- Search: the Files section. -->
+    <string name="section_files_count">Files · %1$s</string>
+    <string name="section_recent_files">Recent files</string>
+    <string name="files_show_more">Show %1$s more files</string>
+    <string name="file_hidden">Hidden</string>
     <!-- In search's Files section when no file matched and search can't see every file. -->
     <string name="file_access_title">Files need access to search</string>
-    <string name="file_access_subtitle">Tap to allow All files access: Downloads, Documents, PDFs, zips, APKs</string>
-    <string name="file_access_partial_title">No photos, videos or music matched</string>
-    <string name="file_access_partial_subtitle">Documents and Downloads need All files access · tap to allow</string>
+    <string name="file_access_subtitle">Tap to grant photos, videos &amp; music or a folder</string>
+    <string name="file_access_partial_title">No files matched</string>
+    <string name="file_access_partial_subtitle">Documents saved by other apps need folder access · tap to grant</string>
+    <string name="file_access_dialog_title">Search your files</string>
+    <string name="file_access_dialog_message">Searchlight finds files by name, folder and type, and opens them in your apps. Nothing leaves your phone.\n\nPhotos, videos &amp; music lets it search those everywhere on your phone and SD card.\n\nFor documents (PDFs, Word files, zips…) choose a folder, such as Documents: Android only lets apps see other apps\' documents in folders you choose.</string>
+    <string name="file_access_allow_media">Allow photos, videos &amp; music</string>
+    <string name="file_access_choose_folder">Choose a folder</string>
+    <string name="file_access_not_now">Not now</string>
     <string name="settings_section_favorites">Favorites (up to 6)</string>
     <string name="settings_favorites_help">Long-press the magnifier to open them. Add one by long-pressing any app in search results.</string>
     <string name="settings_no_favorites">No favorites yet.</string>
