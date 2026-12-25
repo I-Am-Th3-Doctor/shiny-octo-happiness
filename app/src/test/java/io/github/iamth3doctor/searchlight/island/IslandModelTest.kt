@@ -137,4 +137,36 @@ class IslandModelTest {
         assertTrue(IslandModel.hiddenWhileBusy(IslandModel.Busy.HIDE, needsControls = false))
         assertFalse(IslandModel.hiddenWhileBusy(IslandModel.Busy.HIDE, needsControls = true))
     }
+
+    private fun n(k: String) = Item(Kind.NOTIFICATION, k)
+
+    @Test fun dismissingAdvancesAndWraps() {
+        val three = listOf(Item(Kind.MEDIA, "m"), n("a"), n("b"), n("c"))
+        // The one being read goes: the next notification after it.
+        assertEquals("b", IslandModel.nextAfterRemoval(three, three - n("a"), "a"))
+        assertEquals("c", IslandModel.nextAfterRemoval(three, three - n("b"), "b"))
+        // The last one goes: round to the first notification left (not the music).
+        assertEquals("a", IslandModel.nextAfterRemoval(three, three - n("c"), "c"))
+        // One by one, as fast as you like: b, then c, then nothing (close).
+        val afterA = three - n("a")
+        assertEquals("c", IslandModel.nextAfterRemoval(afterA, afterA - n("b"), "b"))
+        assertNull(IslandModel.nextAfterRemoval(listOf(Item(Kind.MEDIA, "m"), n("c")), listOf(Item(Kind.MEDIA, "m")), "c"))
+        assertNull(IslandModel.nextAfterRemoval(emptyList(), emptyList(), "x"))
+        // Two gone at once (the next one too): the one after those.
+        assertEquals("c", IslandModel.nextAfterRemoval(three, listOf(Item(Kind.MEDIA, "m"), n("c")), "a"))
+        // Only one that arrived meanwhile is left: that one.
+        assertEquals("d", IslandModel.nextAfterRemoval(listOf(n("a")), listOf(n("d")), "a"))
+    }
+
+    @Test fun openCarouselHoldsStill() {
+        val before = listOf("a", "b", "c")
+        // A new notification sorted in front by the feed goes to the end while the card is open.
+        assertEquals(listOf("a", "b", "c", "d"), IslandModel.stable(listOf(n("d"), n("a"), n("b"), n("c")), before).map { it.key })
+        // Kinds keep their priority: a call still comes first.
+        assertEquals(listOf("call", "a", "b", "c"),
+            IslandModel.stable(listOf(n("a"), Item(Kind.CALL, "call"), n("b"), n("c")), before).map { it.key })
+        // The open one stays in front when something new arrives (only non-notifications may take it).
+        val q = IslandModel.stable(listOf(n("d"), n("a"), n("b"), n("c")), before)
+        assertEquals(1, IslandModel.front(q, "b", emptySet()))
+    }
 }

@@ -572,11 +572,30 @@ class IslandController(
         val arrived = keys - lastKeys
         lastKeys = keys
         hidden.retainAll(keys)
-        entries = IslandModel.order(all.filter { it.key !in hidden }.map { it.item }).mapNotNull { byKey[it.key] }
+        // The open card's carousel holds still (new ones join at the end of their kind); closed, by priority.
+        val open = expanded
+        val before = entries.map { it.item }
+        val ordered = IslandModel.order(all.filter { it.key !in hidden }.map { it.item })
+        entries = (if (open) IslandModel.stable(ordered, before.map { it.key }) else ordered).mapNotNull { byKey[it.key] }
         if (arrived.any { it !in hidden }) collapsed = false
         IslandFeed.queued = entries.count { it.kind == Kind.NOTIFICATION }
 
-        val i = IslandModel.front(entries.map { it.item }, pinned, arrived)
+        // The notification being read went (dismissed, or cleared by an action or its app): the
+        // card stays open on the next one, wrapping round; it only closes with none left.
+        var advanced = false
+        val was = front
+        if (open && was != null && was.kind == Kind.NOTIFICATION && entries.none { it.key == was.key }) {
+            val next = IslandModel.nextAfterRemoval(before, entries.map { it.item }, was.key)
+            if (next != null) {
+                pinned = next
+                carry = true
+                advanced = true
+            }
+        }
+        // While a card is open, a notification arriving joins the carousel without taking the front
+        // (a call or the like still does, as before).
+        val stealing = if (open) arrived.filterTo(HashSet()) { byKey[it]?.kind != Kind.NOTIFICATION } else arrived
+        val i = IslandModel.front(entries.map { it.item }, pinned, stealing)
         val f = entries.getOrNull(i)
         if (f?.key != front?.key && !carry) expanded = false
         carry = false
@@ -647,6 +666,7 @@ class IslandController(
         }
         if (mode == IslandView.Mode.EXPANDED) expandedFor(f, colors, now) else { shownKey = null; mediaCard = null }
         view.setMode(mode)
+        if (advanced && mode == IslandView.Mode.EXPANDED) view.slideInNext() // the next one comes in, the card stays put
 
         // A second thing going on: the side bubble (not while expanded or collapsed).
         val next = if (entries.size > 1 && mode == IslandView.Mode.COMPACT) entries[IslandModel.turn(i, entries.size, 1)] else null
@@ -1054,7 +1074,9 @@ class IslandController(
             e.kind == Kind.BLUETOOTH -> btUntil = 0
             else -> collapsed = true // still going: the small pill
         }
-        expanded = false
+        // A notification gone from an open card: render moves on to the next one, staying open
+        // (and closes when it was the last). Anything else closes, as before.
+        if (e.kind != Kind.NOTIFICATION) expanded = false
         render()
     }
 
@@ -1113,7 +1135,8 @@ class IslandController(
         activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
         Toast.makeText(activity, R.string.island_sent, Toast.LENGTH_SHORT).show()
         IslandFeed.seen(e.key)
-        expanded = false
+        // The card stays on it (the app may add the reply to it); if the app clears it, render
+        // moves on to the next one.
         render()
     }
 

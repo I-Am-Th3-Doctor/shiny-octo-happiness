@@ -38,6 +38,36 @@ object IslandModel {
         return if (more) 0 else i
     }
 
+    /**
+     * While the card is open the carousel holds still: what was there keeps its place, and what
+     * arrives goes after the rest of its kind (it doesn't jump in ahead of the one being read).
+     * Kinds keep their priority order.
+     */
+    fun stable(queue: List<Item>, previous: List<String>): List<Item> {
+        val at = HashMap<String, Int>(previous.size * 2)
+        previous.forEachIndexed { i, k -> at[k] = i }
+        return queue.withIndex()
+            .sortedWith(compareBy({ it.value.kind.ordinal }, { at[it.value.key] ?: Int.MAX_VALUE }, { it.index }))
+            .map { it.value }
+    }
+
+    /**
+     * The open card's notification [removed] went (dismissed, or cleared by its own action or
+     * app): the next notification after it in [previous] that's still in [current], wrapping
+     * round to the first (or one that just arrived); null when none is left (then the island
+     * collapses).
+     */
+    fun nextAfterRemoval(previous: List<Item>, current: List<Item>, removed: String): String? {
+        val present = current.mapTo(HashSet()) { it.key }
+        val i = previous.indexOfFirst { it.key == removed }
+        val n = previous.size
+        for (step in 1..n) {
+            val item = previous[Math.floorMod((if (i < 0) -1 else i) + step, n)]
+            if (item.key != removed && item.kind == Kind.NOTIFICATION && item.key in present) return item.key
+        }
+        return current.firstOrNull { it.kind == Kind.NOTIFICATION && it.key != removed }?.key
+    }
+
     /** The carousel turned by [step] (±1) from [index] among [size] items, wrapping round. */
     fun turn(index: Int, size: Int, step: Int): Int = if (size <= 0) 0 else Math.floorMod(index + step, size)
 

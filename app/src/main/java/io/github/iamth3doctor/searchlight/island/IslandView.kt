@@ -602,6 +602,9 @@ class IslandView(context: Context) : FrameLayout(context) {
         }
     }
 
+    /** The open card's notification went: the next one slides in, the card stays where it is. */
+    fun slideInNext() = slideIn(+1)
+
     /** After a swipe: the new one slides in from the side it came from. */
     private fun slideIn(step: Int) {
         slide(0f)

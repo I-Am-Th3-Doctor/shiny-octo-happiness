@@ -277,7 +277,10 @@ class IslandCards(private val context: Context, private val fg: Int, private val
         }
         fun send() {
             val t = box.text.toString().trim()
-            if (t.isNotEmpty()) onSend(t)
+            if (t.isNotEmpty()) {
+                onSend(t)
+                box.text = null // sent: the card stays open, ready for the next
+            }
         }
         box.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
         row.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
