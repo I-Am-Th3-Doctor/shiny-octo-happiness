@@ -532,6 +532,23 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_ICON_THEME, true)
         set(value) = sp.edit().putBoolean(KEY_ICON_THEME, value).apply()
 
+    // ---- Settings screens: their look (Material 3) ----
+
+    /** Light or dark for the settings screens: 0 = follow the system, 1 = light, 2 = dark. */
+    var settingsTheme: Int
+        get() = sp.getInt(KEY_SETTINGS_THEME, 0).coerceIn(0, 2)
+        set(value) = sp.edit().putInt(KEY_SETTINGS_THEME, value.coerceIn(0, 2)).apply()
+
+    /** Settings' colors from the wallpaper (Material You, Android 12+); off: from [settingsSeed]. */
+    var settingsDynamicColor: Boolean
+        get() = sp.getBoolean(KEY_SETTINGS_DYNAMIC, true)
+        set(value) = sp.edit().putBoolean(KEY_SETTINGS_DYNAMIC, value).apply()
+
+    /** Which seed color settings use when dynamic color is off (index into SettingsScheme.SEEDS). */
+    var settingsSeed: Int
+        get() = sp.getInt(KEY_SETTINGS_SEED, 0)
+        set(value) = sp.edit().putInt(KEY_SETTINGS_SEED, value).apply()
+
     // ---- Settings screens: which sections are open ----
 
     fun sectionExpanded(screen: String, key: String, default: Boolean): Boolean =
@@ -592,6 +609,9 @@ class Prefs(context: Context) {
         private const val KEY_SECTION = "section_open."
         private const val KEY_ICON_PACK = "icon_pack"
         private const val KEY_ICON_THEME = "icon_theme"
+        private const val KEY_SETTINGS_THEME = "settings_theme"
+        private const val KEY_SETTINGS_DYNAMIC = "settings_dynamic_color"
+        private const val KEY_SETTINGS_SEED = "settings_seed"
         const val KEY_BADGE_ASKED = "badge_access_asked"
         const val KEY_LOCK_ASKED = "lock_access_asked"
         private const val KEY_FOCUS = "focus_mode"

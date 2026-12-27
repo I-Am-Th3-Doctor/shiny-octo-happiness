@@ -934,4 +934,47 @@
     <string name="wc_ui_log">UI log</string>
     <string name="wc_ui_log_none">No stalls or island errors recorded</string>
     <string name="wc_island_video_help">Videos: an app that supports picture-in-picture puts itself there when you go home; the island carries its controls and opens the app, and never shows another app\'s video itself.</string>
+
+    <!-- Settings, Material 3: sections, search, appearance. -->
+    <string name="settings_sec_home">Home screen</string>
+    <string name="settings_sec_search">Search</string>
+    <string name="settings_sec_island">Dynamic Island</string>
+    <string name="settings_sec_gestures">Gestures &amp; input</string>
+    <string name="settings_sec_advanced">Advanced &amp; diagnostics</string>
+    <string name="settings_group_colors">Theme &amp; color</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_summary">Light, dark, or follow the system</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color">Dynamic color</string>
+    <string name="settings_dynamic_color_summary">Settings take their colors from your wallpaper</string>
+    <string name="settings_dynamic_color_unavailable">Needs Android 12 or later</string>
+    <string name="settings_seed">Color</string>
+    <string name="seed_terracotta">Terracotta</string>
+    <string name="seed_ocean">Ocean</string>
+    <string name="seed_forest">Forest</string>
+    <string name="seed_violet">Violet</string>
+    <string name="seed_rose">Rose</string>
+    <string name="seed_amber">Amber</string>
+    <string name="settings_group_wallpaper_icons">Wallpaper &amp; icons</string>
+    <string name="settings_default_home">Default home app</string>
+    <string name="settings_group_web">Web search</string>
+    <string name="settings_group_search_access">Access</string>
+    <string name="settings_search_access">What search can read</string>
+    <string name="settings_access_on">%1$s ✓</string>
+    <string name="settings_access_off">%1$s ✕</string>
+    <string name="settings_group_files">File search</string>
+    <string name="settings_group_input">Input</string>
+    <string name="settings_group_index">File index</string>
+    <string name="settings_index_status">Index</string>
+    <string name="settings_file_diag">What file search sees</string>
+    <string name="settings_group_island_diag">Dynamic Island diagnostics</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_build">Build number</string>
+    <string name="settings_about_privacy">No ads, no analytics, no tracking. Nothing leaves this phone.</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_clear">Clear search</string>
+    <string name="settings_search_none">No settings match “%1$s”</string>
+    <string name="settings_back">Back</string>
 </resources>
